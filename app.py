@@ -89,7 +89,7 @@ def check():
         raise InterruptedError("Cancelled")
 
 
-def work(action, block):
+def work(action, block, frame=0):
     global last
     clip = None
 
@@ -121,6 +121,13 @@ def work(action, block):
             if len(clips) != 1 or clips[0].status not in ("Ready", "Export failed"):
                 raise ValueError("Open a video before exporting")
             clip = clips[0]
+            if action == "follow":
+                end = clip.track_forward(frame, check, progress)
+                job.update(
+                    progress=1,
+                    message=f"Added Face {len(clip.tracks)} through frame {end + 1}. Review the track before sharing.",
+                )
+                return
             job["message"] = "Exporting " + clip.path.name
             export(clip, block, check, progress)
         clip.error = ""
@@ -133,7 +140,7 @@ def work(action, block):
             clip.status = "Cancelled"
         job["message"] = str(exc)
     except Exception as exc:  # noqa: BLE001 - report worker failures to the editor
-        if clip:
+        if clip and action != "follow":
             clip.status = "Scan failed" if action == "open" else "Export failed"
             clip.error = str(exc)
         job["message"] = str(exc)
@@ -165,14 +172,27 @@ def command(action: str, e: Edit):
             return {}
         if job["busy"]:
             raise HTTPException(409, "Work in progress")
-        if action in ("open", "export"):
+        if action == "follow" and (
+            e.index >= len(clips)
+            or clips[e.index].status not in ("Ready", "Export failed")
+            or e.frame >= len(clips[e.index].pts) - 1
+            or not clips[e.index].manual.get(e.frame)
+        ):
+            raise HTTPException(400, "Draw a box before tracking forward")
+        if action in ("open", "export", "follow"):
             cancel.clear()
             job.update(
                 busy=True,
                 progress=0,
-                message="Choosing video…" if action == "open" else "Preparing export…",
+                message={
+                    "open": "Choosing video…",
+                    "export": "Preparing export…",
+                    "follow": "Tracking box…",
+                }[action],
             )
-            threading.Thread(target=work, args=(action, e.block), daemon=True).start()
+            threading.Thread(
+                target=work, args=(action, e.block, e.frame), daemon=True
+            ).start()
             return {}
         if e.index >= len(clips):
             raise HTTPException(404, "File unavailable")
