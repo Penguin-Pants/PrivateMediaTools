@@ -4,5 +4,5 @@ Desktop users review and pixelate faces locally while retaining source video tim
 
 - Python 3.12, FastAPI, Uvicorn, Tk, MediaPipe, PyAV, OpenCV, FFmpeg 7.1+ and ExifTool. See README.md for platform setup.
 - Install with `python -m pip install -r requirements.txt` inside a virtual environment. Start with `python app.py`. Test with `python -m unittest discover -s tests -v`. No front-end build or credentials are required.
-- app.py owns loopback access, folder selection and the session. local-video-pixelator-index.html is the complete UI. tracking.py owns detection and native pixelation. media.py owns probing, encoding and verification.
+- app.py owns loopback access, single-video selection and the session. local-video-pixelator-index.html is the complete UI. tracking.py owns detection and native pixelation. media.py owns probing, encoding and verification.
 - Keep videos, location data and reports local. Use synthetic test fixtures. Never overwrite source files. Review the documented format and filesystem limits before changing the export path.

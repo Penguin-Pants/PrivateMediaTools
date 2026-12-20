@@ -53,11 +53,11 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 
 ## Review and export
 
-1. Choose a local folder in the native dialog. The app scans its immediate regular MP4 and MOV files, ignoring case, symbolic links and subfolders. Keep the files in place during the session.
-2. Select each video and review the timeline. Use the frame buttons for precise edits. Playback is a silent JPEG preview and can run slower than real time. HDR colors in the preview are approximate.
+1. Click **Open video** and choose one MP4 or MOV. Only that file is scanned. Keep it in place during the session.
+2. Review the timeline. Use the frame buttons for precise edits. Playback is a silent JPEG preview and can run slower than real time. HDR colors in the preview are approximate.
 3. Every new face track starts enabled. Click its timestamp to jump to the beginning. Clear the checkbox to expose that track. To cover a miss, choose **Add box** and drag over the face. Manual boxes apply to that frame only. **Undo box** removes the most recent box on the current frame.
-4. Adjust **Block size** in source pixels for the batch. **Export all** processes ready files, including those with no enabled boxes. Those files are copied byte for byte. Check failed and cancelled files separately. Cancel discards unfinished output and keeps completed files.
-5. Find the results in `pixelated/` under the selected folder with the same filenames. Existing outputs are never replaced. Reopen the folder to start a new review. Select each exported file and open its metadata differences before the session ends.
+4. Adjust **Block size** in source pixels and click **Export video**. With no enabled boxes, the app copies the file byte for byte. Cancel discards unfinished output.
+5. Find the result in the original video's `pixelated/` subfolder with the same filename. Existing outputs are never replaced. Review metadata differences before opening another video.
 
 **Review every video before sharing.** Detection can miss profiles, small faces and occlusions. Tracks can swap when faces cross. The tracker matches nearby detections, interpolates up to 12 missed frames, pads the face region and holds it for four frames at both ends. Pixelation is not a guarantee of anonymity. Audio, GPS coordinates, embedded thumbnails and identifying metadata are intentionally retained where supported.
 

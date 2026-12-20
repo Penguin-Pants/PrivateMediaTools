@@ -26,7 +26,7 @@ origin = ""
 clips = []
 lock = threading.RLock()
 cancel = threading.Event()
-job = {"busy": False, "progress": 0, "message": "Choose a folder to begin"}
+job = {"busy": False, "progress": 0, "message": "Choose a video to begin"}
 last = time.monotonic()
 
 
@@ -69,16 +69,16 @@ def page():
 def check_picker():
     check()
     if time.monotonic() - last >= 300:
-        raise InterruptedError("Folder selection timed out")
+        raise InterruptedError("Video selection timed out")
 
 
 def choose():
     code = """import tkinter as tk, json
-from tkinter.filedialog import askdirectory
+from tkinter.filedialog import askopenfilename
 root=tk.Tk()
 root.withdraw()
 root.attributes('-topmost',True)
-print(json.dumps(askdirectory(parent=root,title='Choose the video folder',mustexist=True)))
+print(json.dumps(askopenfilename(parent=root,title='Open video', filetypes=[('Videos', '*.mp4 *.mov *.MP4 *.MOV')], multiple=False)))
 root.destroy()"""
 
     return json.loads(run(check_picker, sys.executable, "-c", code))
@@ -91,63 +91,53 @@ def check():
 
 def work(action, block):
     global last
-    detector = None
+    clip = None
+
+    def progress(fraction):
+        job["progress"] = fraction
+
     try:
-        if action == "folder":
-            folder = app.state.folder_picker()
+        if action == "open":
+            selected = app.state.file_picker()
             check()
-            if not folder:
+            if not selected:
                 job["message"] = "Selection cancelled"
                 return
-            paths = sorted(
-                p
-                for p in Path(folder).resolve().iterdir()
-                if p.suffix.lower() in (".mov", ".mp4")
-                and p.is_file()
-                and not p.is_symlink()
-            )
-            if not paths:
-                raise ValueError("No MP4 or MOV files in this folder")
-            detector = full_range_detector()
-            with lock:
-                clips[:] = [Clip(p) for p in paths]
-        batch = [c for c in clips if detector or c.status in ("Ready", "Export failed")]
-        errors = 0
-        for n, c in enumerate(batch):
-            check()
-
-            def progress(fraction, n=n):
-                job["progress"] = (n + fraction) / len(batch)
-
-            job["message"] = ("Scanning " if detector else "Exporting ") + c.path.name
-            try:
-                if detector:
-                    c.scan(detector, check, progress)
-                else:
-                    export(c, block, check, progress)
-                c.error = ""
-            except InterruptedError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - surface failures without losing the batch
-                errors += 1
-                c.status = "Scan failed" if detector else "Export failed"
-                c.error = str(exc)
+            path = Path(selected)
+            if (
+                path.suffix.lower() not in (".mov", ".mp4")
+                or path.is_symlink()
+                or not path.is_file()
+            ):
+                raise ValueError("Choose an MP4 or MOV video")
+            with full_range_detector() as detector:
+                check()
+                clip = Clip(path.resolve(strict=True))
+                with lock:
+                    clips[:] = [clip]
+                job["message"] = "Scanning " + clip.path.name
+                clip.scan(detector, check, progress)
+        else:
+            if len(clips) != 1 or clips[0].status not in ("Ready", "Export failed"):
+                raise ValueError("Open a video before exporting")
+            clip = clips[0]
+            job["message"] = "Exporting " + clip.path.name
+            export(clip, block, check, progress)
+        clip.error = ""
         job.update(
             progress=1,
-            message=f"{len(batch) - errors} of {len(batch)} "
-            + ("scanned" if detector else "exported"),
+            message="Scan complete" if action == "open" else "Video exported",
         )
-    except Exception as exc:  # noqa: BLE001 - surface failures without losing the batch
+    except InterruptedError as exc:
+        if clip and action == "open":
+            clip.status = "Cancelled"
+        job["message"] = str(exc)
+    except Exception as exc:  # noqa: BLE001 - report worker failures to the editor
+        if clip:
+            clip.status = "Scan failed" if action == "open" else "Export failed"
+            clip.error = str(exc)
         job["message"] = str(exc)
     finally:
-        if detector:
-            try:
-                detector.close()
-            except RuntimeError as err:
-                job["message"] = str(err)
-        for c in clips:
-            if c.status == "Queued":
-                c.status = "Cancelled"
         last = time.monotonic()
         job["busy"] = False
 
@@ -175,14 +165,12 @@ def command(action: str, e: Edit):
             return {}
         if job["busy"]:
             raise HTTPException(409, "Work in progress")
-        if action in ("folder", "export"):
+        if action in ("open", "export"):
             cancel.clear()
             job.update(
                 busy=True,
                 progress=0,
-                message="Choosing folder…"
-                if action == "folder"
-                else "Preparing export…",
+                message="Choosing video…" if action == "open" else "Preparing export…",
             )
             threading.Thread(target=work, args=(action, e.block), daemon=True).start()
             return {}
@@ -248,9 +236,9 @@ def launch(url):
     raise FileNotFoundError("Chrome or Edge was not found.")
 
 
-def main(open_browser=launch, folder_picker=choose):
+def main(open_browser=launch, file_picker=choose):
     global origin
-    app.state.folder_picker = folder_picker
+    app.state.file_picker = file_picker
     for name in ("ffmpeg", "ffprobe", "exiftool"):
         if not shutil.which(name):
             sys.exit(f"Install {name} and add it to PATH. See README.md.")

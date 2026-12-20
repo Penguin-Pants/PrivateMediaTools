@@ -22,3 +22,34 @@ class ClipSelectionTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as error:
                 app.command("preview", previous)
             self.assertEqual(error.exception.status_code, 400)
+
+    def test_select_and_export_only_one_video(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            chosen = Path(folder) / "selected.MOV"
+            chosen.touch()
+            (Path(folder) / "other.mp4").touch()
+            with (
+                patch.object(app, "clips", []),
+                patch.object(app, "job", {}),
+                patch.object(
+                    app.app.state, "file_picker", create=True, return_value=str(chosen)
+                ) as picker,
+                patch.object(app, "full_range_detector"),
+                patch.object(app.Clip, "scan", autospec=True) as scan,
+                patch.object(app, "export") as export,
+            ):
+                app.work("open", 32)
+                scan.assert_called_once()
+                self.assertEqual([c.path for c in app.clips], [chosen.resolve()])
+                current = app.clips[0]
+                current.status = "Ready"
+                for invalid in ("", folder, str(chosen.with_suffix(".txt"))):
+                    picker.return_value = invalid
+                    app.work("open", 32)
+                    self.assertIs(app.clips[0], current)
+                scan.assert_called_once()
+                app.work("export", 32)
+                export.assert_called_once()
+                self.assertIs(export.call_args.args[0], current)

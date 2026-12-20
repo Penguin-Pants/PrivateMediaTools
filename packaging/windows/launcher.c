@@ -7,14 +7,17 @@
 
 #define TITLE L"Local Video Pixelator"
 
-static int pick_folder(void) {
+static int pick_video(void) {
     if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) return 1;
     IFileOpenDialog *dialog = NULL;
     HRESULT result = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
                                       &IID_IFileOpenDialog, (void **)&dialog);
     if (SUCCEEDED(result)) {
-        IFileOpenDialog_SetTitle(dialog, L"Choose the video folder");
-        result = IFileOpenDialog_SetOptions(dialog, FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+        IFileOpenDialog_SetTitle(dialog, L"Open video");
+        const COMDLG_FILTERSPEC videos = { L"Videos (*.mp4, *.mov)", L"*.mp4;*.mov" };
+        result = IFileOpenDialog_SetFileTypes(dialog, 1, &videos);
+        if (SUCCEEDED(result))
+            result = IFileOpenDialog_SetOptions(dialog, FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM |
                                             FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT);
         if (SUCCEEDED(result)) result = IFileOpenDialog_Show(dialog, NULL);
         IShellItem *item = NULL;
@@ -38,7 +41,7 @@ static int pick_folder(void) {
 }
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR args, int show) {
-    if (!strcmp(args, "--pick")) return pick_folder();
+    if (!strcmp(args, "--pick")) return pick_video();
     WCHAR dir[32768], exe[32768], cmd[32768];
     DWORD size = GetModuleFileNameW(NULL, dir, 32768);
     if (!size || size >= 32700) return 1;
