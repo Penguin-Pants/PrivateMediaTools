@@ -35,17 +35,17 @@ async function seedFixtures(dirName) {
 
   let seed = 7;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  function scene(w, h, marker) {
+  function scene(w, h, marker, alpha = 255) {
     const c = document.createElement("canvas");
     c.width = w; c.height = h;
     const g = c.getContext("2d");
     const img = g.createImageData(w, h);
     for (let i = 0; i < img.data.length; i += 4) {   // high-detail noise texture
       img.data[i] = 60 + rand() * 160; img.data[i + 1] = 60 + rand() * 160;
-      img.data[i + 2] = 60 + rand() * 160; img.data[i + 3] = 255;
+      img.data[i + 2] = 60 + rand() * 160; img.data[i + 3] = alpha;
     }
     g.putImageData(img, 0, 0);
-    g.fillStyle = "#e0b090";                          // a simple face shape
+    g.fillStyle = alpha < 255 ? "rgba(224,176,144,0.5)" : "#e0b090";                          // a simple face shape
     g.beginPath(); g.ellipse(w / 2, h / 2, w / 6, h / 5, 0, 0, 7); g.fill();
     if (marker) { g.fillStyle = "#ff0000"; g.fillRect(0, 0, 60, 60); }
     return c;
@@ -72,7 +72,7 @@ async function seedFixtures(dirName) {
   await put("IMG_10.JPG", await blob(scene(640, 480), "image/jpeg"));
   const raw = new Uint8Array(await (await blob(scene(400, 300, true), "image/jpeg")).arrayBuffer());
   await put("rotated_phone.jpeg", withOrientation6(raw));
-  await put("screenshot.png", await blob(scene(500, 400), "image/png"));
+  await put("screenshot.png", await blob(scene(500, 400, false, 128), "image/png"));   // semi-transparent
   await put("Zebra.PNG", await blob(scene(320, 240), "image/png"));
   await put("notes.txt", "not an image");
   const sub = await dir.getDirectoryHandle("sub", { create: true });
@@ -269,6 +269,9 @@ async function main() {
     await page.evaluate(() => { window.__delay = 600; });
     await page.keyboard.press("ArrowRight");
     await page.waitForSelector("#busy", { state: "visible" });
+    const infoBusy = await text("#info");
+    await page.keyboard.press("ArrowUp");
+    check(await text("#info") === infoBusy, "block size keys are ignored during a write");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await ready("5 / 5");

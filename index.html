@@ -291,6 +291,8 @@ function pixelate(c, bmp, box) {
   c.save();
   clipPath(c, box);
   c.clip();
+  // Replace, do not blend: with transparent pixels, source-over would keep original detail.
+  c.clearRect(box.x, box.y, box.w, box.h);
   c.imageSmoothingEnabled = false;
   c.drawImage(tmp, 0, 0, sw, sh, box.x, box.y, box.w, box.h);
   c.restore();
@@ -443,6 +445,7 @@ canvas.addEventListener("pointercancel", () => { S.draft = null; scheduleRender(
 /* ---------- Keyboard ---------- */
 
 function changeBlocks(delta) {
+  if (S.busy) return;   // the saved image is already rendered
   S.blocks = Math.min(MAX_BLOCKS, Math.max(MIN_BLOCKS, S.blocks + delta));
   const list = boxes();
   if (list.length) list[list.length - 1].n = S.blocks;
