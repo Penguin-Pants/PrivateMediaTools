@@ -1,8 +1,8 @@
 # Agent instructions
 
-Project name: TODO
+Project name: Bulk Speed Pixelator
 Project tier: unassigned
-Status: planning
+Status: first working version
 
 ## Required shared instructions
 
