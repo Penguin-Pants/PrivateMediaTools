@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -29,6 +30,7 @@ import piexif  # noqa: E402
 import pillow_heif  # noqa: E402
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
 
+import heic_grid
 import make_fixtures as fx  # noqa: E402
 import pixelator_server as ps  # noqa: E402
 
@@ -278,15 +280,13 @@ class ServerCoreTest(unittest.TestCase):
         self.assertTrue(data.endswith(b"\xff\xd9"))
         self.assertEqual(data.count(b"\xff\xd8\xff"), 1)
 
-    def test_heic_lossless_outside_boxes(self):
+    def test_untiled_heic_size_and_metadata(self):
         out = self.save("phone.HEIC", [FACE_BOX])
         a, b = Image.open(self.folder / "phone.HEIC"), Image.open(out)
         self.assertEqual(b.format, "HEIF")
         self.assertEqual(b.size, (300, 400))
-        sa, sb = numpy.asarray(a.convert("RGB")), numpy.asarray(b.convert("RGB"))
-        mask = numpy.zeros(sa.shape[:2], bool)
-        mask[0:70, 230:300] = True
-        self.assertTrue((sa[~mask] == sb[~mask]).all())
+        ratio = out.stat().st_size / (self.folder / "phone.HEIC").stat().st_size
+        self.assertTrue(0.85 < ratio < 1.15, ratio)
         self.assertLess(luminance_std(b, (240, 0, 300, 60)), luminance_std(a, (240, 0, 300, 60)) / 2)
         self.assertEqual(b.info["xmp"], fx.XMP_PACKET)
         d = piexif.load(b.info["exif"])
@@ -301,6 +301,50 @@ class ServerCoreTest(unittest.TestCase):
         self.assertFalse(hb.info.get("depth_images"))
         self.assertFalse(hb.info.get("aux"))
 
+    def test_rotated_heic_grid_preserves_untouched_tiles_and_dates(self):
+        src = self.folder / "grid.heic"
+        image = fx.add_face(fx.noise(1024, 768, numpy.random.default_rng(42)), 0, 0)
+        image.save(src, tile_size=512, quality=55, exif=fx.phone_exif(),
+                   xmp=fx.XMP_PACKET, thumbnails=[96])
+        original = src.read_bytes()
+        # A clockwise rotation puts the top-left checkerboard at the top right.
+        out = self.save(src.name, [dict(FACE_BOX, x=698)])
+        data = out.read_bytes()
+        self.assertEqual(original, src.read_bytes())
+        self.assertTrue(0.85 < len(data) / len(original) < 1.15)
+        before = heic_grid.grid(original)[4]
+        after = heic_grid.grid(data)[4]
+        self.assertEqual(len(after), 4)
+        self.assertNotIn(bytes(before[0][0]), data)
+        for i in (1, 2, 3):
+            self.assertEqual(before[i][0], after[i][0])
+        with Image.open(src) as a, Image.open(out) as b:
+            self.assertEqual(b.size, (768, 1024))
+            self.assertEqual(b.info["xmp"], fx.XMP_PACKET)
+            self.assertEqual(b.info["thumbnails"], [96])
+            old, new = (piexif.load(im.info["exif"]) for im in (a, b))
+            for key in ("0th", "Exif", "GPS"):
+                self.assertEqual(old[key], new[key])
+            self.assertNotEqual(old["thumbnail"], new["thumbnail"])
+            area = (708, 0, 768, 60)
+            self.assertLess(luminance_std(b, area), luminance_std(a, area) / 2)
+            numpy.testing.assert_array_equal(numpy.asarray(a)[512:], numpy.asarray(b)[512:])
+        taken = ps.date_taken_ns(src)
+        self.assertIsNotNone(taken)
+        self.assertEqual(self.calls[-1], (out, taken, taken, taken))
+
+    def test_heic_box_crosses_grid_boundary(self):
+        src = self.folder / "wide.heic"
+        image = fx.add_face(fx.noise(768, 256, numpy.random.default_rng(8)), 226, 0)
+        image.save(src, tile_size=256, quality=55)
+        out = self.save(src.name, [dict(FACE_BOX, x=221)])
+        before = heic_grid.grid(src.read_bytes())[4]
+        after = heic_grid.grid(out.read_bytes())[4]
+        self.assertEqual([a[0] == b[0] for a, b in zip(before, after)], [False, False, True])
+        with Image.open(src) as a, Image.open(out) as b:
+            for area in ((226, 0, 256, 60), (256, 0, 286, 60)):
+                self.assertLess(luminance_std(b, area), luminance_std(a, area) / 2)
+
     def test_heic_nclx_kept(self):
         im = fx.add_face(fx.noise(400, 300, numpy.random.default_rng(5)))
         im.save(self.folder / "p3.heic", quality=90, color_primaries=12, transfer_characteristics=13,
@@ -311,7 +355,7 @@ class ServerCoreTest(unittest.TestCase):
         out = self.save("p3.heic", [FACE_BOX])
         nclx = Image.open(out).info["nclx_profile"]
         self.assertEqual((nclx["color_primaries"], nclx["transfer_characteristics"]), (12, 13))
-        self.assertEqual((nclx["matrix_coefficients"], nclx["full_range_flag"]), (0, 1))
+        self.assertEqual((nclx["matrix_coefficients"], nclx["full_range_flag"]), (6, 1))
 
     def test_png_chunks_kept(self):
         box = {"x": 100, "y": 100, "w": 120, "h": 80, "n": 12, "shape": "rect"}
@@ -450,6 +494,24 @@ class ServerCoreTest(unittest.TestCase):
         self.assertEqual(self.calls[-1], (self.out / "IMG_10.JPG", local, local, local))
         self.save("phone.HEIC", box)
         self.assertEqual(self.calls[-1][1:], (taken, taken, taken))
+
+    def test_heic_filesystem_date_taken(self):
+        src = self.folder / "phone.HEIC"
+        taken = ps.date_taken_ns(src)
+        ps.save_copy(self.folder, src.name, [FACE_BOX])
+        st = (self.out / src.name).stat()
+        self.assertEqual(st.st_mtime_ns, taken)
+        if os.name == "nt" or sys.platform == "darwin":
+            self.assertEqual(ps.created_ns(st), taken)
+
+    def test_macos_birth_time_arguments(self):
+        with mock.patch("ctypes.CDLL") as libc, mock.patch("os.utime") as utime:
+            setter = libc.return_value.setattrlist
+            setter.return_value = 0
+            ps.set_macos_times("photo", 12345678901, 2, 3)
+            utime.assert_called_once_with("photo", ns=(2, 3))
+            setter.assert_called_once_with(b"photo", struct.pack("=HH5I", 5, 0, 512, 0, 0, 0, 0),
+                                           struct.pack("=qq", 12, 345678901), 16, 0)
 
     def test_date_taken_parsing(self):
         utc = datetime.timezone.utc

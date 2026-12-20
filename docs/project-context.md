@@ -16,7 +16,7 @@
 - Environment variable names (never values): `PYTHON` (tests only).
 - Reference implementations and known gotchas:
   - Boxes are in upright image pixels. Block size = longest box side / N (N defaults to 12). The server pixelates the original pixels (D-015).
-  - pillow-heif applies HEIC rotation on open and sets EXIF Orientation to 1, so HEIC copies have rotation applied to the pixels.
+  - pillow-heif presents upright pixels. heic_grid.py maps edits back to the stored grid and retains its rotation. Full-image HEIC copies store upright pixels.
   - A JPEG APP1 segment holds at most 65 533 bytes. If the EXIF does not fit with the new thumbnail, the thumbnail is dropped.
   - jpeglib `write_spatial` has no `samp_factor` argument: set `o.samp_factor` before writing, and pass the original `qt`.
   - jpeglib `write_dct` adds a JFIF APP0 and writes baseline, so the server rebuilds the JPEG header from the original segments.

@@ -28,9 +28,10 @@ Drag a box over each face. Press **Right Arrow** to save a copy and go to the ne
 ## Rules
 - The tool lists `.jpg`, `.jpeg`, `.png`, `.heic` and `.heif` files in the folder. Subfolders are ignored.
 - Edited photos go to a `pixelated` subfolder with the same file name and format. Originals are never changed. Skipped photos are not copied.
-- Only the pixels under the boxes change. JPEG copies re-encode only the 8x8 blocks under a box, with the original quality settings. PNG copies are lossless. HEIC copies are lossless, so they are about twice the size of the original.
-- Copies keep all metadata. Their Date created and Date modified are set to the photo's Date taken. A photo without Date taken keeps the original's file dates.
-- Copies keep GPS location and all other metadata. Anyone who gets a copy can see where it was taken.
+- JPEG copies re-encode only the 8x8 blocks under a box, with the original quality settings. PNG copies are lossless.
+- On supported HEIC grids the tool re-encodes only tiles touched by a box. Untouched tiles keep their original compressed bytes. Pixels elsewhere in an edited tile can change slightly. For single-image HEICs and unsupported layouts the tool re-encodes the full image. It aims for a similar file size. Exact sizes vary.
+- Copies keep EXIF including Date taken and GPS location. Anyone who gets a copy can see where it was taken. HEIC orientation is normalized for upright display.
+- Date modified uses Date taken. Windows and macOS also set Date created. Linux cannot set creation time. If Date taken is missing the tool uses the original file dates where supported.
 - Previews that could show the face are replaced or removed: the EXIF thumbnail is pixelated, and previews in camera maker notes, XMP, Photoshop data and JFIF headers are blanked.
 - HDR gain maps and depth maps are not copied, because they show faces. Copies show as normal (SDR) photos.
 - Palette or 16-bit PNG, animated PNG, CMYK JPEG and HEIC over 8 bits are refused with a message. No copy is written.

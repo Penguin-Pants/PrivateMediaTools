@@ -25,6 +25,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import heic_grid
+
 warnings.filterwarnings("ignore", module="jpeglib")
 
 try:
@@ -65,6 +67,8 @@ def created_ns(st):
     ns = getattr(st, "st_birthtime_ns", None)  # Python 3.12+ on Windows, macOS
     if ns is None and os.name == "nt":
         ns = st.st_ctime_ns  # creation time on Windows before Python 3.12
+    if ns is None and hasattr(st, "st_birthtime"):
+        ns = round(st.st_birthtime * 1_000_000_000)
     return ns
 
 
@@ -152,7 +156,26 @@ def set_other_times(path, created, accessed, modified):
     os.utime(path, ns=(accessed, modified))
 
 
+def set_macos_times(path, created, accessed, modified):
+    import ctypes
+
+    # Darwin setattrlist(2), ATTR_CMN_CRTIME. Set birth time after utime
+    # because moving mtime backwards can also move birth time on macOS.
+    set_other_times(path, created, accessed, modified)
+    if created is None:
+        return
+    attrs = struct.pack("=HH5I", 5, 0, 0x200, 0, 0, 0, 0)
+    stamp = struct.pack("=qq", *divmod(created, 1_000_000_000))
+    setter = ctypes.CDLL(None, use_errno=True).setattrlist
+    setter.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_ulong]
+    if setter(os.fsencode(path), attrs, stamp, len(stamp), 0):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), path)
+
+
 def default_setter():
+    if sys.platform == "darwin":
+        return set_macos_times
     return set_windows_times if os.name == "nt" else set_other_times
 
 
@@ -579,34 +602,56 @@ def save_heif(src_path, boxes):
     hf = pillow_heif.open_heif(src_path)
     if hf.info.get("bit_depth", 8) > 8:
         raise ValueError("HEIC files with more than 8 bits are not supported. No copy was written.")
-    im = Image.open(src_path)  # upright (E1)
-    im.load()
-    info = dict(im.info)
-    plain = im.convert("RGBA" if im.mode in ("RGBA", "LA") else "RGB")
+    with Image.open(src_path) as im:  # upright (E1)
+        im.load()
+        info = dict(im.info)
+        plain = im.convert("RGBA" if im.mode in ("RGBA", "LA") else "RGB")
     plain.info = {}
-    out, _ = pixelate(plain, boxes)
+    out, mask = pixelate(plain, boxes)
     out.info = {}
     xmp = info.get("xmp")
     kwargs = {
-        "quality": -1, "chroma": 444, "matrix_coefficients": 0,
+        "chroma": info.get("chroma") or 420,
         "exif": new_exif(info.get("exif"), out, "heif"),
         "xmp": strip_xmp_thumbnails(xmp) if xmp else None,
     }
-    if info.get("icc_profile"):
-        kwargs["icc_profile"] = info["icc_profile"]
+    for key in ("icc_profile", "thumbnails"):
+        if info.get(key):
+            kwargs[key] = info[key]
     nclx = info.get("nclx_profile")
     if nclx:
-        # D-012: keep the color description. The matrix stays 0 because the copy stores RGB (lossless).
-        kwargs["color_primaries"] = nclx["color_primaries"]
-        kwargs["transfer_characteristics"] = nclx["transfer_characteristics"]
-        kwargs["full_range_flag"] = 1
-    if info.get("thumbnails"):
-        kwargs["thumbnails"] = info["thumbnails"]
-    buf = io.BytesIO()
-    # D-013: lossless so pixels outside the boxes do not change.
-    # D-018: auxiliary and depth images are not written.
-    out.save(buf, "HEIF", **kwargs)
-    return buf.getvalue()
+        for key in ("color_primaries", "transfer_characteristics", "matrix_coefficients", "full_range_flag"):
+            kwargs[key] = nclx[key]
+    if info.get("tiling"):
+        source = Path(src_path).read_bytes()
+        try:
+            return heic_grid.edit(source, out, mask, kwargs)
+        except (heic_grid.UnsupportedGrid, KeyError, IndexError, struct.error):
+            # Unsupported item layouts use the same size target as untiled photos.
+            pass
+    return encode_heif_near_size(out, kwargs, Path(src_path).stat().st_size)
+
+
+def encode_heif_near_size(image, options, target):
+    """Bound the number of full-image encodes and keep the closest result."""
+    low, high, quality = 1, 100, 60
+    best = None
+    for _ in range(5):
+        buf = io.BytesIO()
+        image.save(buf, "HEIF", quality=quality, **options)
+        data = buf.getvalue()
+        if best is None or abs(len(data) - target) < abs(len(best) - target):
+            best = data
+        if abs(len(data) - target) <= target * 0.05:
+            break
+        if len(data) > target:
+            high = quality - 1
+        else:
+            low = quality + 1
+        if low > high:
+            break
+        quality = (low + high) // 2
+    return best
 
 
 def encode_copy(src, fmt, boxes):
