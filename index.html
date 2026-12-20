@@ -50,12 +50,12 @@
 
 <main id="start" class="screen">
   <h1>Bulk Speed Pixelator</h1>
-  <p>Open a folder of photos. Drag boxes over faces. Right Arrow saves over the original file.</p>
+  <p>Open a folder of photos. Drag boxes over faces. Right Arrow saves a copy to the <b>pixelated</b> subfolder.</p>
   <button id="openBtn" type="button">Open folder</button>
   <p id="startMsg" role="alert"></p>
-  <p class="fine">Files stay on this computer. Nothing is uploaded. Saving overwrites the original.
-    JPEG files keep the date taken. All other EXIF metadata is removed, including GPS location.
-    Windows shows new file dates after a save: run keep_dates.py to put them back. Keep a backup of the folder.</p>
+  <p class="fine">Files stay on this computer. Nothing is uploaded. Original files are never changed.
+    Copies keep the same file name and, for JPEG, the date taken. All other EXIF metadata is removed, including GPS location.
+    To copy the Date created and Date modified of the originals, run keep_dates.py after you finish.</p>
 </main>
 
 <div id="viewer" hidden>
@@ -82,7 +82,7 @@
     <span><kbd>↑</kbd> <kbd>]</kbd> bigger blocks</span>
     <span><kbd>↓</kbd> <kbd>[</kbd> smaller blocks</span>
     <span><kbd>E</kbd> ellipse or rectangle</span>
-    <span><kbd>→</kbd> save and next (skip if no boxes)</span>
+    <span><kbd>→</kbd> save copy and next (skip if no boxes)</span>
     <span><kbd>←</kbd> previous</span>
   </footer>
 </div>
@@ -101,6 +101,7 @@ const DEFAULT_BLOCKS = 12;          // blocks across the longest box side
 const MIN_BLOCKS = 3, MAX_BLOCKS = 64;
 const MIN_BOX_PX = 4;               // smaller boxes (image pixels) count as a click
 const IMAGE_EXT = /\.(jpe?g|png)$/i;
+const OUT_DIR = "pixelated";        // edited copies go here; originals are never written
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("canvas");
@@ -110,6 +111,7 @@ const tctx = tmp.getContext("2d");
 
 const S = {
   view: "start",
+  dir: null,                 // the folder the user picked
   files: [],                 // { name, handle, type: "jpeg" | "png" }
   index: 0,
   bitmap: null,              // ImageBitmap of the current photo (oriented)
@@ -120,7 +122,8 @@ const S = {
   draft: null,
   blocks: DEFAULT_BLOCKS,
   shape: "rect",
-  saved: new Set(),
+  saved: new Set(),          // names with a copy in the output folder
+  savedBoxes: new Map(),     // name -> JSON of the boxes in that copy (this session)
   skipped: new Set(),
   cache: new Map(),          // index -> { promise, bitmap, dead }
 };
@@ -172,6 +175,11 @@ async function openFolder() {
   }
   files.sort((a, b) => collator.compare(a.name, b.name));
   resetSession(files);
+  S.dir = dir;
+  try {   // mark copies saved in an earlier session
+    const out = await dir.getDirectoryHandle(OUT_DIR);
+    for await (const handle of out.values()) if (handle.kind === "file") S.saved.add(handle.name);
+  } catch (_) { /* no output folder yet */ }
   setView("viewer");
   show(0);
 }
@@ -181,14 +189,14 @@ function resetSession(files) {
   if (S.bitmap) S.bitmap.close();
   Object.assign(S, {
     files, index: 0, bitmap: null, draft: null, busy: false, loading: false,
-    boxesByName: new Map(), saved: new Set(), skipped: new Set(),
+    boxesByName: new Map(), saved: new Set(), savedBoxes: new Map(), skipped: new Set(),
   });
   hideError();
 }
 
 function showDone() {
   S.token++;
-  $("savedCount").textContent = S.saved.size;
+  $("savedCount").textContent = S.files.filter((f) => S.saved.has(f.name)).length;
   $("skippedCount").textContent = [...S.skipped].filter((n) => !S.saved.has(n)).length;
   setView("done");
 }
@@ -475,7 +483,9 @@ function updateStatus() {
     `${list.length} ${list.length === 1 ? "box" : "boxes"} · Next shape: ${shape} · Block: side ÷ ${S.blocks} (${px})`;
   const warn = $("warn");
   warn.hidden = !S.saved.has(f.name);
-  warn.textContent = "This photo is already pixelated and saved. New boxes apply on top of the saved version.";
+  warn.textContent = S.savedBoxes.has(f.name)
+    ? `Saved to the ${OUT_DIR} folder. Change the boxes and press Right Arrow to replace the copy.`
+    : `A copy is already in the ${OUT_DIR} folder. Add boxes and press Right Arrow to replace it.`;
 }
 
 function showError(msg) {
@@ -552,29 +562,35 @@ async function next() {
   if (S.busy || S.loading || S.draft) return;
   const f = current();
   const list = boxes();
-  if (list.length && S.bitmap) {
+  const snapshot = JSON.stringify(list);
+  if (list.length && S.bitmap && S.savedBoxes.get(f.name) !== snapshot) {
     S.busy = true;
     updateStatus();
     try {
       let blob = await renderFull(S.bitmap, list, f.type);
       if (f.type === "jpeg") blob = await withExifDates(blob, await f.handle.getFile());
-      if (f.handle.queryPermission &&
-          await f.handle.queryPermission({ mode: "readwrite" }) !== "granted" &&
-          await f.handle.requestPermission({ mode: "readwrite" }) !== "granted") {
+      if (S.dir.queryPermission &&
+          await S.dir.queryPermission({ mode: "readwrite" }) !== "granted" &&
+          await S.dir.requestPermission({ mode: "readwrite" }) !== "granted") {
         throw new Error("write permission was denied");
       }
-      const writable = await f.handle.createWritable();
+      const out = await S.dir.getDirectoryHandle(OUT_DIR, { create: true });
+      const existed = await out.getFileHandle(f.name).then(() => true, () => false);
+      const target = await out.getFileHandle(f.name, { create: true });
+      let writable = null;
       try {
+        writable = await target.createWritable();
         await writable.write(blob);
         await writable.close();
       } catch (err) {
-        try { await writable.abort(); } catch (_) { /* already closed */ }
+        if (writable) { try { await writable.abort(); } catch (_) { /* already closed */ } }
+        // Do not leave an empty file that looks like a saved copy.
+        if (!existed) { try { await out.removeEntry(f.name); } catch (_) { /* nothing to remove */ } }
         throw err;
       }
       S.saved.add(f.name);
+      S.savedBoxes.set(f.name, snapshot);
       S.skipped.delete(f.name);
-      S.boxesByName.delete(f.name);
-      drop(S.index);   // the file changed on disk; reload it if the user goes back
       hideError();
     } catch (err) {
       showError(`Could not save ${f.name}: ${err.message}. The photo stays open. Press Right Arrow to try again.`);
@@ -642,7 +658,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  const unsaved = [...S.boxesByName.values()].some((l) => l.length);
+  const unsaved = [...S.boxesByName].some(([name, l]) => l.length && S.savedBoxes.get(name) !== JSON.stringify(l));
   if (S.busy || unsaved) e.preventDefault();
 });
 

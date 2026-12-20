@@ -1,28 +1,22 @@
-"""Save and restore the file dates of photos that Bulk Speed Pixelator overwrites.
+"""Copy file dates from original photos to their pixelated copies.
 
-The browser saves through a temporary file that replaces the original, so
-Windows shows a new "Date created" and "Date modified". Run this script
-around the pixelation session:
+Bulk Speed Pixelator saves edited photos to a "pixelated" subfolder with the
+same file names. A browser cannot set file dates, so each copy gets the
+current date. Run this script after you finish:
 
     python keep_dates.py "C:\\Photos\\Party"
 
-It saves the dates, waits while you pixelate in the browser, then restores
-them when you press Enter. Separate steps are also available:
-
-    python keep_dates.py save "C:\\Photos\\Party"
-    python keep_dates.py restore "C:\\Photos\\Party"
-
-Standard library only. "Date created" is restored on Windows only.
+For each file in "C:\\Photos\\Party\\pixelated" it copies Date created,
+Date modified and Date accessed from the original with the same name.
+The originals are not changed. Standard library only.
+Date created is set on Windows only.
 """
 import argparse
-import json
 import os
-import re
 import sys
 from pathlib import Path
 
-STORE = ".pixelator-dates.json"
-IMAGE = re.compile(r"\.(jpe?g|png)$", re.IGNORECASE)
+OUT_DIR = "pixelated"
 EPOCH_AS_FILETIME = 116_444_736_000_000_000  # 1970-01-01 in 100 ns units since 1601-01-01
 
 
@@ -31,23 +25,6 @@ def created_ns(st):
     if ns is None and os.name == "nt":
         ns = st.st_ctime_ns  # creation time on Windows before Python 3.12
     return ns
-
-
-def save(folder, force=False):
-    folder = Path(folder)
-    store = folder / STORE
-    if store.exists() and not force:
-        raise SystemExit(f"Saved dates already exist in {store}.\n"
-                         "Run restore first, or add --force to replace them with the current dates.")
-    dates = {}
-    for path in sorted(folder.iterdir()):
-        if path.is_file() and IMAGE.search(path.name):
-            st = path.stat()
-            dates[path.name] = {"created_ns": created_ns(st), "accessed_ns": st.st_atime_ns,
-                                "modified_ns": st.st_mtime_ns}
-    store.write_text(json.dumps(dates, indent=1), encoding="utf-8")
-    print(f"Saved the dates of {len(dates)} photos to {store}")
-    return dates
 
 
 def to_filetime(ns):
@@ -90,57 +67,46 @@ def set_other_times(path, created, accessed, modified):
     os.utime(path, ns=(accessed, modified))
 
 
-def restore(folder, setter=None):
+def copy_dates(folder, setter=None):
     folder = Path(folder)
-    store = folder / STORE
-    if not store.exists():
-        raise SystemExit(f"No saved dates in {folder}. Run save before you pixelate.")
-    dates = json.loads(store.read_text(encoding="utf-8"))
+    out = folder / OUT_DIR
+    if not out.is_dir():
+        raise SystemExit(f"No {OUT_DIR} folder in {folder}. Pixelate some photos first.")
     if setter is None:
         setter = set_windows_times if os.name == "nt" else set_other_times
         if os.name != "nt":
-            print("Note: this system cannot set the created date. Only the modified date is restored.")
-    restored, missing, failed = 0, [], []
-    for name, d in dates.items():
-        path = folder / name
-        if not path.is_file():
-            missing.append(name)
+            print("Note: this system cannot set the created date. Only the modified date is copied.")
+    done, no_original, failed = 0, [], []
+    for copy in sorted(out.iterdir()):
+        if not copy.is_file():
             continue
+        original = folder / copy.name
+        if not original.is_file():
+            no_original.append(copy.name)
+            continue
+        st = original.stat()
         try:
-            setter(path, d["created_ns"], d["accessed_ns"], d["modified_ns"])
-            restored += 1
+            setter(copy, created_ns(st), st.st_atime_ns, st.st_mtime_ns)
+            done += 1
         except OSError as err:
-            failed.append(f"{name}: {err}")
-    print(f"Restored the dates of {restored} photos.")
-    if missing:
-        print("Not found (renamed or deleted): " + ", ".join(missing))
+            failed.append(f"{copy.name}: {err}")
+    print(f"Copied the dates of {done} photos into {out}")
+    if no_original:
+        print("No original with the same name (skipped): " + ", ".join(no_original))
     if failed:
         print("Failed:\n  " + "\n  ".join(failed))
-        raise SystemExit(f"Some dates were not restored. {store} is kept. Close other programs and run restore again.")
-    store.unlink()
+        raise SystemExit("Some dates were not copied. Close programs that use these files and run the script again.")
+    return done
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Keep photo file dates while Bulk Speed Pixelator overwrites files.")
-    parser.add_argument("command", nargs="?", choices=["save", "restore"],
-                        help="omit to save now, wait for Enter, then restore")
-    parser.add_argument("folder", help="the photo folder you open in the pixelator")
-    parser.add_argument("--force", action="store_true", help="replace dates saved earlier")
+    parser = argparse.ArgumentParser(description="Copy file dates from original photos to their pixelated copies.")
+    parser.add_argument("folder", help="the photo folder you opened in the pixelator")
     args = parser.parse_args(argv)
     folder = Path(args.folder)
     if not folder.is_dir():
         raise SystemExit(f"Not a folder: {folder}")
-    if args.command == "save":
-        save(folder, args.force)
-    elif args.command == "restore":
-        restore(folder)
-    else:
-        if (folder / STORE).exists() and not args.force:
-            print(f"Using the dates saved earlier in {folder / STORE}")
-        else:
-            save(folder, args.force)
-        input("Pixelate the photos in the browser. Then press Enter here to restore the dates... ")
-        restore(folder)
+    copy_dates(folder)
 
 
 if __name__ == "__main__":

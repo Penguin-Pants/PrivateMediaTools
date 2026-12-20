@@ -5,23 +5,11 @@ Pixelate faces in a folder of photos, fast. One file (`index.html`), no dependen
 ## Use
 1. Open `index.html` in Chrome or Edge. If the folder picker is blocked, run `python -m http.server` in this folder and open `http://localhost:8000/index.html`.
 2. Click **Open folder** and allow edit access. The tool lists `.jpg`, `.jpeg` and `.png` files (subfolders are ignored).
-3. Drag a box over each face. Press **Right Arrow** to save over the original and go to the next photo. A photo with no boxes is skipped and not written.
+3. Drag a box over each face. Press **Right Arrow** to save a copy and go to the next photo. A photo with no boxes is skipped.
 
-**Warning:** saving overwrites the original file. Keep a backup.
+**Output:** edited photos go to a `pixelated` subfolder with the same file names. Original files are never changed. Skipped photos are not copied.
 
 **Metadata:** saved JPEGs keep the date taken (EXIF date and time zone fields). All other EXIF data is removed, including GPS location and the embedded thumbnail. PNG files keep no metadata.
-
-## Keep file dates (Windows)
-The browser saves through a temporary file that replaces the original. Windows then shows a new **Date created** and **Date modified**. No browser can set file dates, so use `keep_dates.py` (Python 3, no installs):
-
-1. Before you pixelate, run:
-   ```bash
-   python keep_dates.py "C:\Photos\Party"
-   ```
-2. Pixelate the folder in the browser.
-3. Press Enter in the terminal. The script puts back both dates and deletes its `.pixelator-dates.json` file.
-
-You can also run `python keep_dates.py save <folder>` and `python keep_dates.py restore <folder>` as separate steps. On macOS and Linux only the modified date is restored.
 
 | Key | Action |
 | --- | --- |
@@ -30,8 +18,17 @@ You can also run `python keep_dates.py save <folder>` and `python keep_dates.py 
 | Esc | Clear all boxes on this photo |
 | Up or `]` / Down or `[` | Bigger / smaller blocks (last box and new boxes) |
 | E | Ellipse or rectangle for new boxes |
-| Right Arrow | Save (if boxes) and next |
+| Right Arrow | Save a copy (if boxes) and next |
 | Left Arrow | Previous photo (nothing is written) |
+
+## Keep file dates (Windows)
+A browser cannot set file dates, so each copy gets the current **Date created** and **Date modified**. After you finish, run `keep_dates.py` (Python 3, no installs):
+
+```bash
+python keep_dates.py "C:\Photos\Party"
+```
+
+It copies the dates of each original to the copy with the same name in `pixelated`. The originals are not changed. On macOS and Linux only the modified date is copied.
 
 ## Test
 ```bash
