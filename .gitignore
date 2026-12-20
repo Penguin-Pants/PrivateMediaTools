@@ -43,3 +43,6 @@ test-results/
 .cache/
 *.tmp
 *.log
+
+# Local offline installation bundles
+/wheels/
