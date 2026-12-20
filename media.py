@@ -15,7 +15,7 @@ import av
 import cv2
 import numpy as np
 
-from tracking import Tracker, detect, pixelate, upright
+from tracking import Tracker, detect, pixelate, tracking_image, upright
 
 
 def run(stop, *args):
@@ -127,12 +127,52 @@ class Clip:
                 if f.pts is None or (i and f.pts <= self.pts[-1]):
                     raise ValueError("Missing or non-monotonic timestamps")
                 self.pts.append(f.pts)
-                tracker.add(i, detect(detector, upright(f, self.turns)))
+                rgb = upright(f, self.turns)
+                tracker.add(
+                    i,
+                    detect(detector, rgb),
+                    tracking_image(rgb),
+                    float(f.pts * f.time_base),
+                )
                 progress(min(0.99, (i + 1) / int(v.get("nb_frames", i + 2))))
         if not self.pts:
             raise ValueError("No video frames")
         self.tracks = tracker.finish(len(self.pts))
         self.status = "Ready"
+
+    def track_forward(self, start, stop, progress):
+        """Promote one correction to a track only after tracking succeeds."""
+        if self.signature() != self.stamp:
+            raise ValueError("Original changed. Scan again.")
+        seed = self.manual[start][-1]
+        tracker = Tracker()
+        tracker.scene_start = start
+        with open_video(self.path) as src:
+            src.seek(self.pts[start], stream=src.streams.video[0], backward=True)
+            i = start
+            for f in src.decode(video=0):
+                stop()
+                if f.pts < self.pts[start]:
+                    continue
+                if i >= len(self.pts) or f.pts != self.pts[i]:
+                    raise ValueError("Frame unavailable. Scan again.")
+                tracker.add(
+                    i,
+                    [seed] if i == start else [],
+                    tracking_image(upright(f, self.turns)),
+                    float(f.pts * f.time_base),
+                )
+                progress((i - start + 1) / (len(self.pts) - start))
+                if not tracker.active:
+                    break
+                i += 1
+        stop()
+        if not tracker.tracks or len(tracker.tracks[0]) < 2:
+            raise ValueError("Could not extend this box. The original box was kept.")
+        track = tracker.tracks[0]
+        self.tracks.append(track)
+        self.manual[start].pop()
+        return max(track)
 
     def preview(self, i, block):
         if not 0 <= i < len(self.pts):

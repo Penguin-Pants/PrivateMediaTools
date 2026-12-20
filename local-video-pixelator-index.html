@@ -307,10 +307,14 @@
       color: #5235cc;
     }
     #tracks label {
+      flex-wrap: wrap;
       display: flex;
       align-items: center;
       gap: 9px;
       padding: 8px 0;
+    }
+    #tracks button + button {
+      margin-left: 0;
     }
     #tracks button {
       margin-left: auto;
@@ -418,6 +422,7 @@
         <div class="tools">
           <h2 id="title">Preview</h2>
           <div class="row">
+            <button id="follow" class="primary" hidden>Track forward</button>
             <button id="undo" disabled>↶ Undo box</button>
             <button id="draw" disabled>
               <svg viewBox="0 0 24 24">
@@ -632,6 +637,9 @@
         $(id).disabled = !info || busy;
       $("draw").disabled = !editable || loaded !== frame;
       $("undo").disabled = !editable || !info.manual[frame];
+      $("follow").hidden =
+        $("undo").disabled || frame === info.times.length - 1;
+      $("follow").disabled = loaded !== frame;
       $("export").disabled =
         busy ||
         !files.some((f) => ["Ready", "Export failed"].includes(f.status));
@@ -733,6 +741,11 @@
         check.disabled = f.status === "Exported";
         check.onchange = () => edit("toggle", { track: k });
         row.append(check, "Face " + (k + 1), jump(start, stamp(start)));
+        if (end + 1 < info.times.length) {
+          const review = jump(end + 1, "Ends " + stamp(end));
+          review.title = "Review the first frame after this mask ends";
+          row.append(review);
+        }
         $("tracks").append(row);
         if (check.checked) {
           let bar = item("i", "");
@@ -745,7 +758,7 @@
         $("tracks").append(
           item(
             "p",
-            "No faces detected. Check for misses and add boxes before export.",
+            "No faces detected. Draw a box on a face and choose Track forward.",
           ),
         );
       for (let [n, count] of Object.entries(info.manual))
@@ -759,7 +772,7 @@
       await api(action, data);
       await select(index, true);
     }
-    async function poll() {
+    async function poll(keepFrame = false) {
       let s = await api("status");
       busy = s.busy;
       message(s.message);
@@ -773,14 +786,15 @@
         $("heading").textContent = s.message;
         $("hint").textContent = Math.round(100 * s.progress) + "% complete";
         $("start").hidden = true;
-        setTimeout(poll, 400);
+        setTimeout(() => poll(keepFrame), 400);
         return;
       }
       $("start").hidden = false;
       $("heading").textContent = "Open a video to get started";
       $("hint").textContent =
         "Scan an MP4 or MOV for faces, entirely on this device.";
-      if (files.length) await select(Math.min(index, files.length - 1));
+      if (files.length)
+        await select(Math.min(index, files.length - 1), keepFrame);
     }
     async function start(action) {
       if (
@@ -793,7 +807,9 @@
       if (
         action === "open" &&
         files.length &&
-        !confirm("Open another video? Selecting a new file will discard the current edits.")
+        !confirm(
+          "Open another video? Selecting a new file will discard the current edits.",
+        )
       )
         return;
       pause();
@@ -801,8 +817,9 @@
       drawMode(false);
       info = null;
       await api(action);
-      poll();
+      poll(action === "follow");
     }
+    $("follow").onclick = () => start("follow");
     $("start").onclick = $("pick").onclick = () => start("open");
     $("export").onclick = () => start("export");
     $("cancel").onclick = () => api("cancel");

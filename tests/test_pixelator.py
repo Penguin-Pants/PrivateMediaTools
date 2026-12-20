@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import av
 import cv2
@@ -39,6 +40,27 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(len(clip.boxes(7)), 2)
         self.assertEqual(len(clip.boxes(8)), 1)
 
+    def test_two_second_hold_uses_time_and_stops_at_cut(self):
+        tracker = Tracker()
+        blank = np.zeros((90, 160), np.uint8)
+        tracker.add(0, [(0.2, 0.3, 0.2, 0.3)], blank, 0)
+        for i in range(1, 130):
+            tracker.add(i, [], blank, i / 60)
+        self.assertEqual(max(tracker.finish(130)[0]), 120)
+        tracker = Tracker()
+        tracker.add(0, [(0.2, 0.3, 0.2, 0.3)], blank, 0)
+        tracker.add(1, [(0.2, 0.3, 0.2, 0.3)], 255 - blank, 0.04)
+        before, after = tracker.finish(2)
+        self.assertEqual(set(before), {0})
+        self.assertEqual(set(after), {1})
+
+    def test_vfr_reacquisition_uses_elapsed_time(self):
+        tracker = Tracker()
+        tracker.add(0, [(0.1, 0.2, 0.2, 0.2)], seconds=0)
+        tracker.add(1, [], seconds=0.9)
+        tracker.add(2, [(0.3, 0.2, 0.2, 0.2)], seconds=1)
+        self.assertAlmostEqual(tracker.tracks[0][1][0], 0.28 - 0.24 * 0.2)
+
     def test_rotation(self):
         np.testing.assert_allclose(
             raw_box((0.1, 0.2, 0.3, 0.4), 1), (0.4, 0.1, 0.4, 0.3)
@@ -62,6 +84,56 @@ class ExportTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_one_detection_covers_moving_face_before_and_after(self):
+        path = self.root / "moving.mp4"
+        rng = np.random.default_rng(42)
+        patch_rgb = rng.integers(30, 230, (48, 48, 3), dtype=np.uint8)
+        positions = [20 + 2 * min(i, 140 - i) for i in range(120)]
+        with av.open(str(path), "w") as out:
+            stream = out.add_stream("libx264", rate=30)
+            stream.width, stream.height = 240, 128
+            for x in positions:
+                rgb = np.full((128, 240, 3), 15, np.uint8)
+                rgb[40:88, x : x + 48] = patch_rgb
+                out.mux(stream.encode(av.VideoFrame.from_ndarray(rgb, format="rgb24")))
+            out.mux(stream.encode())
+        clip = Clip(path)
+        # Simulate one detector hit, then a long dropout with a direction change.
+        hits = [[] for _ in positions]
+        hits[36] = [(positions[36] / 240, 40 / 128, 48 / 240, 48 / 128)]
+        with patch("media.detect", side_effect=hits):
+            clip.scan(None, noop, noop)
+        self.assertEqual(len(clip.tracks), 1)
+        for i, x in enumerate(positions):
+            self.assertEqual(len(clip.boxes(i)), 1, f"uncovered frame {i}")
+            left, top, w, h = clip.boxes(i)[0]
+            self.assertLessEqual(left * 240, x)
+            self.assertGreaterEqual((left + w) * 240, x + 48)
+            self.assertLessEqual(top * 128, 40)
+            self.assertGreaterEqual((top + h) * 128, 88)
+        clip.manual[36] = hits[36].copy()
+
+        def cancel():
+            raise InterruptedError
+
+        with self.assertRaises(InterruptedError):
+            clip.track_forward(36, cancel, noop)
+        self.assertTrue(clip.manual[36])
+        self.assertEqual(len(clip.tracks), 1)
+        self.assertEqual(clip.track_forward(36, noop, noop), 119)
+        self.assertEqual(set(clip.tracks[1]), set(range(36, 120)))
+        self.assertFalse(clip.manual[36])
+        self.assertGreater(clip.tracks[1][70][0], clip.tracks[1][36][0] + 0.2)
+        clip.disabled.add(1)
+        export(clip, 24, noop, noop)
+        with av.open(str(self.root / "pixelated" / path.name)) as result:
+            for i, frame in enumerate(result.decode(video=0)):
+                x = positions[i]
+                region = frame.to_ndarray()[44:84, x + 4 : x + 44]
+                self.assertLess(len(np.unique(region)), 30, f"visible texture at {i}")
+        clip.disabled.add(0)
+        self.assertFalse(any(clip.boxes(i) for i in range(len(positions))))
 
     def test_existing_output_with_noncanonical_parent(self):
         (self.root / "sub").mkdir()

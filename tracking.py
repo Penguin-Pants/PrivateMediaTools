@@ -1,12 +1,14 @@
 """Boxes are normalized to the upright preview. Frame indices are inclusive."""
 
+from collections import deque
+from dataclasses import dataclass
 from math import hypot
 
 import cv2
 import numpy as np
 
 HOLD = 4
-GAP = 12
+GAP_SECONDS = 2.0
 
 
 def upright(frame, turns):
@@ -34,36 +36,199 @@ def distance(a, b):
     )
 
 
+def tracking_image(rgb):
+    scale = min(1.0, 720 / max(rgb.shape[:2]))
+    if scale < 1:
+        rgb = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+
+
+def region(gray, box):
+    height, width = gray.shape
+    x, y, w, h = box
+    return (
+        max(0, round(x * width)),
+        max(0, round(y * height)),
+        min(width, round((x + w) * width)),
+        min(height, round((y + h) * height)),
+    )
+
+
+def follow(previous, current, box):
+    """Estimate translation and zoom from features that survive a round trip."""
+    x0, y0, x1, y1 = region(previous, box)
+    if min(x1 - x0, y1 - y0) < 6:
+        return None
+    corners = cv2.goodFeaturesToTrack(previous[y0:y1, x0:x1], 40, 0.015, 3)
+    if corners is None or len(corners) < 4:
+        return None
+    corners += np.float32([x0, y0])
+    moved, ok, err = cv2.calcOpticalFlowPyrLK(
+        previous, current, corners, None, maxLevel=3
+    )
+    back, valid, _ = cv2.calcOpticalFlowPyrLK(
+        current, previous, moved, None, maxLevel=3
+    )
+    good = (ok & valid).ravel().astype(bool) & (err.ravel() < 28)
+    good &= np.linalg.norm((back - corners).reshape(-1, 2), axis=1) < 1.5
+    if good.sum() < max(4, len(corners) * 0.4):
+        return None
+    matrix, inliers = cv2.estimateAffinePartial2D(
+        corners[good], moved[good], ransacReprojThreshold=2
+    )
+    if matrix is None or inliers.sum() < max(4, good.sum() * 0.6):
+        return None
+    scale = hypot(matrix[0, 0], matrix[1, 0])
+    if not 0.82 <= scale <= 1.22:
+        return None
+    x, y, w, h = box
+    height, width = current.shape
+    cx, cy = matrix @ [(x + w / 2) * width, (y + h / 2) * height, 1]
+    result = (
+        cx / width - w * scale / 2,
+        cy / height - h * scale / 2,
+        w * scale,
+        h * scale,
+    )
+    if not (0 <= cx < width and 0 <= cy < height) or distance(box, result) > 1:
+        return None
+    return result
+
+
+def match_patch(previous, current, box):
+    """Try local template matching when too few corners survive optical flow."""
+    x0, y0, x1, y1 = region(previous, box)
+    w, h = x1 - x0, y1 - y0
+    if min(w, h) < 6:
+        return None
+    patch = previous[y0:y1, x0:x1]
+    if patch.std() < 6:
+        return None
+    left, top = max(0, x0 - w), max(0, y0 - h)
+    area = current[top : y1 + h, left : x1 + w]
+    scores = cv2.matchTemplate(area, patch, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < 0.8:
+        return None
+    return (
+        box[0] + (x + left - x0) / current.shape[1],
+        box[1] + (y + top - y0) / current.shape[0],
+        *box[2:],
+    )
+
+
+@dataclass
+class Active:
+    box: tuple
+    confirmed: int
+    time: float
+    anchor: tuple
+
+
 class Tracker:
     def __init__(self):
         self.tracks = []
         self.active = {}
+        self.history = deque(maxlen=96)
+        self.scene_start = 0
+        self.times = {}
 
-    def add(self, i, boxes):
-        self.active = {k: v for k, v in self.active.items() if i - v[0] <= GAP + 1}
+    def _start(self, i, box, now):
+        k = len(self.tracks)
+        track = {i: pad(box)}
+        # Walk back from a late first detection without retaining the whole video.
+        last = box
+        if self.history:
+            current = self.history[-1][2]
+            for n, _, previous in reversed(list(self.history)[:-1]):
+                last = follow(current, previous, last) or match_patch(
+                    current, previous, last
+                )
+                if last is None:
+                    break
+                track[n] = pad(last)
+                current = previous
+        first = min(track)
+        for n in range(max(self.scene_start, first - HOLD), first):
+            track[n] = track[first]
+        self.tracks.append(dict(sorted(track.items())))
+        self.active[k] = Active(box, i, now, box)
+
+    def add(self, i, boxes, gray=None, seconds=None):
+        now = seconds if seconds is not None else i / 30
+        previous = self.history[-1][2] if self.history else None
+        if previous is not None and (
+            gray is None
+            or previous.shape != gray.shape
+            or cv2.mean(cv2.absdiff(previous, gray))[0] > 60
+        ):
+            self.history.clear()
+            self.active.clear()
+            self.scene_start = i
+        if gray is not None:
+            self.history.append((i, now, gray))
+            while self.history and now - self.history[0][1] > GAP_SECONDS:
+                self.history.popleft()
+        # A VFR frame can occupy most of the gap. Weight interpolation by PTS.
+        self.times[i] = now
+        while self.times and now - self.times[next(iter(self.times))] > GAP_SECONDS:
+            del self.times[next(iter(self.times))]
+        predictions = {}
+        for k, state in list(self.active.items()):
+            if now - state.time > GAP_SECONDS:
+                del self.active[k]
+                continue
+            # After an occlusion use the last reliable image, never seed from
+            # whatever temporarily covered the face.
+            reference = next(
+                (
+                    image
+                    for n, _, image in reversed(self.history)
+                    if n == state.confirmed
+                ),
+                None,
+            )
+            if reference is not None:
+                prediction = follow(reference, gray, state.box) or match_patch(
+                    reference, gray, state.box
+                )
+                if prediction and 0.5 <= prediction[2] / state.anchor[2] <= 2.5:
+                    predictions[k] = prediction
+
         pairs = sorted(
-            (distance(last, b), k, j)
-            for k, (_, last) in self.active.items()
+            (distance(predictions.get(k, state.box), b), k, j)
+            for k, state in self.active.items()
             for j, b in enumerate(boxes)
         )
         assigned = {}
         for d, k, j in pairs:
-            if d <= 1.25 and j not in assigned and k not in assigned.values():
-                assigned[j] = k
-        for j, b in enumerate(boxes):
-            if j in assigned:
-                k = assigned[j]
-                start, last = self.active[k]
-                for n in range(start + 1, i + 1):
-                    t = (n - start) / (i - start)
-                    self.tracks[k][n] = pad([a + (z - a) * t for a, z in zip(last, b)])
+            if d <= 1.25 and j not in assigned.values() and k not in assigned:
+                assigned[k] = j
+        for k, state in self.active.items():
+            track = self.tracks[k]
+            if k in assigned or k in predictions:
+                box = boxes[assigned[k]] if k in assigned else predictions[k]
+                # Replace tentative holds with interpolation on reacquisition.
+                for n in range(state.confirmed + 1, i):
+                    t = (
+                        (self.times[n] - state.time) / (now - state.time)
+                        if n in self.times and now > state.time
+                        else (n - state.confirmed) / (i - state.confirmed)
+                    )
+                    track[n] = pad([a + (b - a) * t for a, b in zip(state.box, box)])
+                self.active[k] = Active(
+                    box, i, now, box if k in assigned else state.anchor
+                )
+                track[i] = pad(box)
             else:
-                k = len(self.tracks)
-                self.tracks.append({n: pad(b) for n in range(max(0, i - HOLD), i + 1)})
-            self.active[k] = (i, b)
+                track[i] = pad(state.box)
+        for j, box in enumerate(boxes):
+            if j not in assigned.values():
+                self._start(i, box, now)
 
     def finish(self, count):
-        for track in self.tracks:
+        for k in self.active:
+            track = self.tracks[k]
             end = max(track)
             for n in range(end + 1, min(count, end + HOLD + 1)):
                 track[n] = track[end]
