@@ -160,6 +160,7 @@ def build():
             "app.py",
             "tracking.py",
             "media.py",
+            "quicktime.py",
             "local-video-pixelator-index.html",
             "README.md",
             "packaging/windows/portable.py",

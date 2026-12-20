@@ -235,11 +235,14 @@ class ExportTests(unittest.TestCase):
             for i, (before, after) in enumerate(
                 zip(src.decode(video=0), dst.decode(video=0), strict=True)
             ):
-                diff = before.to_ndarray()[:120] != after.to_ndarray()[:120]
+                # Bitrate-matched re-encode: outside the box the copy is close, not identical.
+                diff = np.abs(
+                    before.to_ndarray()[:120].astype(int) - after.to_ndarray()[:120].astype(int)
+                )
                 if i == 1:
-                    self.assertTrue(diff.any())
-                    diff[30:90, 40:120] = False
-                self.assertFalse(diff.any())
+                    self.assertGreater(diff[30:90, 40:120].mean(), 5)
+                    diff[30:90, 40:120] = 0
+                self.assertLess(diff.mean(), 3)
         with self.assertRaises(FileExistsError):
             export(clip, 16, noop, noop)
 
