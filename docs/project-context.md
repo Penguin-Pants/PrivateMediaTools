@@ -1,24 +1,24 @@
 # Project context
 
 - Name: Bulk Speed Pixelator
-- Purpose and users: One person pixelates faces in a folder of photos, one photo at a time, with the keyboard and mouse. Edited copies are saved to a `pixelated` subfolder with the same file names. Originals are never written.
+- Purpose and users: One person pixelates faces in a folder of photos, one photo at a time, with the keyboard and mouse. Edited copies are saved to a `pixelated` subfolder with the same file names and format. Originals are never written.
 - Tier and rationale: Unassigned (owner to confirm). Risk: low; originals are read only and copies go to a subfolder.
-- Status and current focus: First working version (single file `bulk-speed-pixelator-index.html`).
-- Scope / non-goals: Manual boxes only. No face detection, no upload, no network calls, no subfolder input, no overwrite of originals.
-- Stack and runtime versions: One HTML file with inline CSS and JavaScript. No dependencies, no build step. Chrome or Edge with the File System Access API (`showDirectoryPicker`).
+- Status and current focus: Python launcher with HEIC support (plan 11).
+- Scope / non-goals: Manual boxes only. No face detection, no upload, no network calls beyond 127.0.0.1, no subfolder input, no overwrite of originals.
+- Stack and runtime versions: Python 3.10+ with Pillow 13.0.0, pillow-heif 1.9.0, piexif 1.1.3, jpeglib 1.0.2 and numpy (`requirements.txt`). The UI is one HTML page with inline CSS and JavaScript, served by the Python server.
 - Install, run, test, lint, typecheck, build commands:
-  - Run: open `bulk-speed-pixelator-index.html` in Chrome or Edge. If the folder picker is blocked on `file://`, run `python -m http.server` in the repository root and open `http://localhost:8000/bulk-speed-pixelator-index.html`.
-  - Test: `node tests/pixelator.e2e.cjs [screenshot.png]` (needs Node, Python 3 and Playwright with Chromium; not a repository dependency).
-  - Test: `python3 -m unittest tests.test_keep_dates`.
-  - Copy file dates to the copies: `python keep_dates.py <folder>` (Python 3 standard library).
+  - Install: `python -m pip install -r requirements.txt`.
+  - Run: double-click `bulk-speed-pixelator.pyw`, or `python pixelator_server.py` (`--no-browser`, `--port`, `--pick PATH`, `--idle-exit SECONDS`).
+  - Test: `python -m unittest tests.test_pixelator_server`.
+  - Test: `node tests/pixelator.e2e.cjs [screenshot.png]` (needs Node and Playwright with Chromium; uses `.venv/bin/python` or `PYTHON`).
   - Lint, typecheck, build: none.
-- Key paths and source precedence: `bulk-speed-pixelator-index.html` (application), `keep_dates.py` (file date helper), `tests/pixelator.e2e.cjs` (end-to-end test with synthetic fixtures).
-- Environment variable names (never values): None.
+- Key paths and source precedence: `bulk-speed-pixelator.pyw` (start point), `pixelator_server.py` (server, pixelation, file writing), `bulk-speed-pixelator-index.html` (UI), `requirements.txt`, `tests/make_fixtures.py` (synthetic photos), `tests/inspect_output.py` (e2e helper), `tests/test_pixelator_server.py`, `tests/pixelator.e2e.cjs`. Decisions: `docs/decision-log.md`. Plan: `docs/plans/11-python-launcher.md`.
+- Environment variable names (never values): `PYTHON` (tests only).
 - Reference implementations and known gotchas:
-  - Boxes are stored in original image pixels. Block size = longest box side / N (N defaults to 12).
-  - Decode uses `createImageBitmap(file, { imageOrientation: "from-image" })`, so EXIF rotation is applied to pixels before save.
-  - JPEG save keeps only EXIF date tags (DateTime, DateTimeOriginal, DateTimeDigitized, offset and subsecond tags). GPS, thumbnail, orientation and other tags are dropped. ICC color profiles are dropped; wide-gamut photos are converted to sRGB.
-  - A browser cannot set file dates, so copies get the current dates. `keep_dates.py` copies created, modified and accessed dates from each original (created date on Windows only).
-  - A failed write removes the empty copy it created, so it is not marked as saved later.
+  - Boxes are in upright image pixels. Block size = longest box side / N (N defaults to 12). The server pixelates the original pixels (D-015).
+  - pillow-heif applies HEIC rotation on open and sets EXIF Orientation to 1, so HEIC copies have rotation applied to the pixels.
+  - A JPEG APP1 segment holds at most 65 533 bytes. If the EXIF does not fit with the new thumbnail, the thumbnail is dropped.
+  - jpeglib `write_spatial` has no `samp_factor` argument: set `o.samp_factor` before writing, and pass the original `qt`.
+  - jpeglib `write_dct` adds a JFIF APP0 and writes baseline, so the server rebuilds the JPEG header from the original segments.
   - A photo with no boxes is never written. A saved photo with unchanged boxes is not written again.
-- Privacy, security, accessibility and platform constraints: Local only. A Content Security Policy blocks all network requests. Keyboard driven; pointer needed to draw boxes.
+- Privacy, security, accessibility and platform constraints: Local server on 127.0.0.1 with a random token. Copies keep GPS and all metadata (D-007, D-012). A Content Security Policy allows requests to the local server only. Keyboard driven; pointer needed to draw boxes.

@@ -1,6 +1,12 @@
 # Plan 11: Python launcher with HEIC support (one interface)
 
-Status: Ready
+Status: Implemented (2026-12-20). Phases 1-4 done; manual Windows checks pending.
+
+Execution evidence:
+- Phase 1: tests failed before the server existed (`ImportError: Failed to import test module: test_pixelator_server`; e2e `server exited`).
+- Phases 2-4: `tests.test_pixelator_server` 28 tests OK; `node tests/pixelator.e2e.cjs` 54 passed, 0 failed; `test_shared_skills.py` OK; `git diff --check` clean.
+- `grep -rn keep_dates` also hits `tests/test_pixelator_server.py` (the plan's `GET /keep_dates.py` 404 check). This is expected.
+- Not run: tkinter folder dialog, SetFileTime on Windows, Windows Photos opening a lossless HEIC copy (Linux container).
 Source: owner request 2026-12-20: "a single all-in-one interface", HEIC originals, keep the original creation date, "change absolutely nothing else", "quality should be the same as originals, not less". Decisions D-003 to D-019 in `docs/decision-log.md`.
 
 ## Context
@@ -16,7 +22,7 @@ R4. Nothing changes except the pixels under the boxes and embedded previews (D-0
    - HEIC: lossless RGB 4:4:4. EXIF, XMP, ICC kept. Rotation is applied to the pixels and Orientation is 1 (library limit, E1). Container thumbnails are rebuilt.
    - EXIF without a thumbnail or MakerNote preview stays byte-identical. A thumbnail is replaced by a pixelated one of the same size.
    - HDR gain maps and depth maps are dropped (D-018): HEIC auxiliary and depth images, JPEG MPF secondary images and JPEG Extended XMP segments.
-   - Other embedded previews are neutralized (D-019): JPEG data inside MakerNote is zeroed (same length), `xmp:Thumbnails` is removed from XMP, Photoshop thumbnail resources 0x0409 and 0x040C are removed from APP13.
+   - Other embedded previews are neutralized (D-019): JPEG data inside MakerNote is zeroed (same length), `xmp:Thumbnails` is removed from XMP, Photoshop thumbnail resources 0x0409 and 0x040C are removed from APP13. JPEG APP0: JFXX thumbnail segments are removed, and a JFIF thumbnail is removed (thumbnail size set to 0x0; all other JFIF fields stay).
 R5. No settings panel (D-006). The browser-only mode and `keep_dates.py` are removed (D-005). The page file name stays `bulk-speed-pixelator-index.html` (D-011).
 
 ### Open decisions
@@ -197,9 +203,9 @@ Functions, in this order:
    3. `(out_up, mask_up) = pixelate(upright, boxes)`. Transpose both back with `INVERSE[orientation]` when not 1. `new = numpy.asarray(out)`; `changed = numpy.asarray(mask) > 0`.
    4. `o = jpeglib.from_spatial(new)`; `o.samp_factor = dct.samp_factor`; `o.write_spatial(tmp2, qt=dct.qt)`; `enc = jpeglib.read_dct(tmp2)` (E24).
    5. For each component (`Y`, then `Cb`, `Cr` when present), with `v, h` = its block footprint in pixels (`8 * max_v / v_c`, `8 * max_h / h_c` from `samp_factor`): for each block, if `changed` has a true pixel in its footprint, copy the block from `enc` to `dct`.
-   6. `dct.write_dct(tmp3)`; return `splice_jpeg(src_bytes, read(tmp3), new_exif(raw, out, "jpeg"))`, where `raw` is the source APP1 Exif payload and `out` the stored-orientation result of step 3.
+   6. `dct.write_dct(tmp3)`; return `splice_jpeg(src_bytes, read(tmp3), lambda raw: new_exif(raw, out, "jpeg"))`, where `raw` is each source APP1 Exif payload and `out` the stored-orientation result of step 3.
    7. Delete the temp files in `finally`.
-10. `splice_jpeg(src, enc, exif_payload) -> bytes`: header = SOI + every APPn (0xE0-0xEF) and COM (0xFE) segment of `src` in order, with the APP1 segment whose payload starts with `Exif\0\0` replaced by `exif_payload` when it is not `None`. Body = `enc` from its first segment that is not APPn or COM, to its EOI. Drop from the header every APP2 segment whose payload starts with `MPF\0` and every APP1 segment whose payload starts with `http://ns.adobe.com/xmp/extension/\0`, and drop all bytes after the EOI of `src` (comment: `# D-018: gain maps and depth maps show faces; drop them.`). Replace the payload of the APP1 segment that starts with `http://ns.adobe.com/xap/1.0/\0` with that prefix + `strip_xmp_thumbnails(rest)`, and the APP13 payload with `strip_app13_thumbnails(payload)` (drop the segment if that returns `None`). Comment: `# D-012: keep every original APP and COM segment in order.`
+10. `splice_jpeg(src, enc, fix_exif) -> bytes`: header = SOI + every APPn (0xE0-0xEF) and COM (0xFE) segment of `src` in order, with the APP1 segment whose payload starts with `Exif\0\0` replaced by `fix_exif(payload)` (unchanged when that returns `None`). Body = `enc` from its first segment that is not APPn or COM, to its EOI. Drop from the header every APP2 segment whose payload starts with `MPF\0` and every APP1 segment whose payload starts with `http://ns.adobe.com/xmp/extension/\0`, and drop all bytes after the EOI of `src` (comment: `# D-018: gain maps and depth maps show faces; drop them.`). Replace the payload of the APP1 segment that starts with `http://ns.adobe.com/xap/1.0/\0` with that prefix + `strip_xmp_thumbnails(rest)`, and the APP13 payload with `strip_app13_thumbnails(payload)` (drop the segment if that returns `None`). Comment: `# D-012: keep every original APP and COM segment in order.` APP and COM segments of `src` after its first SOS (between scans or before EOI) get the same rules and go just before the EOI of the copy (Codex review on PR 5).
 11. `new_exif(raw, out_img_stored, fmt) -> bytes | None`: raw EXIF payload (`Exif\0\0...`). For `fmt == "heif"` only, if `PixelXDimension`/`PixelYDimension` exist and differ from `out_img_stored.size`, set them to it (the rotation is applied to the pixels, E1); this counts as a change, so dump even without a thumbnail.
     1. If `raw` is empty, return `None` (no change).
     2. `d = piexif.load(raw)`. If `MakerNote` (`d["Exif"][37500]`) exists, set it to `blank_jpegs(makernote)`. If `d["thumbnail"]` is falsy and nothing changed, return `raw` unchanged (byte-identical). If only the MakerNote or HEIC dimensions changed, return `piexif.dump(d)`.
@@ -218,7 +224,7 @@ Functions, in this order:
 14. `save_heif(src_path, boxes) -> bytes`:
     1. `hf = pillow_heif.open_heif(src_path)`; if `hf.info["bit_depth"] > 8`, raise `ValueError("HEIC files with more than 8 bits are not supported. No copy was written.")`.
     2. `im = Image.open(src_path)` (upright, E1). `(out, _) = pixelate(im, boxes)`.
-    3. Save `"HEIF"` with `quality=-1, chroma=444, matrix_coefficients=0`, `exif=new_exif(info["exif"], out, "heif")` if any, `icc_profile`, `xmp=strip_xmp_thumbnails(info["xmp"])` and `thumbnails=info["thumbnails"]` when present (E6, E7). Comment: `# D-013: lossless so pixels outside the boxes do not change.`
+    3. Save `"HEIF"` with `quality=-1, chroma=444, matrix_coefficients=0`, `exif=new_exif(info["exif"], out, "heif")` if any, `icc_profile`, `xmp=strip_xmp_thumbnails(info["xmp"])` and `thumbnails=info["thumbnails"]` when present (E6, E7). When the source has `nclx_profile`, also pass its `color_primaries` and `transfer_characteristics` with `full_range_flag=1` (Codex review on PR 5). Comment: `# D-013: lossless so pixels outside the boxes do not change.`
 15. `encode_copy(src, fmt, boxes) -> bytes`: dispatch to `save_jpeg`, `save_png` or `save_heif`.
 16. `save_copy(folder, name, boxes, setter=None)`:
     1. `src = folder / name`. Refuse if `name` contains `/` or `\` or is not in `list_images(folder)` names (`ValueError("unknown photo")`). `boxes = validate_boxes(boxes)`.

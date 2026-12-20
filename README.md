@@ -1,15 +1,19 @@
 # Bulk Speed Pixelator
 
-Pixelate faces in a folder of photos, fast. One file (`bulk-speed-pixelator-index.html`), no dependencies, no build step. Chrome and Edge only.
+Pixelate faces in a folder of photos, fast. A small Python program runs on your computer and opens the tool in your browser. JPEG, PNG and HEIC photos.
 
-## Use
-1. Open `bulk-speed-pixelator-index.html` in Chrome or Edge. If the folder picker is blocked, run `python -m http.server` in this folder and open `http://localhost:8000/bulk-speed-pixelator-index.html`.
-2. Click **Open folder** and allow edit access. The tool lists `.jpg`, `.jpeg` and `.png` files (subfolders are ignored).
-3. Drag a box over each face. Press **Right Arrow** to save a copy and go to the next photo. A photo with no boxes is skipped.
+## Install once
+1. Install Python 3.10 or newer from python.org. Keep "tcl/tk and IDLE" checked.
+2. Open a terminal in this folder and run:
 
-**Output:** edited photos go to a `pixelated` subfolder with the same file names. Original files are never changed. Skipped photos are not copied.
+```bash
+python -m pip install -r requirements.txt
+```
 
-**Metadata:** saved JPEGs keep the date taken (EXIF date and time zone fields). All other EXIF data is removed, including GPS location and the embedded thumbnail. PNG files keep no metadata.
+## Start
+Double-click `bulk-speed-pixelator.pyw`. Your browser opens the tool. Click **Open folder** and choose a photo folder.
+
+Drag a box over each face. Press **Right Arrow** to save a copy and go to the next photo. A photo with no boxes is skipped. The program stops by itself 5 minutes after you close the browser tab.
 
 | Key | Action |
 | --- | --- |
@@ -21,23 +25,27 @@ Pixelate faces in a folder of photos, fast. One file (`bulk-speed-pixelator-inde
 | Right Arrow | Save a copy (if boxes) and next |
 | Left Arrow | Previous photo (nothing is written) |
 
-## Keep file dates (Windows)
-A browser cannot set file dates, so each copy gets the current **Date created** and **Date modified**. After you finish, run `keep_dates.py` (Python 3, no installs):
+## Rules
+- The tool lists `.jpg`, `.jpeg`, `.png`, `.heic` and `.heif` files in the folder. Subfolders are ignored.
+- Edited photos go to a `pixelated` subfolder with the same file name and format. Originals are never changed. Skipped photos are not copied.
+- Only the pixels under the boxes change. JPEG copies re-encode only the 8x8 blocks under a box, with the original quality settings. PNG copies are lossless. HEIC copies are lossless, so they are about twice the size of the original.
+- Copies keep all metadata and the original Date created and Date modified.
+- Copies keep GPS location and all other metadata. Anyone who gets a copy can see where it was taken.
+- Previews that could show the face are replaced or removed: the EXIF thumbnail is pixelated, and previews in camera maker notes, XMP, Photoshop data and JFIF headers are blanked.
+- HDR gain maps and depth maps are not copied, because they show faces. Copies show as normal (SDR) photos.
+- Palette or 16-bit PNG, animated PNG, CMYK JPEG and HEIC over 8 bits are refused with a message. No copy is written.
 
-```bash
-python keep_dates.py "C:\Photos\Party"
-```
-
-It copies the dates of each original to the copy with the same name in `pixelated`. The originals are not changed. On macOS and Linux only the modified date is copied.
+## Licenses
+pillow-heif bundles the x265 HEVC encoder (GPL). jpeglib is MPL-2.0. This tool is for personal use.
 
 ## Test
 ```bash
-node tests/pixelator.e2e.cjs
+python -m unittest tests.test_pixelator_server
 ```
 ```bash
-python3 -m unittest tests.test_keep_dates
+node tests/pixelator.e2e.cjs
 ```
-Needs Node, Python 3 and Playwright with Chromium. The test makes 5 synthetic photos (one with EXIF rotation) in the browser's private file system.
+The end-to-end test needs Node and Playwright with Chromium. It uses `.venv/bin/python`; set `PYTHON` to use another Python with the packages installed.
 
 ## Repository template
 
