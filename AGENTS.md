@@ -1,0 +1,15 @@
+# Agent instructions
+
+Project name: TODO
+Project tier: unassigned
+Status: planning
+
+## Required shared instructions
+
+Before any work, read and follow `.agents/shared/instructions.md`. If the file is absent, stop before modifying the repository and report the missing standards. Read `docs/project-context.md` for local project context. Project-specific rules below and in applicable nested instruction files are additive; do not weaken the shared authorization, safety or security requirements.
+
+@.agents/shared/instructions.md
+
+## Project-specific instructions
+
+Add project constraints, architecture, commands and decisions here or in docs/project-context.md. This entry point remains project-owned after creation.
