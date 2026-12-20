@@ -1,22 +1,56 @@
-# Project repository template
+# Local Video Pixelator
 
-A technology-neutral starting point for solo and AI-assisted development.
+A local FastAPI application for reviewing and pixelating faces in MP4 and MOV files. Use desktop Chrome or Edge. No account, external service, CDN or model download is needed at runtime.
 
-## Start a new project
-1. Use GitHub's **Use this template** option after the owner enables Template repository in Settings > General.
-2. Complete AGENTS.md and docs/project-context.md; assign a tier with the owner.
-3. Select the relevant documentation skeletons under docs/templates and copy them into docs when needed.
-4. Configure the actual stack, validation commands and CI. Do not install tooling or select a license by default.
-5. Apply the ruleset using the instructions in .github/rulesets/README.md.
+## Windows installation
 
-## Standards
-AGENTS.md is the common instruction entry point; CLAUDE.md imports it. Universal instructions live in .agents/shared/instructions.md; the project-owned AGENTS.md directs both agents to that file. Detailed conventions and project tiers are under .agents. The tier definitions are proposed until confirmed. The template does not automatically modify repository settings or synchronize existing repositories.
+1. Install 64-bit [Python 3.12](https://www.python.org/downloads/windows/) with the Python launcher, pip and Tcl/Tk enabled.
+2. Install FFmpeg 7.1 or later with FFprobe. In PowerShell, run `winget install --id Gyan.FFmpeg --exact`. Alternatively, use the [Windows builds linked by FFmpeg](https://ffmpeg.org/download.html#build-windows), extract the archive and add its `bin` directory to your user Path.
+3. Download the 64-bit Windows executable from [ExifTool](https://exiftool.org/). Extract the entire archive to a permanent folder such as `C:\Tools\ExifTool`. Rename `exiftool(-k).exe` to `exiftool.exe`. Leave `exiftool_files` beside it. In **Edit environment variables for your account**, edit **Path** and add the folder containing the executable.
+4. Open a new PowerShell window in this project folder and run the following commands.
 
-## Maintenance
-Update shared standards in this repository first, then propose changes in downstream repositories. Preserve project-specific content. Never publish private configuration or credentials.
+```powershell
+ffmpeg -version
+ffprobe -version
+exiftool -ver
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-## Agent skills
+For installation without internet, prepare the installers and a wheel directory on a connected machine with the same OS, architecture and Python version. Run `py -3.12 -m pip download --only-binary=:all: -r requirements.txt -d wheels`. Transfer the files and add `--no-index --find-links wheels` to the pip install command.
 
-23 shared skills are installed for Codex and Claude Code. Edit canonical files under `.agents/skills/`, run `python scripts/sync-skills.py`, then `python scripts/validate-skills.py`. See `.agents/skills/README.md` and `docs/skill-evaluations.md`. Behavioral evaluations are defined but not yet executed.
+## Start
 
-The canonical ownership manifest lists registered shared files, including the skill evaluation definitions. Other files are project-owned. The historical docs/skill-evaluations.json is retained; it is no longer the shared validator input.
+```powershell
+.\.venv\Scripts\python.exe app.py
+```
+
+The launcher opens the browser at `local-video-pixelator-index.html`. If necessary, paste the private URL printed in the terminal into Chrome or Edge. Keep this URL private. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards edits and reports. Closing the browser alone does not stop a job.
+
+On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV runtime libraries installed. Create the environment with `python3.12 -m venv .venv`, run `source .venv/bin/activate`, then `python -m pip install -r requirements.txt`. Launch with `python app.py`.
+
+## Review and export
+
+1. Choose a local folder in the native dialog. The app scans its immediate regular MP4 and MOV files, ignoring case, symbolic links and subfolders. Keep the files in place during the session.
+2. Select each video and review the timeline. Use the frame buttons for precise edits. Playback is a silent JPEG preview and can run slower than real time. HDR colors in the preview are approximate.
+3. Every new face track starts enabled. Click its timestamp to jump to the beginning. Clear the checkbox to expose that track. To cover a miss, choose **Add box** and drag over the face. Manual boxes apply to that frame only. **Undo box** removes the most recent box on the current frame.
+4. Adjust **Block size** in source pixels for the batch. **Export all** processes ready files, including those with no enabled boxes. Those files are copied byte for byte. Check failed and cancelled files separately. Cancel discards unfinished output and keeps completed files.
+5. Find the results in `pixelated/` under the selected folder with the same filenames. Existing outputs are never replaced. Reopen the folder to start a new review. Select each exported file and open its metadata differences before the session ends.
+
+**Review every video before sharing.** Detection can miss profiles, small faces and occlusions. Tracks can swap when faces cross. The tracker matches nearby detections, interpolates up to 12 missed frames, pads the face region and holds it for four frames at both ends. Pixelation is not a guarantee of anonymity. Audio, GPS coordinates, embedded thumbnails and identifying metadata are intentionally retained where supported.
+
+## Fidelity and limits
+
+- PyAV edits native planar YUV samples. Only detection and preview use upright RGB. Export maps boxes back to the stored orientation. Chroma samples can span adjacent pixels along a box edge.
+- Edited exports support progressive H.264, HEVC, AV1 and VP9 when a matching lossless encoder and planar format are available. Unsupported combinations, including ProRes, interlaced content and multiple primary video streams, can fail. The app does not silently transcode to another codec. Lossless encoding can change codec profile and hardware playback compatibility. Allow space for both an intermediate video and the final output.
+- The app checks frame count, every presentation timestamp, average rate, time base, frame dimensions, sample aspect ratio, pixel format, color tags, quarter-turn rotation and decoded sample hashes before publishing. Variable timing is retained. A mismatch fails that file. Arbitrary display matrices and mirrored transforms are unsupported.
+- HEVC carries forward static HDR10 mastering and light-level data from the first frame and keeps HLG tags. Dolby Vision dynamic metadata may be dropped. Use sources with a compatible base layer. Dynamic HDR metadata and Dolby Vision-only playback are not guaranteed.
+- FFmpeg maps source streams, substitutes the edited video and stream-copies the rest, including audio, subtitle, timecode and data tracks. It copies chapters and metadata. The app verifies the stream layout, copied packet payloads and chapter table. Some private tracks cannot be remuxed.
+- ExifTool copies writable tags including QuickTime Keys, ItemList and UserData. The comparison shows extracted tag differences, including container-generated fields, sizes and paths. Proprietary atoms and read-only metadata may change or be lost. Reports are kept in memory. Long clips with extensive timed metadata can use significant memory.
+- Modified time is restored. Windows creation time uses SetFileTime on supported filesystems. Linux generally cannot set creation time. macOS uses SetFile when available and requires the developer tools. Non-Windows output requires a filesystem supporting hard links for safe publication.
+
+## Validation
+
+With the virtual environment active and both external tools on Path, run `python -m unittest discover -s tests -v`. The integration tests generate short synthetic videos using FFmpeg with libx264 and libx265. Check the test summary for skipped integration tests.
+
+The full-range sparse model in `models/` comes from the MediaPipe 0.10.21 distribution, under the accompanying Apache 2.0 license. The pinned package provides its CPU graph.

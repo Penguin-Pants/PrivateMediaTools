@@ -1,8 +1,8 @@
 # Agent instructions
 
-Project name: TODO
+Project name: Local Video Pixelator
 Project tier: unassigned
-Status: planning
+Status: development
 
 ## Required shared instructions
 

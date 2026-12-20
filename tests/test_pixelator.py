@@ -1,0 +1,240 @@
+"""Small synthetic fixtures for the real local tools and model."""
+
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import av
+import cv2
+import numpy as np
+
+from media import Clip, export, metadata
+from tracking import Tracker, full_range_detector, raw_box
+
+
+def noop(*_):
+    pass
+
+
+def ffmpeg(*args):
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *args], check=True)
+
+
+class TrackingTests(unittest.TestCase):
+    def test_padding_interpolation_hold_and_toggles(self):
+        tracker = Tracker()
+        tracker.add(5, [(0.2, 0.3, 0.2, 0.3), (0.8, 0.3, 0.1, 0.2)])
+        tracker.add(9, [(0.8, 0.3, 0.1, 0.2), (0.3, 0.3, 0.2, 0.3)])
+        tracks = tracker.finish(17)
+        self.assertEqual(len(tracks), 2)
+        self.assertEqual(list(tracks[0]), list(range(1, 14)))
+        self.assertAlmostEqual(tracks[0][7][0], 0.25 - 0.24 * 0.2)
+        clip = Clip(Path("unused"), tracks=tracks)
+        clip.disabled.add(0)
+        self.assertEqual(clip.boxes(7), [tracks[1][7]])
+        clip.manual[7] = [(0, 0, 0.1, 0.1)]
+        self.assertEqual(len(clip.boxes(7)), 2)
+        self.assertEqual(len(clip.boxes(8)), 1)
+
+    def test_rotation(self):
+        np.testing.assert_allclose(
+            raw_box((0.1, 0.2, 0.3, 0.4), 1), (0.4, 0.1, 0.4, 0.3)
+        )
+        np.testing.assert_allclose(
+            raw_box((0.1, 0.2, 0.3, 0.4), 3), (0.2, 0.6, 0.4, 0.3)
+        )
+
+
+@unittest.skipUnless(
+    all(shutil.which(x) for x in ("ffmpeg", "ffprobe", "exiftool")),
+    "Install FFmpeg and ExifTool",
+)
+class ExportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.detector = full_range_detector()
+        cls.addClassCleanup(cls.detector.close)
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_bundled_detector_finds_synthetic_face(self):
+        a = np.full((512, 512, 3), 170, np.uint8)
+        cv2.ellipse(a, (256, 242), (133, 185), 0, 0, 360, (225, 180, 135), -1)
+        for x in [201, 311]:
+            cv2.ellipse(a, (x, 210), (31, 14), 0, 0, 360, (255, 255, 255), -1)
+            cv2.circle(a, (x, 210), 13, (66, 55, 47), -1)
+            cv2.circle(a, (x, 210), 7, (16, 16, 16), -1)
+            cv2.ellipse(a, (x, 186), (32, 8), 0, 180, 360, (94, 58, 43), 8)
+        cv2.ellipse(a, (256, 279), (22, 12), 0, 0, 180, (149, 100, 76), 6)
+        cv2.ellipse(a, (256, 323), (40, 12), 0, 0, 180, (170, 75, 60), 10)
+        path = self.root / "face.mp4"
+        frame = self.root / "synthetic.png"
+        cv2.imwrite(str(frame), a[:, :, ::-1])
+        ffmpeg(
+            "-loop",
+            "1",
+            "-i",
+            frame,
+            "-frames:v",
+            "5",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            path,
+        )
+        clip = Clip(path)
+        clip.scan(self.detector, noop, noop)
+        self.assertEqual(len(clip.tracks), 1)
+        self.assertEqual(len(clip.tracks[0]), 5)
+        protected = clip.preview(2, 32)
+        clip.disabled.add(0)
+        self.assertNotEqual(protected, clip.preview(2, 32))
+
+    def edited(self, path):
+        clip = Clip(path)
+        clip.scan(self.detector, noop, noop)
+        clip.disabled.update(range(len(clip.tracks)))
+        clip.manual[1] = [(0.25, 0.25, 0.5, 0.5)]
+        self.assertTrue(clip.preview(1, 16).startswith(b"\xff\xd8"))
+        return clip
+
+    def test_vfr_audio_timecode_and_metadata(self):
+        path = self.root / "with space.MOV"
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x120:r=25",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine",
+            "-t",
+            "0.6",
+            "-vf",
+            "select=not(eq(n\\,5))",
+            "-fps_mode",
+            "passthrough",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-timecode",
+            "00:01:02:03",
+            "-metadata",
+            "com.apple.quicktime.content.identifier=TEST-ID",
+            "-metadata",
+            "com.apple.quicktime.make=Example",
+            "-movflags",
+            "use_metadata_tags",
+            path,
+        )
+        original = path.read_bytes()
+        clip = self.edited(path)
+        self.assertGreater(len(set(np.diff(clip.pts))), 1)
+        export(clip, 16, noop, noop)
+        result = self.root / "pixelated" / path.name
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(path.stat().st_mtime_ns, result.stat().st_mtime_ns)
+        tags = metadata(result, noop)
+        self.assertEqual(tags["Keys:ContentIdentifier"], "TEST-ID")
+        self.assertEqual(tags["Keys:Make"], "Example")
+        self.assertTrue(clip.report)
+        with av.open(str(path)) as src, av.open(str(result)) as dst:
+            for i, (before, after) in enumerate(
+                zip(src.decode(video=0), dst.decode(video=0), strict=True)
+            ):
+                diff = before.to_ndarray()[:120] != after.to_ndarray()[:120]
+                if i == 1:
+                    self.assertTrue(diff.any())
+                    diff[30:90, 40:120] = False
+                self.assertFalse(diff.any())
+        with self.assertRaises(FileExistsError):
+            export(clip, 16, noop, noop)
+
+    def test_hdr10_and_rotation(self):
+        base = self.root / "base.mov"
+        path = self.root / "rotated.mov"
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x120:r=24",
+            "-t",
+            "0.3",
+            "-pix_fmt",
+            "yuv420p10le",
+            "-color_trc",
+            "smpte2084",
+            "-color_primaries",
+            "bt2020",
+            "-colorspace",
+            "bt2020nc",
+            "-c:v",
+            "libx265",
+            "-x265-params",
+            "log-level=error:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400",
+            "-tag:v",
+            "hvc1",
+            base,
+        )
+        ffmpeg("-display_rotation", "90", "-i", base, "-c", "copy", path)
+        clip = self.edited(path)
+        self.assertEqual(clip.turns, 1)
+        export(clip, 20, noop, noop)
+        self.assertEqual(clip.status, "Exported")
+
+    def test_subtitles_chapters_cancel_and_copy(self):
+        sub = self.root / "sub.srt"
+        sub.write_text("1\n00:00:00,000 --> 00:00:00,400\nhello\n")
+        chapters = self.root / "chapters.txt"
+        chapters.write_text(
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=600\ntitle=Test\n"
+        )
+        path = self.root / "clip.mp4"
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x120:r=25",
+            "-i",
+            sub,
+            "-i",
+            chapters,
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-map_chapters",
+            "2",
+            "-t",
+            "0.6",
+            "-c:v",
+            "libx264",
+            "-c:s",
+            "mov_text",
+            path,
+        )
+        clip = self.edited(path)
+
+        def cancel():
+            raise InterruptedError
+
+        with self.assertRaises(InterruptedError):
+            export(clip, 16, cancel, noop)
+        self.assertFalse(list((self.root / "pixelated").iterdir()))
+        export(clip, 16, noop, noop)
+        other = self.root / "second.mp4"
+        shutil.copyfile(path, other)
+        copy = self.edited(other)
+        copy.manual.clear()
+        export(copy, 16, noop, noop)
+        self.assertEqual(
+            (self.root / "pixelated" / other.name).read_bytes(), path.read_bytes()
+        )

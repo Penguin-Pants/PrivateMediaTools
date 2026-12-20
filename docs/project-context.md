@@ -1,13 +1,8 @@
-# Project context
+# Local Video Pixelator
 
-- Name: TODO
-- Purpose and users: TODO
-- Tier and rationale: TODO
-- Status and current focus: TODO
-- Scope / non-goals: TODO
-- Stack and runtime versions: TODO
-- Install, run, test, lint, typecheck, build commands: TODO (verify each)
-- Key paths and source precedence: TODO
-- Environment variable names (never values): TODO
-- Reference implementations and known gotchas: TODO
-- Privacy, security, accessibility and platform constraints: TODO
+Desktop users review and pixelate faces locally while retaining source video timing and metadata. No hosting or remote processing is required. The project tier is unassigned.
+
+- Python 3.12, FastAPI, Uvicorn, Tk, MediaPipe, PyAV, OpenCV, FFmpeg 7.1+ and ExifTool. See README.md for platform setup.
+- Install with `python -m pip install -r requirements.txt` inside a virtual environment. Start with `python app.py`. Test with `python -m unittest discover -s tests -v`. No front-end build or credentials are required.
+- app.py owns loopback access, folder selection and the session. local-video-pixelator-index.html is the complete UI. tracking.py owns detection and native pixelation. media.py owns probing, encoding and verification.
+- Keep videos, location data and reports local. Use synthetic test fixtures. Never overwrite source files. Review the documented format and filesystem limits before changing the export path.
