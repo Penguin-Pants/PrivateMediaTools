@@ -7,7 +7,21 @@ Pixelate faces in a folder of photos, fast. One file (`index.html`), no dependen
 2. Click **Open folder** and allow edit access. The tool lists `.jpg`, `.jpeg` and `.png` files (subfolders are ignored).
 3. Drag a box over each face. Press **Right Arrow** to save over the original and go to the next photo. A photo with no boxes is skipped and not written.
 
-**Warning:** saving overwrites the original file and removes EXIF metadata (including GPS). Keep a backup.
+**Warning:** saving overwrites the original file. Keep a backup.
+
+**Metadata:** saved JPEGs keep the date taken (EXIF date and time zone fields). All other EXIF data is removed, including GPS location and the embedded thumbnail. PNG files keep no metadata.
+
+## Keep file dates (Windows)
+The browser saves through a temporary file that replaces the original. Windows then shows a new **Date created** and **Date modified**. No browser can set file dates, so use `keep_dates.py` (Python 3, no installs):
+
+1. Before you pixelate, run:
+   ```bash
+   python keep_dates.py "C:\Photos\Party"
+   ```
+2. Pixelate the folder in the browser.
+3. Press Enter in the terminal. The script puts back both dates and deletes its `.pixelator-dates.json` file.
+
+You can also run `python keep_dates.py save <folder>` and `python keep_dates.py restore <folder>` as separate steps. On macOS and Linux only the modified date is restored.
 
 | Key | Action |
 | --- | --- |
@@ -22,6 +36,9 @@ Pixelate faces in a folder of photos, fast. One file (`index.html`), no dependen
 ## Test
 ```bash
 node tests/pixelator.e2e.cjs
+```
+```bash
+python3 -m unittest tests.test_keep_dates
 ```
 Needs Node, Python 3 and Playwright with Chromium. The test makes 5 synthetic photos (one with EXIF rotation) in the browser's private file system.
 

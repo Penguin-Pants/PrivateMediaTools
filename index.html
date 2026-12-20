@@ -53,8 +53,9 @@
   <p>Open a folder of photos. Drag boxes over faces. Right Arrow saves over the original file.</p>
   <button id="openBtn" type="button">Open folder</button>
   <p id="startMsg" role="alert"></p>
-  <p class="fine">Files stay on this computer. Nothing is uploaded. Saving overwrites the original
-    and removes EXIF metadata, including GPS location. Keep a backup of the folder.</p>
+  <p class="fine">Files stay on this computer. Nothing is uploaded. Saving overwrites the original.
+    JPEG files keep the date taken. All other EXIF metadata is removed, including GPS location.
+    Windows shows new file dates after a save: run keep_dates.py to put them back. Keep a backup of the folder.</p>
 </main>
 
 <div id="viewer" hidden>
@@ -313,6 +314,100 @@ function renderFull(bmp, list, type) {
   });
 }
 
+/* ---------- EXIF dates ---------- */
+
+// Keep only the date tags from the original JPEG. GPS, thumbnail, orientation
+// (pixels are already rotated) and all other tags are dropped.
+const EXIF_IFD = 0x8769;
+const IFD0_DATE_TAGS = [0x0132];                                     // DateTime
+const EXIF_DATE_TAGS = [0x9003, 0x9004, 0x9010, 0x9011, 0x9012,      // dates, time zone offsets
+  0x9290, 0x9291, 0x9292];                                           // subsecond times
+
+// Returns a Map of tag -> ASCII bytes (with NUL), or null.
+function readExifDates(buf) {
+  try {
+    const v = new DataView(buf);
+    if (v.getUint16(0) !== 0xFFD8) return null;
+    for (let p = 2; p + 10 <= v.byteLength;) {
+      const marker = v.getUint16(p);
+      if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) return null;
+      const len = v.getUint16(p + 2);
+      if (marker === 0xFFE1 && v.getUint32(p + 4) === 0x45786966 && v.getUint16(p + 8) === 0) {
+        return readTiffDates(new DataView(buf, p + 10, len - 8));
+      }
+      p += 2 + len;
+    }
+  } catch (_) { /* damaged EXIF: save without dates */ }
+  return null;
+}
+
+function readTiffDates(t) {
+  const le = t.getUint16(0) === 0x4949;
+  const tags = new Map();
+  const readIfd = (off, wanted) => {
+    let exifPtr = 0;
+    const n = t.getUint16(off, le);
+    for (let i = 0; i < n; i++) {
+      const e = off + 2 + i * 12;
+      const tag = t.getUint16(e, le), type = t.getUint16(e + 2, le), count = t.getUint32(e + 4, le);
+      if (tag === EXIF_IFD) exifPtr = t.getUint32(e + 8, le);
+      if (type !== 2 || !wanted.includes(tag) || count === 0 || count > 64) continue;
+      const at = count <= 4 ? e + 8 : t.getUint32(e + 8, le);
+      let bytes = new Uint8Array(t.buffer, t.byteOffset + at, count).slice();
+      if (bytes[count - 1] !== 0) bytes = Uint8Array.from([...bytes, 0]);
+      tags.set(tag, bytes);
+    }
+    return exifPtr;
+  };
+  const exifPtr = readIfd(t.getUint32(4, le), IFD0_DATE_TAGS);
+  if (exifPtr) readIfd(exifPtr, EXIF_DATE_TAGS);
+  return tags.size ? tags : null;
+}
+
+// Builds a big-endian EXIF APP1 segment that holds only the given ASCII tags.
+function buildExifSegment(tags) {
+  const ifd0 = [...tags].filter(([tag]) => IFD0_DATE_TAGS.includes(tag));
+  const exif = [...tags].filter(([tag]) => EXIF_DATE_TAGS.includes(tag)).sort((a, b) => a[0] - b[0]);
+  const ifdSize = (n) => 2 + n * 12 + 4;
+  const exifOff = 8 + ifdSize(ifd0.length + (exif.length ? 1 : 0));
+  let data = exifOff + (exif.length ? ifdSize(exif.length) : 0);
+  let size = data;
+  for (const bytes of tags.values()) if (bytes.length > 4) size += bytes.length + (bytes.length & 1);
+  const tiff = new Uint8Array(size);
+  const v = new DataView(tiff.buffer);
+  v.setUint16(0, 0x4D4D); v.setUint16(2, 42); v.setUint32(4, 8);
+  const writeIfd = (off, list) => {
+    v.setUint16(off, list.length);
+    list.forEach(([tag, bytes], i) => {
+      const e = off + 2 + i * 12;
+      v.setUint16(e, tag);
+      if (tag === EXIF_IFD) { v.setUint16(e + 2, 4); v.setUint32(e + 4, 1); v.setUint32(e + 8, exifOff); return; }
+      v.setUint16(e + 2, 2);
+      v.setUint32(e + 4, bytes.length);
+      if (bytes.length <= 4) { tiff.set(bytes, e + 8); return; }
+      v.setUint32(e + 8, data);
+      tiff.set(bytes, data);
+      data += bytes.length + (bytes.length & 1);
+    });
+    v.setUint32(off + 2 + list.length * 12, 0);
+  };
+  writeIfd(8, exif.length ? [...ifd0, [EXIF_IFD, null]] : ifd0);
+  if (exif.length) writeIfd(exifOff, exif);
+  const seg = new Uint8Array(10 + tiff.length);
+  seg.set([0xFF, 0xE1, (seg.length - 2) >> 8, (seg.length - 2) & 0xFF, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+  seg.set(tiff, 10);
+  return seg;
+}
+
+// Copies the date tags of the original JPEG into the new JPEG, after the JFIF segment.
+async function withExifDates(blob, original) {
+  const tags = readExifDates(await original.arrayBuffer());
+  if (!tags) return blob;
+  const out = new Uint8Array(await blob.arrayBuffer());
+  const at = out[2] === 0xFF && out[3] === 0xE0 ? 4 + ((out[4] << 8) | out[5]) : 2;
+  return new Blob([out.subarray(0, at), buildExifSegment(tags), out.subarray(at)], { type: "image/jpeg" });
+}
+
 /* ---------- Screen rendering ---------- */
 
 let scale = 1;   // CSS pixels per image pixel
@@ -461,7 +556,8 @@ async function next() {
     S.busy = true;
     updateStatus();
     try {
-      const blob = await renderFull(S.bitmap, list, f.type);
+      let blob = await renderFull(S.bitmap, list, f.type);
+      if (f.type === "jpeg") blob = await withExifDates(blob, await f.handle.getFile());
       if (f.handle.queryPermission &&
           await f.handle.queryPermission({ mode: "readwrite" }) !== "granted" &&
           await f.handle.requestPermission({ mode: "readwrite" }) !== "granted") {

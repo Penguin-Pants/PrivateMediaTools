@@ -56,13 +56,44 @@ async function seedFixtures(dirName) {
     const w = await fh.createWritable();
     await w.write(data); await w.close();
   }
-  // EXIF APP1 with Orientation = 6 (rotate 90 degrees clockwise), as phones write it.
-  function withOrientation6(bytes) {
-    const app1 = new Uint8Array([
-      0xFF, 0xE1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
-      0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,
-      0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00]);
+  // Phone-style EXIF: Orientation 6 (rotate 90 degrees clockwise), Make, date taken,
+  // time zone and a GPS IFD. Big-endian TIFF.
+  function phoneExif() {
+    const ascii = (s) => [...s].map((ch) => ch.charCodeAt(0)).concat(0);
+    const ifd0 = [[0x010F, 2, ascii("LEAKMAKE")], [0x0112, 3, 6], [0x0132, 2, ascii("2024:05:06 07:08:09")],
+      [0x8769, 4, "exif"], [0x8825, 4, "gps"]];
+    const exif = [[0x9003, 2, ascii("2024:05:06 07:08:09")], [0x9004, 2, ascii("2024:05:06 07:08:09")],
+      [0x9011, 2, ascii("+02:00")]];
+    const gps = [[0x0012, 2, ascii("LEAKGPS")]];
+    const size = (l) => 2 + l.length * 12 + 4;
+    const off = { ifd0: 8 };
+    off.exif = off.ifd0 + size(ifd0); off.gps = off.exif + size(exif);
+    let data = off.gps + size(gps);
+    const bytes = new Uint8Array(1024); const v = new DataView(bytes.buffer);
+    v.setUint16(0, 0x4D4D); v.setUint16(2, 42); v.setUint32(4, 8);
+    for (const [at, list] of [[off.ifd0, ifd0], [off.exif, exif], [off.gps, gps]]) {
+      v.setUint16(at, list.length);
+      list.forEach(([tag, type, val], i) => {
+        const e = at + 2 + i * 12;
+        v.setUint16(e, tag); v.setUint16(e + 2, type);
+        if (type === 3) { v.setUint32(e + 4, 1); v.setUint16(e + 8, val); }
+        else if (type === 4) { v.setUint32(e + 4, 1); v.setUint32(e + 8, off[val]); }
+        else {
+          v.setUint32(e + 4, val.length);
+          if (val.length <= 4) bytes.set(val, e + 8);
+          else { v.setUint32(e + 8, data); bytes.set(val, data); data += val.length + (val.length & 1); }
+        }
+      });
+      v.setUint32(at + 2 + list.length * 12, 0);
+    }
+    const tiff = bytes.subarray(0, data);
+    const seg = new Uint8Array(10 + tiff.length);
+    seg.set([0xFF, 0xE1, (seg.length - 2) >> 8, (seg.length - 2) & 255, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+    seg.set(tiff, 10);
+    return seg;
+  }
+  function withPhoneExif(bytes) {
+    const app1 = phoneExif();
     const out = new Uint8Array(bytes.length + app1.length);
     out.set(bytes.subarray(0, 2)); out.set(app1, 2); out.set(bytes.subarray(2), 2 + app1.length);
     return out;
@@ -71,7 +102,7 @@ async function seedFixtures(dirName) {
   await put("IMG_2.jpg", await blob(scene(640, 480), "image/jpeg"));
   await put("IMG_10.JPG", await blob(scene(640, 480), "image/jpeg"));
   const raw = new Uint8Array(await (await blob(scene(400, 300, true), "image/jpeg")).arrayBuffer());
-  await put("rotated_phone.jpeg", withOrientation6(raw));
+  await put("rotated_phone.jpeg", withPhoneExif(raw));
   await put("screenshot.png", await blob(scene(500, 400, false, 128), "image/png"));   // semi-transparent
   await put("Zebra.PNG", await blob(scene(320, 240), "image/png"));
   await put("notes.txt", "not an image");
@@ -136,7 +167,8 @@ async function main() {
       };
       window.__head = async (name) => {
         const b = new Uint8Array(await (await window.__file(name)).arrayBuffer());
-        return { first: [...b.subarray(0, 4)], hasExif: new TextDecoder("latin1").decode(b).includes("Exif") };
+        const s = new TextDecoder("latin1").decode(b);
+        return { first: [...b.subarray(0, 4)], hasExif: s.includes("Exif"), latin1: s.slice(0, 4096) };
       };
       const orig = FileSystemFileHandle.prototype.createWritable;
       window.__writes = 0;
@@ -208,6 +240,7 @@ async function main() {
     check(await text("#fname") === "IMG_10.JPG", "Right Arrow moves to IMG_10.JPG (natural order)");
     const h1 = await page.evaluate(() => window.__head("IMG_2.jpg"));
     check(h1.first[0] === 0xFF && h1.first[1] === 0xD8, "IMG_2.jpg saved as JPEG");
+    check(!h1.hasExif, "JPEG without EXIF is saved without EXIF");
     const stdAfter = await page.evaluate(() => window.__std("IMG_2.jpg", 196, 196, 16));
     check(origStdImg2 > 20 && stdAfter < 6, `box region is pixelated (std ${origStdImg2.toFixed(1)} -> ${stdAfter.toFixed(1)})`);
     const outside = await page.evaluate(() => window.__std("IMG_2.jpg", 450, 380, 16));
@@ -254,7 +287,9 @@ async function main() {
     });
     check(rot.w === 300 && rot.h === 400, `rotated photo saved upright (${rot.w}x${rot.h})`);
     check(rot.red[0] > 200 && rot.red[1] < 60 && rot.red[2] < 60, "EXIF marker corner is at the top right after rotation");
-    check(!rot.head.hasExif, "saved JPEG has no EXIF segment");
+    check(rot.head.latin1.split("2024:05:06 07:08:09").length - 1 === 3, "saved JPEG keeps the date taken (DateTime, DateTimeOriginal, DateTimeDigitized)");
+    check(rot.head.latin1.includes("+02:00"), "saved JPEG keeps the time zone offset");
+    check(!rot.head.latin1.includes("LEAKGPS") && !rot.head.latin1.includes("LEAKMAKE"), "saved JPEG drops GPS and other EXIF tags");
     check(await page.evaluate(() => window.__std("rotated_phone.jpeg", 100, 330, 12)) < 6, "rotated photo box is pixelated in display coordinates");
 
     // 7. Write failure shows an error and keeps the photo. Right Arrow blocked while writing.
