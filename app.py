@@ -190,9 +190,7 @@ def command(action: str, e: Edit):
         c = clips[e.index]
         if action == "report":
             return c.report
-        if c.status not in ("Ready", "Export failed", "Exported") or e.frame >= len(
-            c.pts
-        ):
+        if c.status not in ("Ready", "Export failed", "Exported"):
             raise HTTPException(400, "Frame unavailable")
         if action == "info":
             return {
@@ -203,6 +201,8 @@ def command(action: str, e: Edit):
                 "manual": {i: len(b) for i, b in c.manual.items() if b},
                 "changes": len(c.report),
             }
+        if e.frame >= len(c.pts):
+            raise HTTPException(400, "Frame unavailable")
         if action == "preview":
             try:
                 return Response(c.preview(e.frame, e.block), media_type="image/jpeg")
