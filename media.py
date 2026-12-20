@@ -306,18 +306,19 @@ def encode(clip, path, block, stop, progress):
         for key in ("color_range", "color_primaries", "color_trc", "colorspace"):
             setattr(out.codec_context, key, getattr(source.codec_context, key))
         # Match the original's video bitrate so the copy is about the same size (owner decision).
+        # No B-frames: keeps decode order equal to presentation order, so timestamps copy 1:1.
         out.codec_context.bit_rate = bitrate(clip, stop)
         if codec == "libx264":
-            out.options = {"preset": "medium"}
+            out.options = {"preset": "medium", "bf": "0"}
         elif codec == "libx265":
             out.options = {
                 "preset": "medium",
-                "x265-params": ":".join(["log-level=error:pools=2", *hdr(clip.path, stop)]),
+                "x265-params": ":".join(["bframes=0:log-level=error:pools=2", *hdr(clip.path, stop)]),
             }
         elif codec == "libaom-av1":
-            out.options = {"cpu-used": "6"}
+            out.options = {"cpu-used": "6", "lag-in-frames": "0"}
         else:
-            out.options = {"cpu-used": "4"}
+            out.options = {"cpu-used": "4", "lag-in-frames": "0"}
         durations = {}
 
         def mux(packets):
