@@ -404,12 +404,12 @@
       <h1>Video workspace</h1>
       <div class="row">
         <button id="pick">
-          <svg><use href="#folderIcon" /></svg>Open folder
+          <svg><use href="#folderIcon" /></svg>Open video
         </button>
         <button id="export" class="primary" disabled>
           <svg viewBox="0 0 24 24">
             <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
-          >Export all
+          >Export video
         </button>
       </div>
     </div>
@@ -443,12 +443,12 @@
               height="96"
               aria-hidden="true"
             ></canvas>
-            <h2 id="heading">Open a folder to get started</h2>
+            <h2 id="heading">Open a video to get started</h2>
             <p id="hint">
-              Scan MP4 and MOV videos for faces, entirely on this device.
+              Scan an MP4 or MOV for faces, entirely on this device.
             </p>
             <button class="primary" id="start">
-              <svg><use href="#folderIcon" /></svg>Choose folder
+              <svg><use href="#folderIcon" /></svg>Choose video
             </button>
           </div>
         </div>
@@ -479,10 +479,10 @@
       <aside>
         <section>
           <div class="row between">
-            <h2>Videos</h2>
+            <h2>Current video</h2>
             <span class="badge" id="count">0</span>
           </div>
-          <div id="files"><p>No videos loaded</p></div>
+          <div id="files"><p>No video loaded</p></div>
           <p id="error" role="alert" hidden></p>
           <button id="report" hidden>Metadata comparison</button>
         </section>
@@ -512,7 +512,7 @@
     </div>
     <footer>
       <div class="row">
-        <span id="status" role="status">Choose a folder to begin</span
+        <span id="status" role="status">Choose a video to begin</span
         ><progress id="progress" max="1" hidden></progress
         ><button id="cancel" hidden>Cancel</button>
       </div>
@@ -708,7 +708,7 @@
         screenCanvas.hidden = true;
         $("empty").hidden = false;
         $("heading").textContent = f.status;
-        $("hint").textContent = "Select another video or open a folder.";
+        $("hint").textContent = "Open another video.";
         return;
       }
       const data = await api("info");
@@ -777,23 +777,23 @@
         return;
       }
       $("start").hidden = false;
-      $("heading").textContent = "Open a folder to get started";
+      $("heading").textContent = "Open a video to get started";
       $("hint").textContent =
-        "Scan MP4 and MOV videos for faces, entirely on this device.";
+        "Scan an MP4 or MOV for faces, entirely on this device.";
       if (files.length) await select(Math.min(index, files.length - 1));
     }
     async function start(action) {
       if (
         action === "export" &&
         !confirm(
-          "Export all ready videos? Frames without active boxes will remain visible. Review missed faces before sharing.",
+          "Export this video? Frames without active boxes will remain visible. Review missed faces before sharing.",
         )
       )
         return;
       if (
-        action === "folder" &&
+        action === "open" &&
         files.length &&
-        !confirm("Replace this session and its unsaved edits?")
+        !confirm("Open another video? Selecting a new file will discard the current edits.")
       )
         return;
       pause();
@@ -803,7 +803,7 @@
       await api(action);
       poll();
     }
-    $("start").onclick = $("pick").onclick = () => start("folder");
+    $("start").onclick = $("pick").onclick = () => start("open");
     $("export").onclick = () => start("export");
     $("cancel").onclick = () => api("cancel");
     $("report").onclick = async () => {

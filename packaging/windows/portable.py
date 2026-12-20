@@ -33,7 +33,7 @@ def main():
         except OSError as exc:
             notify(f"{exc}\n\nOpen this address in Chrome or Edge\n{url}")
 
-    app.main(open_browser=ready, folder_picker=choose)
+    app.main(open_browser=ready, file_picker=choose)
 
 
 if __name__ == "__main__":
