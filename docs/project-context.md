@@ -3,16 +3,16 @@
 - Name: Bulk Speed Pixelator
 - Purpose and users: One person pixelates faces in a folder of photos, one photo at a time, with the keyboard and mouse. Edited copies are saved to a `pixelated` subfolder with the same file names. Originals are never written.
 - Tier and rationale: Unassigned (owner to confirm). Risk: low; originals are read only and copies go to a subfolder.
-- Status and current focus: First working version (single file `index.html`).
+- Status and current focus: First working version (single file `bulk-speed-pixelator-index.html`).
 - Scope / non-goals: Manual boxes only. No face detection, no upload, no network calls, no subfolder input, no overwrite of originals.
 - Stack and runtime versions: One HTML file with inline CSS and JavaScript. No dependencies, no build step. Chrome or Edge with the File System Access API (`showDirectoryPicker`).
 - Install, run, test, lint, typecheck, build commands:
-  - Run: open `index.html` in Chrome or Edge. If the folder picker is blocked on `file://`, run `python -m http.server` in the repository root and open `http://localhost:8000/index.html`.
+  - Run: open `bulk-speed-pixelator-index.html` in Chrome or Edge. If the folder picker is blocked on `file://`, run `python -m http.server` in the repository root and open `http://localhost:8000/bulk-speed-pixelator-index.html`.
   - Test: `node tests/pixelator.e2e.cjs [screenshot.png]` (needs Node, Python 3 and Playwright with Chromium; not a repository dependency).
   - Test: `python3 -m unittest tests.test_keep_dates`.
   - Copy file dates to the copies: `python keep_dates.py <folder>` (Python 3 standard library).
   - Lint, typecheck, build: none.
-- Key paths and source precedence: `index.html` (application), `keep_dates.py` (file date helper), `tests/pixelator.e2e.cjs` (end-to-end test with synthetic fixtures).
+- Key paths and source precedence: `bulk-speed-pixelator-index.html` (application), `keep_dates.py` (file date helper), `tests/pixelator.e2e.cjs` (end-to-end test with synthetic fixtures).
 - Environment variable names (never values): None.
 - Reference implementations and known gotchas:
   - Boxes are stored in original image pixels. Block size = longest box side / N (N defaults to 12).

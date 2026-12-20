@@ -13,3 +13,5 @@ Before any work, read and follow `.agents/shared/instructions.md`. If the file i
 ## Project-specific instructions
 
 Add project constraints, architecture, commands and decisions here or in docs/project-context.md. This entry point remains project-owned after creation.
+
+- The application file is always named `bulk-speed-pixelator-index.html`. Never rename it to `index.html` or create an `index.html`.

@@ -1,4 +1,4 @@
-// End-to-end test for index.html.
+// End-to-end test for bulk-speed-pixelator-index.html.
 // Run: node tests/pixelator.e2e.cjs [screenshot.png]
 // Needs Node, Python 3 and Playwright with Chromium. No repository dependencies.
 // The folder picker cannot run headless, so the test replaces it with a folder in
@@ -11,6 +11,7 @@ const { spawn } = require("child_process");
 const { chromium } = require("playwright");
 
 const ROOT = path.resolve(__dirname, "..");
+const APP = "bulk-speed-pixelator-index.html";   // fixed name; never index.html
 const DIR = "pix-test";
 const results = [];
 const check = (ok, msg) => { results.push({ ok: !!ok, msg }); console.log(`${ok ? "PASS" : "FAIL"} ${msg}`); };
@@ -20,7 +21,7 @@ function startServer() {
     const proc = spawn("python3", ["-u", "-m", "http.server", "0", "--bind", "127.0.0.1", "--directory", ROOT]);
     proc.stdout.on("data", (buf) => {
       const m = /port (\d+)/.exec(buf.toString());
-      if (m) resolve({ proc, url: `http://127.0.0.1:${m[1]}/index.html` });
+      if (m) resolve({ proc, url: `http://127.0.0.1:${m[1]}/${APP}` });
     });
     proc.on("error", reject);
     setTimeout(() => reject(new Error("server did not start")), 10000);
@@ -123,6 +124,9 @@ async function main() {
   page.on("pageerror", (e) => pageErrors.push(e.message));
 
   try {
+    const fs = require("fs");
+    check(fs.existsSync(path.join(ROOT, APP)) && !fs.existsSync(path.join(ROOT, "index.html")),
+      `app file is named ${APP} and no index.html exists`);
     await page.goto(url);
     await page.evaluate(seedFixtures, DIR);
 
@@ -367,7 +371,7 @@ async function main() {
 
     // 10. Privacy and errors.
     const foreign = requests.filter((u) => u !== url);
-    check(foreign.length === 0, `no requests besides index.html (${foreign.join(", ") || "none"})`);
+    check(foreign.length === 0, `no requests besides bulk-speed-pixelator-index.html (${foreign.join(", ") || "none"})`);
     check(pageErrors.length === 0, `no page errors (${pageErrors.join("; ") || "none"})`);
   } catch (err) {
     check(false, `test aborted: ${err.stack || err}`);

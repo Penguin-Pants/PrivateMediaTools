@@ -1,9 +1,9 @@
 # Bulk Speed Pixelator
 
-Pixelate faces in a folder of photos, fast. One file (`index.html`), no dependencies, no build step. Chrome and Edge only.
+Pixelate faces in a folder of photos, fast. One file (`bulk-speed-pixelator-index.html`), no dependencies, no build step. Chrome and Edge only.
 
 ## Use
-1. Open `index.html` in Chrome or Edge. If the folder picker is blocked, run `python -m http.server` in this folder and open `http://localhost:8000/index.html`.
+1. Open `bulk-speed-pixelator-index.html` in Chrome or Edge. If the folder picker is blocked, run `python -m http.server` in this folder and open `http://localhost:8000/bulk-speed-pixelator-index.html`.
 2. Click **Open folder** and allow edit access. The tool lists `.jpg`, `.jpeg` and `.png` files (subfolders are ignored).
 3. Drag a box over each face. Press **Right Arrow** to save a copy and go to the next photo. A photo with no boxes is skipped.
 
