@@ -2,6 +2,7 @@
 
 Run: .venv/bin/python -m unittest tests.test_pixelator_server -v
 """
+import datetime
 import hashlib
 import http.client
 import io
@@ -438,6 +439,27 @@ class ServerCoreTest(unittest.TestCase):
         self.save("IMG_2.jpg", box)
         st = src.stat()
         self.assertEqual(self.calls[-1], (self.out / "IMG_2.jpg", ps.created_ns(st), st.st_atime_ns, st.st_mtime_ns))
+
+    def test_dates_from_date_taken(self):
+        box = [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]
+        self.save("rotated_phone.jpeg", box)  # 2024:05:06 07:08:09 with offset +02:00
+        taken = int(datetime.datetime(2024, 5, 6, 5, 8, 9, tzinfo=datetime.timezone.utc).timestamp()) * 10**9
+        self.assertEqual(self.calls[-1], (self.out / "rotated_phone.jpeg", taken, taken, taken))
+        self.save("IMG_10.JPG", box)  # 2024:05:06 07:08:09 without offset: local time
+        local = int(datetime.datetime(2024, 5, 6, 7, 8, 9).timestamp()) * 10**9
+        self.assertEqual(self.calls[-1], (self.out / "IMG_10.JPG", local, local, local))
+        self.save("phone.HEIC", box)
+        self.assertEqual(self.calls[-1][1:], (taken, taken, taken))
+
+    def test_date_taken_parsing(self):
+        utc = datetime.timezone.utc
+        self.assertEqual(ps.parse_date_taken("2024:05:06 07:08:09", "-05:30", "25"),
+                         int(datetime.datetime(2024, 5, 6, 12, 38, 9, tzinfo=utc).timestamp()) * 10**9 + 250_000_000)
+        for bad in ("", "0000:00:00 00:00:00", "    :  :     :  :  ", "2024:13:40 99:00:00", "garbage"):
+            self.assertIsNone(ps.parse_date_taken(bad, None, None))
+        local = int(datetime.datetime(2024, 5, 6, 7, 8, 9).timestamp()) * 10**9
+        for bad_offset in ("bad", "+24:00", "-99:99", "+05:60"):
+            self.assertEqual(ps.parse_date_taken("2024:05:06 07:08:09", bad_offset, None), local)
 
     def test_filetime_conversion(self):
         self.assertEqual(ps.to_filetime(0), 116_444_736_000_000_000)

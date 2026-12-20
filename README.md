@@ -29,7 +29,7 @@ Drag a box over each face. Press **Right Arrow** to save a copy and go to the ne
 - The tool lists `.jpg`, `.jpeg`, `.png`, `.heic` and `.heif` files in the folder. Subfolders are ignored.
 - Edited photos go to a `pixelated` subfolder with the same file name and format. Originals are never changed. Skipped photos are not copied.
 - Only the pixels under the boxes change. JPEG copies re-encode only the 8x8 blocks under a box, with the original quality settings. PNG copies are lossless. HEIC copies are lossless, so they are about twice the size of the original.
-- Copies keep all metadata and the original Date created and Date modified.
+- Copies keep all metadata. Their Date created and Date modified are set to the photo's Date taken. A photo without Date taken keeps the original's file dates.
 - Copies keep GPS location and all other metadata. Anyone who gets a copy can see where it was taken.
 - Previews that could show the face are replaced or removed: the EXIF thumbnail is pixelated, and previews in camera maker notes, XMP, Photoshop data and JFIF headers are blanked.
 - HDR gain maps and depth maps are not copied, because they show faces. Copies show as normal (SDR) photos.

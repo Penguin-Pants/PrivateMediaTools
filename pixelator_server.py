@@ -5,6 +5,7 @@ bulk-speed-pixelator-index.html and writes pixelated copies to the "pixelated" s
 Originals are never written (D-001). See docs/plans/11-python-launcher.md.
 """
 import argparse
+import datetime
 import io
 import json
 import math
@@ -101,6 +102,50 @@ def set_windows_times(path, created, accessed, modified):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
         kernel32.CloseHandle(handle)
+
+
+def parse_date_taken(value, offset, subsec):
+    """Return EXIF Date taken as ns since 1970 UTC, or None if it is missing or not valid."""
+    m = re.fullmatch(r"\s*(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})\s*", value or "")
+    if not m:
+        return None
+    try:
+        when = datetime.datetime(*map(int, m.groups()))
+    except ValueError:
+        return None
+    digits = re.match(r"\d+", (subsec or "").strip())
+    if digits:
+        when = when.replace(microsecond=int(digits.group()[:6].ljust(6, "0")))
+    off = re.fullmatch(r"\s*([+-])(\d{2}):(\d{2})\s*", offset or "")
+    # EXIF offsets lie between -12:00 and +14:00; an offset out of range counts as missing.
+    if off and int(off.group(2)) <= 14 and int(off.group(3)) < 60:
+        minutes = int(off.group(2)) * 60 + int(off.group(3))
+        sign = 1 if off.group(1) == "+" else -1
+        when = when.replace(tzinfo=datetime.timezone(datetime.timedelta(minutes=sign * minutes)))
+    try:
+        seconds = when.timestamp()  # no offset: this computer's local time (D-020)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return int(round(seconds * 1_000_000)) * 1000
+
+
+def date_taken_ns(path):
+    """Return the photo's EXIF Date taken (DateTimeOriginal) in ns, or None."""
+    try:
+        with Image.open(path) as im:
+            ifd = im.getexif().get_ifd(0x8769)
+    except Exception:  # noqa: BLE001 - no readable EXIF: keep the file dates
+        return None
+
+    def text(tag):
+        value = ifd.get(tag)
+        if isinstance(value, bytes):
+            value = value.decode("ascii", "replace")
+        return value.strip("\0 ") if isinstance(value, str) else None
+    try:
+        return parse_date_taken(text(0x9003), text(0x9011), text(0x9291))
+    except (ValueError, OverflowError, OSError):  # not a usable date: keep the file dates
+        return None
 
 
 def set_other_times(path, created, accessed, modified):
@@ -578,6 +623,8 @@ def save_copy(folder, name, boxes, setter=None):
     if "/" in name or "\\" in name or name not in {i["name"] for i in list_images(folder)}:
         raise ValueError("unknown photo")
     boxes = validate_boxes(boxes)
+    # D-020: read the dates first, so a date problem cannot leave a half-finished save.
+    taken = date_taken_ns(src)
     data = encode_copy(src, image_type(name), boxes)
     out = folder / OUT_DIR
     out.mkdir(exist_ok=True)
@@ -598,8 +645,13 @@ def save_copy(folder, name, boxes, setter=None):
         if os.path.lexists(tmp):
             os.remove(tmp)
         raise
-    st = src.stat()
-    (setter or default_setter())(out / name, created_ns(st), st.st_atime_ns, st.st_mtime_ns)
+    # D-020: the copy's file dates are the photo's Date taken; without one, the original's file dates.
+    if taken is not None:
+        times = (taken, taken, taken)
+    else:
+        st = src.stat()
+        times = (created_ns(st), st.st_atime_ns, st.st_mtime_ns)
+    (setter or default_setter())(out / name, *times)
 
 
 # ---------- HTTP server ----------
