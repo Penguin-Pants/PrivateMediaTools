@@ -66,6 +66,12 @@ def page():
     return FileResponse(Path(__file__).with_name(PAGE))
 
 
+def check_picker():
+    check()
+    if time.monotonic() - last >= 300:
+        raise InterruptedError("Folder selection timed out")
+
+
 def choose():
     code = """import tkinter as tk, json
 from tkinter.filedialog import askdirectory
@@ -74,11 +80,6 @@ root.withdraw()
 root.attributes('-topmost',True)
 print(json.dumps(askdirectory(parent=root,title='Choose the video folder',mustexist=True)))
 root.destroy()"""
-
-    def check_picker():
-        check()
-        if time.monotonic() - last >= 300:
-            raise InterruptedError("Folder selection timed out")
 
     return json.loads(run(check_picker, sys.executable, "-c", code))
 
@@ -93,7 +94,7 @@ def work(action, block):
     detector = None
     try:
         if action == "folder":
-            folder = choose()
+            folder = app.state.folder_picker()
             check()
             if not folder:
                 job["message"] = "Selection cancelled"
@@ -244,11 +245,12 @@ def launch(url):
             if Path(f"/Applications/{browser}.app").exists():
                 subprocess.Popen(["open", "-a", browser, url])
                 return
-    print("Chrome or Edge was not found. Open the URL above in either browser.")
+    raise FileNotFoundError("Chrome or Edge was not found.")
 
 
-def main():
+def main(open_browser=launch, folder_picker=choose):
     global origin
+    app.state.folder_picker = folder_picker
     for name in ("ffmpeg", "ffprobe", "exiftool"):
         if not shutil.which(name):
             sys.exit(f"Install {name} and add it to PATH. See README.md.")
@@ -265,7 +267,7 @@ def main():
             url = f"{origin}/{PAGE}#{token}"
             print("Open in Chrome or Edge:", url, flush=True)
             try:
-                launch(url)
+                open_browser(url)
             except OSError as err:
                 print(f"Browser launch failed. Open the URL above manually. {err}")
             while job["busy"] or time.monotonic() - last < 300:

@@ -2,7 +2,29 @@
 
 A local FastAPI application for reviewing and pixelating faces in MP4 and MOV files. Use desktop Chrome or Edge. No account, external service, CDN or model download is needed at runtime.
 
-## Windows installation
+## Portable Windows app (recommended)
+
+1. Download **Local-Video-Pixelator-Windows-x64.zip** from [GitHub Releases](https://github.com/Penguin-Pants/Local-Video-Pixelator/releases) when available. Choose the Windows asset instead of GitHub’s source archive.
+2. Use **Extract All** to a short path such as `C:\Apps`. Keep the entire folder together.
+3. Double-click **Local Video Pixelator.exe**. The startup indicator closes when the local server is ready. Chrome or Edge opens automatically. Create a desktop shortcut to the EXE if desired.
+
+Requires 64-bit Windows 10 or 11 on Intel or AMD and Chrome or Edge. The ZIP includes Python, its libraries, FFmpeg, FFprobe, ExifTool and the detector. It needs no installer, admin rights, internet or update service. The executable is unsigned. Verify the SHA-256 against the release checksum and follow your Windows security policy. To remove the app, wait for idle shutdown and delete the extracted folder.
+
+The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs and published releases. For a test build, download the **windows-x64** artifact from a successful [Portable Windows run](https://github.com/Penguin-Pants/Local-Video-Pixelator/actions/workflows/portable-windows.yml), unpack the artifact, then extract the ZIP inside. Release assets are attached after Windows verification.
+
+### Package maintenance
+
+On Ubuntu 24.04 with Python 3.12, create an isolated build environment and run:
+
+```sh
+python3 -m venv .build
+.build/bin/python -m pip install ziglang==0.13.0
+.build/bin/python packaging/windows/build.py
+```
+
+Builds go to `dist/`. The builder verifies downloads from NuGet and npm and installs hash-pinned Windows wheels from PyPI. Update `packaging/windows/wheels.lock` with dependency changes. The ZIP contains the Python license, wheel licenses, MediaPipe model license, ExifTool notices and FFmpeg GPL notices. FFmpeg tools and libraries come from [TqkLibrary FFmpegBuild](https://github.com/tqk2811/FFmpegBuild). See the packaged FFmpeg README for build information.
+
+## Windows installation from source
 
 1. Install 64-bit [Python 3.12](https://www.python.org/downloads/windows/) with the Python launcher, pip and Tcl/Tk enabled.
 2. Install FFmpeg 7.1 or later with FFprobe. In PowerShell, run `winget install --id Gyan.FFmpeg --exact`. Alternatively, use the [Windows builds linked by FFmpeg](https://ffmpeg.org/download.html#build-windows), extract the archive and add its `bin` directory to your user Path.

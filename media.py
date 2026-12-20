@@ -19,7 +19,12 @@ from tracking import Tracker, detect, pixelate, upright
 
 
 def run(stop, *args):
-    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+    with subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    ) as proc:
         try:
             while True:
                 stop()
@@ -406,8 +411,12 @@ def verify(clip, target, stop, expected):
             for s in data["streams"]
         ]
 
-    if tracks(clip.info) != tracks(after) or clip.info["chapters"] != after["chapters"]:
-        raise ValueError("Stream layout or chapters changed")
+    if tracks(clip.info) != tracks(after):
+        raise ValueError(
+            f"Stream layout changed from {tracks(clip.info)} to {tracks(after)}"
+        )
+    if clip.info["chapters"] != after["chapters"]:
+        raise ValueError("Chapter table changed")
     if (
         expected
         and a["codec_name"] in {"hevc", "av1", "vp9"}
@@ -464,8 +473,13 @@ def dates(path, stat):
 def export(clip, block, stop, progress):
     if clip.signature() != clip.stamp:
         raise ValueError("Original changed. Scan again.")
-    folder = clip.path.parent / "pixelated"
-    if folder.is_symlink() or (folder.exists() and folder.resolve() != folder):
+    # Normalize the parent first, including Windows short path aliases.
+    folder = clip.path.parent.resolve(strict=True) / "pixelated"
+    if (
+        folder.is_symlink()
+        or folder.is_junction()
+        or (folder.exists() and folder.resolve() != folder)
+    ):
         raise ValueError("Unsafe output directory")
     folder.mkdir(exist_ok=True)
     final = folder / clip.path.name

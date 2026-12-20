@@ -1,5 +1,6 @@
 """Small synthetic fixtures for the real local tools and model."""
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -61,6 +62,16 @@ class ExportTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_existing_output_with_noncanonical_parent(self):
+        (self.root / "sub").mkdir()
+        (self.root / "pixelated").mkdir()
+        clip = Clip(self.root / "sub" / ".." / "source.mp4")
+        clip.path.touch()
+        clip.stamp = clip.signature()
+        (self.root / "pixelated" / clip.path.name).touch()
+        with self.assertRaises(FileExistsError):
+            export(clip, 16, noop, noop)
 
     def test_bundled_detector_finds_synthetic_face(self):
         a = np.full((512, 512, 3), 170, np.uint8)
@@ -142,6 +153,8 @@ class ExportTests(unittest.TestCase):
         result = self.root / "pixelated" / path.name
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual(path.stat().st_mtime_ns, result.stat().st_mtime_ns)
+        if os.name == "nt":
+            self.assertEqual(path.stat().st_birthtime_ns, result.stat().st_birthtime_ns)
         tags = metadata(result, noop)
         self.assertEqual(tags["Keys:ContentIdentifier"], "TEST-ID")
         self.assertEqual(tags["Keys:Make"], "Example")

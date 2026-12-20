@@ -1,0 +1,70 @@
+name: Portable Windows
+on:
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build Windows x64 ZIP
+        run: |
+          python3 -m venv .build
+          .build/bin/python -m pip install ziglang==0.13.0
+          .build/bin/python packaging/windows/build.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-x64
+          path: dist/Local-Video-Pixelator-Windows-x64.*
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-x64
+          path: dist
+      - name: Test extracted application on Windows
+        shell: pwsh
+        run: |
+          try {
+            ./packaging/windows/verify.ps1
+          } catch {
+            $details = "$($_.InvocationInfo.PositionMessage)`n$($_.Exception.Message)"
+            $escaped = $details.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=Windows validation failed::$escaped"
+            throw
+          }
+
+  attach:
+    needs: verify
+    if: github.event_name == 'release'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-x64
+          path: dist
+      - name: Attach verified ZIP and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"
