@@ -56,13 +56,44 @@ async function seedFixtures(dirName) {
     const w = await fh.createWritable();
     await w.write(data); await w.close();
   }
-  // EXIF APP1 with Orientation = 6 (rotate 90 degrees clockwise), as phones write it.
-  function withOrientation6(bytes) {
-    const app1 = new Uint8Array([
-      0xFF, 0xE1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
-      0x4D, 0x4D, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,
-      0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00]);
+  // Phone-style EXIF: Orientation 6 (rotate 90 degrees clockwise), Make, date taken,
+  // time zone and a GPS IFD. Big-endian TIFF.
+  function phoneExif() {
+    const ascii = (s) => [...s].map((ch) => ch.charCodeAt(0)).concat(0);
+    const ifd0 = [[0x010F, 2, ascii("LEAKMAKE")], [0x0112, 3, 6], [0x0132, 2, ascii("2024:05:06 07:08:09")],
+      [0x8769, 4, "exif"], [0x8825, 4, "gps"]];
+    const exif = [[0x9003, 2, ascii("2024:05:06 07:08:09")], [0x9004, 2, ascii("2024:05:06 07:08:09")],
+      [0x9011, 2, ascii("+02:00")]];
+    const gps = [[0x0012, 2, ascii("LEAKGPS")]];
+    const size = (l) => 2 + l.length * 12 + 4;
+    const off = { ifd0: 8 };
+    off.exif = off.ifd0 + size(ifd0); off.gps = off.exif + size(exif);
+    let data = off.gps + size(gps);
+    const bytes = new Uint8Array(1024); const v = new DataView(bytes.buffer);
+    v.setUint16(0, 0x4D4D); v.setUint16(2, 42); v.setUint32(4, 8);
+    for (const [at, list] of [[off.ifd0, ifd0], [off.exif, exif], [off.gps, gps]]) {
+      v.setUint16(at, list.length);
+      list.forEach(([tag, type, val], i) => {
+        const e = at + 2 + i * 12;
+        v.setUint16(e, tag); v.setUint16(e + 2, type);
+        if (type === 3) { v.setUint32(e + 4, 1); v.setUint16(e + 8, val); }
+        else if (type === 4) { v.setUint32(e + 4, 1); v.setUint32(e + 8, off[val]); }
+        else {
+          v.setUint32(e + 4, val.length);
+          if (val.length <= 4) bytes.set(val, e + 8);
+          else { v.setUint32(e + 8, data); bytes.set(val, data); data += val.length + (val.length & 1); }
+        }
+      });
+      v.setUint32(at + 2 + list.length * 12, 0);
+    }
+    const tiff = bytes.subarray(0, data);
+    const seg = new Uint8Array(10 + tiff.length);
+    seg.set([0xFF, 0xE1, (seg.length - 2) >> 8, (seg.length - 2) & 255, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+    seg.set(tiff, 10);
+    return seg;
+  }
+  function withPhoneExif(bytes) {
+    const app1 = phoneExif();
     const out = new Uint8Array(bytes.length + app1.length);
     out.set(bytes.subarray(0, 2)); out.set(app1, 2); out.set(bytes.subarray(2), 2 + app1.length);
     return out;
@@ -71,7 +102,7 @@ async function seedFixtures(dirName) {
   await put("IMG_2.jpg", await blob(scene(640, 480), "image/jpeg"));
   await put("IMG_10.JPG", await blob(scene(640, 480), "image/jpeg"));
   const raw = new Uint8Array(await (await blob(scene(400, 300, true), "image/jpeg")).arrayBuffer());
-  await put("rotated_phone.jpeg", withOrientation6(raw));
+  await put("rotated_phone.jpeg", withPhoneExif(raw));
   await put("screenshot.png", await blob(scene(500, 400, false, 128), "image/png"));   // semi-transparent
   await put("Zebra.PNG", await blob(scene(320, 240), "image/png"));
   await put("notes.txt", "not an image");
@@ -99,7 +130,21 @@ async function main() {
     await page.evaluate((dirName) => {
       const dirP = navigator.storage.getDirectory().then((r) => r.getDirectoryHandle(dirName));
       window.showDirectoryPicker = async (opts) => { window.__pickerOpts = opts; return dirP; };
-      window.__file = async (name) => (await (await dirP).getFileHandle(name)).getFile();
+      // "pixelated/x.jpg" reads from the output subfolder.
+      window.__file = async (name) => {
+        let dir = await dirP;
+        const parts = name.split("/");
+        if (parts.length === 2) dir = await dir.getDirectoryHandle(parts[0]);
+        return (await dir.getFileHandle(parts.at(-1))).getFile();
+      };
+      window.__outNames = async () => {
+        try {
+          const out = await (await dirP).getDirectoryHandle("pixelated");
+          const names = [];
+          for await (const h of out.values()) names.push(h.name);
+          return names.sort();
+        } catch (err) { return err.name; }
+      };
       window.__hash = async (name) => {
         const buf = await (await window.__file(name)).arrayBuffer();
         return [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))]
@@ -136,7 +181,8 @@ async function main() {
       };
       window.__head = async (name) => {
         const b = new Uint8Array(await (await window.__file(name)).arrayBuffer());
-        return { first: [...b.subarray(0, 4)], hasExif: new TextDecoder("latin1").decode(b).includes("Exif") };
+        const s = new TextDecoder("latin1").decode(b);
+        return { first: [...b.subarray(0, 4)], hasExif: s.includes("Exif"), latin1: s.slice(0, 4096) };
       };
       const orig = FileSystemFileHandle.prototype.createWritable;
       window.__writes = 0;
@@ -206,11 +252,13 @@ async function main() {
     await page.keyboard.press("ArrowRight");
     await ready("2 / 5");
     check(await text("#fname") === "IMG_10.JPG", "Right Arrow moves to IMG_10.JPG (natural order)");
-    const h1 = await page.evaluate(() => window.__head("IMG_2.jpg"));
+    const h1 = await page.evaluate(() => window.__head("pixelated/IMG_2.jpg"));
     check(h1.first[0] === 0xFF && h1.first[1] === 0xD8, "IMG_2.jpg saved as JPEG");
-    const stdAfter = await page.evaluate(() => window.__std("IMG_2.jpg", 196, 196, 16));
+    check(!h1.hasExif, "JPEG without EXIF is saved without EXIF");
+    check(await page.evaluate(() => window.__hash("IMG_2.jpg")) === original["IMG_2.jpg"], "original IMG_2.jpg is not changed by a save");
+    const stdAfter = await page.evaluate(() => window.__std("pixelated/IMG_2.jpg", 196, 196, 16));
     check(origStdImg2 > 20 && stdAfter < 6, `box region is pixelated (std ${origStdImg2.toFixed(1)} -> ${stdAfter.toFixed(1)})`);
-    const outside = await page.evaluate(() => window.__std("IMG_2.jpg", 450, 380, 16));
+    const outside = await page.evaluate(() => window.__std("pixelated/IMG_2.jpg", 450, 380, 16));
     check(outside > 20, `region outside the box keeps detail (std ${outside.toFixed(1)})`);
 
     // 3. No boxes: skip without a write. Byte-identical.
@@ -230,15 +278,17 @@ async function main() {
     await page.keyboard.press("ArrowLeft");
     await ready("1 / 5");
     check(await page.evaluate(() => window.__writes) === writesBefore, "Left Arrow does not write");
-    check(await page.isVisible("#warn") && (await text("#warn")).includes("already pixelated"), "saved photo shows the already-pixelated warning");
+    check(await page.isVisible("#warn") && (await text("#warn")).includes("pixelated folder"), "saved photo shows the saved-copy warning");
     check(await page.isVisible("#savedBadge"), "saved badge is shown");
-    const savedHash = await page.evaluate(() => window.__hash("IMG_2.jpg"));
+    check((await text("#info")).startsWith("1 box"), "boxes of a saved photo stay editable");
+    const savedHash = await page.evaluate(() => window.__hash("pixelated/IMG_2.jpg"));
     await page.keyboard.press("ArrowRight");
     await ready("2 / 5");
     check(!(await page.isVisible("#warn")), "warning hidden on an unsaved photo");
     await page.keyboard.press("ArrowRight");
     await ready("3 / 5");
-    check(await page.evaluate(() => window.__hash("IMG_2.jpg")) === savedHash, "Right Arrow on a saved photo with no boxes does not write");
+    check(await page.evaluate(() => window.__hash("pixelated/IMG_2.jpg")) === savedHash &&
+      await page.evaluate(() => window.__writes) === writesBefore, "Right Arrow on a saved photo with unchanged boxes does not write");
 
     // 6. Esc clears, then save the rotated photo.
     await drag(300, 400, 20, 150, 120, 250);
@@ -249,13 +299,15 @@ async function main() {
     await page.keyboard.press("ArrowRight");
     await ready("4 / 5");
     const rot = await page.evaluate(async () => {
-      const p = await window.__pixels("rotated_phone.jpeg");
-      return { w: p.w, h: p.h, red: await window.__px("rotated_phone.jpeg", 270, 30), head: await window.__head("rotated_phone.jpeg") };
+      const p = await window.__pixels("pixelated/rotated_phone.jpeg");
+      return { w: p.w, h: p.h, red: await window.__px("pixelated/rotated_phone.jpeg", 270, 30), head: await window.__head("pixelated/rotated_phone.jpeg") };
     });
     check(rot.w === 300 && rot.h === 400, `rotated photo saved upright (${rot.w}x${rot.h})`);
     check(rot.red[0] > 200 && rot.red[1] < 60 && rot.red[2] < 60, "EXIF marker corner is at the top right after rotation");
-    check(!rot.head.hasExif, "saved JPEG has no EXIF segment");
-    check(await page.evaluate(() => window.__std("rotated_phone.jpeg", 100, 330, 12)) < 6, "rotated photo box is pixelated in display coordinates");
+    check(rot.head.latin1.split("2024:05:06 07:08:09").length - 1 === 3, "saved JPEG keeps the date taken (DateTime, DateTimeOriginal, DateTimeDigitized)");
+    check(rot.head.latin1.includes("+02:00"), "saved JPEG keeps the time zone offset");
+    check(!rot.head.latin1.includes("LEAKGPS") && !rot.head.latin1.includes("LEAKMAKE"), "saved JPEG drops GPS and other EXIF tags");
+    check(await page.evaluate(() => window.__std("pixelated/rotated_phone.jpeg", 100, 330, 12)) < 6, "rotated photo box is pixelated in display coordinates");
 
     // 7. Write failure shows an error and keeps the photo. Right Arrow blocked while writing.
     await page.keyboard.press("e");
@@ -265,7 +317,7 @@ async function main() {
     await page.waitForSelector("#error", { state: "visible" });
     check((await text("#errorText")).includes("Simulated disk error"), "write failure shows the error banner");
     check(await text("#pos") === "4 / 5", "photo stays open after a write failure");
-    check(await page.evaluate(() => window.__hash("screenshot.png")) === original["screenshot.png"], "failed write leaves the original file unchanged");
+    check(!(await page.evaluate(() => window.__outNames())).includes("screenshot.png"), "failed write leaves no copy");
     await page.evaluate(() => { window.__delay = 600; });
     await page.keyboard.press("ArrowRight");
     await page.waitForSelector("#busy", { state: "visible" });
@@ -279,9 +331,9 @@ async function main() {
     check(await text("#fname") === "Zebra.PNG", "Right Arrow presses during a write are ignored (one step only)");
     check(!(await page.isVisible("#error")), "error banner clears after a successful save");
     const png = await page.evaluate(async () => ({
-      head: await window.__head("screenshot.png"),
-      colors: await window.__rowColors("screenshot.png", 130, 60, 240),
-      corner: await window.__px("screenshot.png", 53, 53),
+      head: await window.__head("pixelated/screenshot.png"),
+      colors: await window.__rowColors("pixelated/screenshot.png", 130, 60, 240),
+      corner: await window.__px("pixelated/screenshot.png", 53, 53),
     }));
     check(png.head.first.join() === "137,80,78,71", "PNG saved as PNG");
     check(origPngColors > 100 && png.colors <= 12, `ellipse center row is blocky (${origPngColors} -> ${png.colors} colors)`);
@@ -294,11 +346,26 @@ async function main() {
     check(await text("#skippedCount") === "2", "Done screen: skipped 2");
     check(await page.evaluate(() => window.__hash("Zebra.PNG")) === original["Zebra.PNG"], "Zebra.PNG (no boxes) is byte-identical");
     check(await page.evaluate(() => window.__hash("IMG_10.JPG")) === original["IMG_10.JPG"], "IMG_10.JPG still byte-identical at the end");
+    check(JSON.stringify(await page.evaluate(() => window.__hashes())) === JSON.stringify(original), "all originals are byte-identical");
+    const outNames = await page.evaluate(() => window.__outNames());
+    check(JSON.stringify(outNames) === JSON.stringify(["IMG_2.jpg", "rotated_phone.jpeg", "screenshot.png"]),
+      `pixelated folder holds only edited photos with original names (${outNames})`);
     await page.keyboard.press("ArrowLeft");
     await ready("5 / 5");
     check(true, "Left Arrow on the Done screen returns to the last photo");
 
-    // 9. Privacy and errors.
+    // 9. A new session marks copies saved earlier and does not write them again.
+    await page.keyboard.press("ArrowRight");
+    await page.waitForSelector("#done", { state: "visible" });
+    const writesDone = await page.evaluate(() => window.__writes);
+    await page.click("#againBtn");
+    await ready("1 / 5");
+    check(await page.isVisible("#savedBadge") && (await text("#info")).startsWith("0 boxes"), "new session marks an earlier copy as saved");
+    await page.keyboard.press("ArrowRight");
+    await ready("2 / 5");
+    check(await page.evaluate(() => window.__writes) === writesDone, "new session does not rewrite an earlier copy without boxes");
+
+    // 10. Privacy and errors.
     const foreign = requests.filter((u) => u !== url);
     check(foreign.length === 0, `no requests besides index.html (${foreign.join(", ") || "none"})`);
     check(pageErrors.length === 0, `no page errors (${pageErrors.join("; ") || "none"})`);
