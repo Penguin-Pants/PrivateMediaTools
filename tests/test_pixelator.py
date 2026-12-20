@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -12,7 +13,7 @@ import av
 import cv2
 import numpy as np
 
-from media import Clip, export, metadata
+from media import Clip, export, metadata, video_duration
 from tracking import Tracker, full_range_detector, raw_box
 
 
@@ -22,6 +23,19 @@ def noop(*_):
 
 def ffmpeg(*args):
     subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *args], check=True)
+
+
+class MovTests(unittest.TestCase):
+    def test_exact_vfr_span(self):
+        info = {
+            "avg_frame_rate": "593100/19769",
+            "time_base": "1/600",
+            "nb_frames": "1977",
+        }
+        self.assertEqual(video_duration(info, 1977, 39537), 39538)
+        self.assertEqual(video_duration(info, 1976, 39537), 39537)
+        info["avg_frame_rate"] = "0/0"
+        self.assertEqual(video_duration(info, 1977, 39537), 39537)
 
 
 class TrackingTests(unittest.TestCase):
@@ -330,3 +344,104 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(
             (self.root / "pixelated" / other.name).read_bytes(), path.read_bytes()
         )
+
+    def test_six_apple_metadata_tracks(self):
+        path = self.root / "phone.MOV"
+        mapping = []
+        inputs = []
+        for i in range(6):
+            packet = self.root / f"{i}.bin"
+            packet.write_bytes(struct.pack(">III", 12, 1, 100 + i))
+            inputs.extend(["-f", "data", "-i", packet])
+            mapping.extend(["-map", str(i + 2)])
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x120:r=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine",
+            *inputs,
+            "-map",
+            "0",
+            "-map",
+            "1",
+            *mapping,
+            "-c:v",
+            "libx265",
+            "-x265-params",
+            "log-level=error",
+            "-tag:v",
+            "hvc1",
+            "-c:a",
+            "aac",
+            "-c:d",
+            "copy",
+            "-tag:d",
+            "mebx",
+            "-t",
+            "0.5",
+            path,
+        )
+        # FFmpeg writes an empty stsd for mebx. Supply six distinct sample
+        # descriptions in this synthetic, trailing-moov fixture.
+        data = bytearray(path.read_bytes())
+        descriptions = []
+        for i in range(6):
+            pos = data.index(b"stsd" + struct.pack(">III", 0, 1, 24) + b"stts") - 4
+            handler = data.rindex(b"mhlrurl ", 0, pos)
+            data[handler + 4 : handler + 8] = b"meta"
+            key = f"synthetic.key.{i}".encode()
+            key_atom = struct.pack(">I4s", len(key) + 12, b"keyd") + b"mdta" + key
+            entry = struct.pack(">I4s6xH", len(key_atom) + 32, b"mebx", 1)
+            entry += (
+                struct.pack(">I4sII", len(key_atom) + 16, b"keys", len(key_atom) + 8, 1)
+                + key_atom
+            )
+            descriptions.append(entry)
+            for atom in (b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"):
+                offset = data.rindex(atom, 0, pos + 8) - 4
+                size = struct.unpack_from(">I", data, offset)[0]
+                struct.pack_into(">I", data, offset, size + len(entry))
+            data[pos + 16 : pos + 16] = entry
+        path.write_bytes(data)
+        clip = self.edited(path)
+        self.assertEqual(
+            [s["codec_tag_string"] for s in clip.info["streams"][2:]], ["mebx"] * 6
+        )
+        export(clip, 16, noop, noop)
+        output = self.root / "pixelated" / path.name
+        self.assertEqual(path.read_bytes(), data)
+        result = output.read_bytes()
+        for entry in descriptions:
+            self.assertEqual(result.count(entry), 1)
+
+    def test_mov_edit_list_rounding_does_not_change_average_rate(self):
+        path = self.root / "trim.MOV"
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x64:r=30",
+            "-frames:v",
+            "30",
+            "-c:v",
+            "libx264",
+            "-video_track_timescale",
+            "600",
+            "-movie_timescale",
+            "600",
+            path,
+        )
+        # A movie edit ends one tick earlier than the sample table.
+        data = bytearray(path.read_bytes())
+        pos = data.index(b"elst") + 12
+        self.assertEqual(struct.unpack_from(">I", data, pos)[0], 600)
+        struct.pack_into(">I", data, pos, 599)
+        path.write_bytes(data)
+        clip = self.edited(path)
+        self.assertEqual(clip.info["streams"][0]["duration_ts"], 599)
+        export(clip, 16, noop, noop)
+        self.assertEqual(clip.status, "Exported")

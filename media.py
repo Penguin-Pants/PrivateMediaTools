@@ -13,7 +13,6 @@ from pathlib import Path
 
 import av
 import cv2
-import numpy as np
 
 import quicktime
 from tracking import Tracker, detect, pixelate, tracking_image, upright
@@ -264,6 +263,22 @@ def payloads(path, stop):
         return [v.digest() for v in hashes.values()]
 
 
+def video_duration(v, count, fallback):
+    # MOV edit lists can round the displayed duration by one tick. Recover
+    # the exact sample-table span without changing individual presentation times.
+    if v.get("nb_frames") != str(count):
+        return fallback
+    try:
+        ticks = (
+            Fraction(count, 1)
+            / Fraction(v["avg_frame_rate"])
+            / Fraction(v["time_base"])
+        )
+    except (KeyError, ValueError, ZeroDivisionError):
+        return fallback
+    return int(ticks) if ticks.denominator == 1 and ticks > 0 else fallback
+
+
 def bitrate(clip, stop):
     """Average bit rate of the original video stream, from its packet sizes."""
     with open_video(clip.path) as src:
@@ -298,6 +313,7 @@ def encode(clip, path, block, stop, progress):
     with open_video(clip.path) as src, av.open(str(path), "w") as dst:
         source = src.streams.video[0]
         tb = source.time_base
+        duration = video_duration(v, len(clip.pts), source.duration)
         out = dst.add_stream(codec, rate=source.average_rate or source.guessed_rate)
         out.width, out.height, out.pix_fmt = source.width, source.height, v["pix_fmt"]
         out.time_base = out.codec_context.time_base = tb
@@ -342,11 +358,7 @@ def encode(clip, path, block, stop, progress):
             durations[f.pts] = (
                 clip.pts[i + 1] - f.pts
                 if i + 1 < len(clip.pts)
-                else (
-                    (source.duration + clip.pts[0] - f.pts)
-                    if source.duration
-                    else f.duration
-                )
+                else ((duration + clip.pts[0] - f.pts) if duration else f.duration)
             )
             mux(out.encode(f))
             progress(0.8 * (i + 1) / len(clip.pts))
