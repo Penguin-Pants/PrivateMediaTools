@@ -130,8 +130,12 @@ class ExportTests(unittest.TestCase):
         with av.open(str(self.root / "pixelated" / path.name)) as result:
             for i, frame in enumerate(result.decode(video=0)):
                 x = positions[i]
-                region = frame.to_ndarray()[44:84, x + 4 : x + 44]
-                self.assertLess(len(np.unique(region)), 30, f"visible texture at {i}")
+                region = frame.to_ndarray()[44:84, x + 4 : x + 44].astype(int)
+                # Lossy encode: measure fine texture, not exact colors. The noise patch scores ~60.
+                texture = max(
+                    np.abs(np.diff(region, axis=0)).mean(), np.abs(np.diff(region, axis=1)).mean()
+                )
+                self.assertLess(texture, 8, f"visible texture at {i}")
         clip.disabled.add(0)
         self.assertFalse(any(clip.boxes(i) for i in range(len(positions))))
 
@@ -235,11 +239,14 @@ class ExportTests(unittest.TestCase):
             for i, (before, after) in enumerate(
                 zip(src.decode(video=0), dst.decode(video=0), strict=True)
             ):
-                diff = before.to_ndarray()[:120] != after.to_ndarray()[:120]
+                # Bitrate-matched re-encode: outside the box the copy is close, not identical.
+                diff = np.abs(
+                    before.to_ndarray()[:120].astype(int) - after.to_ndarray()[:120].astype(int)
+                )
                 if i == 1:
-                    self.assertTrue(diff.any())
-                    diff[30:90, 40:120] = False
-                self.assertFalse(diff.any())
+                    self.assertGreater(diff[30:90, 40:120].mean(), 5)
+                    diff[30:90, 40:120] = 0
+                self.assertLess(diff.mean(), 3)
         with self.assertRaises(FileExistsError):
             export(clip, 16, noop, noop)
 

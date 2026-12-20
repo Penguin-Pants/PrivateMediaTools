@@ -1,4 +1,4 @@
-"""Lossless native-plane export and checked, no-clobber publication."""
+"""Bitrate-matched native-plane export and checked, no-clobber publication."""
 
 import ctypes
 import hashlib
@@ -15,6 +15,7 @@ import av
 import cv2
 import numpy as np
 
+import quicktime
 from tracking import Tracker, detect, pixelate, tracking_image, upright
 
 
@@ -246,19 +247,6 @@ def hdr(path, stop):
     return sorted(params)
 
 
-def samples(frame):
-    digest = hashlib.sha256()
-    for plane, comp in zip(frame.planes, frame.format.components):
-        rows = np.ndarray(
-            (plane.height, plane.width * ((comp.bits + 7) // 8)),
-            np.uint8,
-            buffer=plane,
-            strides=(plane.line_size, 1),
-        )
-        digest.update(np.ascontiguousarray(rows))
-    return digest.digest()
-
-
 def payloads(path, stop):
     with open_video(path) as container:
         streams = [
@@ -276,9 +264,25 @@ def payloads(path, stop):
         return [v.digest() for v in hashes.values()]
 
 
+def bitrate(clip, stop):
+    """Average bit rate of the original video stream, from its packet sizes."""
+    with open_video(clip.path) as src:
+        stream = src.streams.video[0]
+        size = 0
+        tb, whole = stream.time_base, stream.duration
+        for packet in src.demux(stream):
+            stop()
+            size += packet.size
+    # The stream duration includes the last frame; the pts span does not.
+    seconds = float(whole * tb) if whole else 0.0
+    if seconds <= 0 and len(clip.pts) > 1:
+        seconds = float((clip.pts[-1] - clip.pts[0]) * tb) * len(clip.pts) / (len(clip.pts) - 1)
+    seconds = seconds or 1.0
+    return max(100_000, int(size * 8 / seconds))
+
+
 def encode(clip, path, block, stop, progress):
     v = video(clip.info)
-    expected = []
     if v.get("field_order", "progressive") not in ("progressive", "unknown"):
         raise ValueError("Interlaced export is unsupported")
     codec = {
@@ -289,7 +293,7 @@ def encode(clip, path, block, stop, progress):
     }.get(v["codec_name"])
     if not codec or not re.fullmatch(r"yuvj?(420|422|444)p(10le|12le)?", v["pix_fmt"]):
         raise ValueError(
-            f"Unsupported lossless export: {v['codec_name']} / {v['pix_fmt']}"
+            f"Unsupported export: {v['codec_name']} / {v['pix_fmt']}"
         )
     with open_video(clip.path) as src, av.open(str(path), "w") as dst:
         source = src.streams.video[0]
@@ -301,22 +305,20 @@ def encode(clip, path, block, stop, progress):
             out.codec_context.sample_aspect_ratio = source.sample_aspect_ratio
         for key in ("color_range", "color_primaries", "color_trc", "colorspace"):
             setattr(out.codec_context, key, getattr(source.codec_context, key))
+        # Match the original's video bitrate so the copy is about the same size (owner decision).
+        # No B-frames: keeps decode order equal to presentation order, so timestamps copy 1:1.
+        out.codec_context.bit_rate = bitrate(clip, stop)
         if codec == "libx264":
-            out.options = {"preset": "fast", "qp": "0", "bf": "0"}
+            out.options = {"preset": "medium", "bf": "0"}
         elif codec == "libx265":
             out.options = {
-                "preset": "fast",
-                "x265-params": ":".join(
-                    [
-                        "lossless=1:bframes=0:log-level=error:pools=2",
-                        *hdr(clip.path, stop),
-                    ]
-                ),
+                "preset": "medium",
+                "x265-params": ":".join(["bframes=0:log-level=error:pools=2", *hdr(clip.path, stop)]),
             }
         elif codec == "libaom-av1":
-            out.options = {"crf": "0", "b": "0", "cpu-used": "6", "lag-in-frames": "0"}
+            out.options = {"cpu-used": "6", "lag-in-frames": "0"}
         else:
-            out.options = {"lossless": "1", "lag-in-frames": "0", "cpu-used": "4"}
+            out.options = {"cpu-used": "4", "lag-in-frames": "0"}
         durations = {}
 
         def mux(packets):
@@ -336,7 +338,6 @@ def encode(clip, path, block, stop, progress):
             # Never mutate a decoder reference frame used by subsequent frames.
             f.make_writable()
             pixelate(f, clip.boxes(i), block, clip.turns)
-            expected.append(samples(f))
             f.pict_type = 0
             durations[f.pts] = (
                 clip.pts[i + 1] - f.pts
@@ -350,7 +351,6 @@ def encode(clip, path, block, stop, progress):
             mux(out.encode(f))
             progress(0.8 * (i + 1) / len(clip.pts))
         mux(out.encode())
-    return expected
 
 
 def remux(clip, encoded, target, stop):
@@ -424,7 +424,7 @@ def metadata(path, stop):
     return tags
 
 
-def verify(clip, target, stop, expected):
+def verify(clip, target, stop, reencoded):
     after = probe(target, stop)
     a, b = video(clip.info), video(after)
     for k in (
@@ -458,7 +458,7 @@ def verify(clip, target, stop, expected):
     if clip.info["chapters"] != after["chapters"]:
         raise ValueError("Chapter table changed")
     if (
-        expected
+        reencoded
         and a["codec_name"] in {"hevc", "av1", "vp9"}
         and hdr(clip.path, stop) != hdr(target, stop)
     ):
@@ -471,10 +471,6 @@ def verify(clip, target, stop, expected):
             stop()
             if f.pts != clip.pts[count]:
                 raise ValueError(f"Frame {count + 1} timestamp changed")
-            if expected and samples(f) != expected[count]:
-                raise ValueError(
-                    f"Lossless sample verification failed at frame {count + 1}"
-                )
             count += 1
         if count != len(clip.pts):
             raise ValueError("Frame count changed")
@@ -527,7 +523,7 @@ def export(clip, block, stop, progress):
         raise FileExistsError("Output exists. Move it before exporting again.")
     stat = clip.path.stat()
     with tempfile.TemporaryDirectory(dir=folder) as temp:
-        expected = []
+        reencoded = False
         target = Path(temp) / final.name
         if any(k not in clip.disabled for k in range(len(clip.tracks))) or any(
             clip.manual.values()
@@ -535,8 +531,11 @@ def export(clip, block, stop, progress):
             encoded = Path(temp) / "encoded.mp4"
             if target == encoded:
                 encoded = Path(temp) / "other.mp4"
-            expected = encode(clip, encoded, block, stop, progress)
+            encode(clip, encoded, block, stop, progress)
+            reencoded = True
             remux(clip, encoded, target, stop)
+            # FFmpeg loses the sample description of Apple timed-metadata (mebx) tracks.
+            quicktime.repair(clip.path, target)
             run(
                 stop,
                 "exiftool",
@@ -560,7 +559,7 @@ def export(clip, block, stop, progress):
                     dst.write(data)
                     progress(0.8 * dst.tell() / stat.st_size)
         progress(0.85)
-        verify(clip, target, stop, expected)
+        verify(clip, target, stop, reencoded)
         dates(target, stat)
         before, after = metadata(clip.path, stop), metadata(target, stop)
         after["System:FileName"] = final.name
