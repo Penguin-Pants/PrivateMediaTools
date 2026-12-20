@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
+<title>Bulk Speed Pixelator</title>
+<style>
+  :root {
+    --bg: #121212; --panel: #1d1d1d; --text: #ececec; --muted: #a8a8a8;
+    --accent: #ffc107; --ok: #3ecf6e; --warn-bg: #4a3b00; --err-bg: #5c1515;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  [hidden] { display: none !important; }
+  button { font: inherit; color: #111; background: var(--accent); border: 0; border-radius: 6px;
+    padding: 10px 18px; cursor: pointer; font-weight: 600; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .screen { height: 100%; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 12px; padding: 24px; text-align: center; }
+  .screen h1 { margin: 0 0 4px; font-size: 28px; }
+  .fine { color: var(--muted); max-width: 46em; font-size: 13px; }
+  #startMsg { color: #ff8a80; min-height: 1.4em; margin: 0; }
+  #viewer { height: 100%; display: flex; flex-direction: column; }
+  #status { display: flex; align-items: center; gap: 12px; padding: 8px 12px;
+    background: var(--panel); border-bottom: 1px solid #2c2c2c; white-space: nowrap; }
+  #fname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #pos { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #savedBadge { background: var(--ok); color: #062; font-weight: 700; font-size: 12px;
+    padding: 2px 8px; border-radius: 10px; }
+  #busy { color: var(--accent); font-weight: 600; }
+  #info { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .banner { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+  .banner.warn { background: var(--warn-bg); }
+  .banner.error { background: var(--err-bg); }
+  .banner button { padding: 4px 10px; margin-left: auto; background: #eee; }
+  #stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center;
+    justify-content: center; overflow: hidden; }
+  #canvas { display: block; cursor: crosshair; touch-action: none; }
+  #stageMsg { position: absolute; color: var(--muted); pointer-events: none; }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 12px;
+    background: var(--panel); border-top: 1px solid #2c2c2c; color: var(--muted); font-size: 12px; }
+  kbd { font: 600 11px/1 ui-monospace, monospace; color: var(--text); background: #333;
+    border: 1px solid #4a4a4a; border-radius: 4px; padding: 2px 5px; }
+</style>
+</head>
+<body>
+
+<main id="start" class="screen">
+  <h1>Bulk Speed Pixelator</h1>
+  <p>Open a folder of photos. Drag boxes over faces. Right Arrow saves over the original file.</p>
+  <button id="openBtn" type="button">Open folder</button>
+  <p id="startMsg" role="alert"></p>
+  <p class="fine">Files stay on this computer. Nothing is uploaded. Saving overwrites the original
+    and removes EXIF metadata, including GPS location. Keep a backup of the folder.</p>
+</main>
+
+<div id="viewer" hidden>
+  <header id="status">
+    <span id="fname"></span>
+    <span id="savedBadge" hidden>Saved</span>
+    <span id="pos"></span>
+    <span id="busy" hidden>Saving…</span>
+    <span id="info"></span>
+  </header>
+  <div id="warn" class="banner warn" role="status" hidden></div>
+  <div id="error" class="banner error" role="alert" hidden>
+    <span id="errorText"></span>
+    <button id="errorClose" type="button">Dismiss</button>
+  </div>
+  <div id="stage" data-state="loading">
+    <canvas id="canvas" aria-label="Photo. Drag to add a pixelation box."></canvas>
+    <div id="stageMsg" aria-live="polite"></div>
+  </div>
+  <footer id="legend">
+    <span><kbd>Drag</kbd> add box</span>
+    <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo box</span>
+    <span><kbd>Esc</kbd> clear boxes</span>
+    <span><kbd>↑</kbd> <kbd>]</kbd> bigger blocks</span>
+    <span><kbd>↓</kbd> <kbd>[</kbd> smaller blocks</span>
+    <span><kbd>E</kbd> ellipse or rectangle</span>
+    <span><kbd>→</kbd> save and next (skip if no boxes)</span>
+    <span><kbd>←</kbd> previous</span>
+  </footer>
+</div>
+
+<main id="done" class="screen" hidden>
+  <h1>Done</h1>
+  <p>Saved: <strong id="savedCount">0</strong> · Skipped: <strong id="skippedCount">0</strong></p>
+  <button id="againBtn" type="button">Open another folder</button>
+  <p class="fine">Press Left Arrow to go back to the last photo.</p>
+</main>
+
+<script>
+"use strict";
+
+const DEFAULT_BLOCKS = 12;          // blocks across the longest box side
+const MIN_BLOCKS = 3, MAX_BLOCKS = 64;
+const MIN_BOX_PX = 4;               // smaller boxes (image pixels) count as a click
+const IMAGE_EXT = /\.(jpe?g|png)$/i;
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("canvas");
+const ctx = canvas.getContext("2d");
+const tmp = document.createElement("canvas");   // small canvas for pixelation
+const tctx = tmp.getContext("2d");
+
+const S = {
+  view: "start",
+  files: [],                 // { name, handle, type: "jpeg" | "png" }
+  index: 0,
+  bitmap: null,              // ImageBitmap of the current photo (oriented)
+  loading: false,
+  busy: false,               // true while a write is in progress
+  token: 0,                  // guards against stale async loads
+  boxesByName: new Map(),    // name -> [{ x, y, w, h, n, shape }] in image pixels
+  draft: null,
+  blocks: DEFAULT_BLOCKS,
+  shape: "rect",
+  saved: new Set(),
+  skipped: new Set(),
+  cache: new Map(),          // index -> { promise, bitmap, dead }
+};
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const current = () => S.files[S.index];
+const boxes = () => S.boxesByName.get(current().name) || [];
+
+/* ---------- Screens ---------- */
+
+function setView(view) {
+  S.view = view;
+  $("start").hidden = view !== "start";
+  $("viewer").hidden = view !== "viewer";
+  $("done").hidden = view !== "done";
+}
+
+if (!("showDirectoryPicker" in window)) {
+  $("openBtn").disabled = true;
+  $("startMsg").textContent = window.isSecureContext
+    ? "This browser cannot open folders. Use Chrome or Edge."
+    : "Folder access is blocked on this page. Serve it from localhost (python -m http.server) and open it in Chrome or Edge.";
+}
+
+async function openFolder() {
+  $("startMsg").textContent = "";
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ mode: "readwrite" });
+  } catch (err) {
+    if (err.name !== "AbortError") $("startMsg").textContent = `Could not open the folder: ${err.message}`;
+    return;
+  }
+  const files = [];
+  try {
+    for await (const handle of dir.values()) {
+      if (handle.kind === "file" && IMAGE_EXT.test(handle.name)) {
+        files.push({ name: handle.name, handle, type: /\.png$/i.test(handle.name) ? "png" : "jpeg" });
+      }
+    }
+  } catch (err) {
+    $("startMsg").textContent = `Could not read the folder: ${err.message}`;
+    return;
+  }
+  if (!files.length) {
+    setView("start");
+    $("startMsg").textContent = "This folder has no .jpg, .jpeg or .png files.";
+    return;
+  }
+  files.sort((a, b) => collator.compare(a.name, b.name));
+  resetSession(files);
+  setView("viewer");
+  show(0);
+}
+
+function resetSession(files) {
+  for (const i of [...S.cache.keys()]) drop(i);
+  if (S.bitmap) S.bitmap.close();
+  Object.assign(S, {
+    files, index: 0, bitmap: null, draft: null, busy: false, loading: false,
+    boxesByName: new Map(), saved: new Set(), skipped: new Set(),
+  });
+  hideError();
+}
+
+function showDone() {
+  S.token++;
+  $("savedCount").textContent = S.saved.size;
+  $("skippedCount").textContent = [...S.skipped].filter((n) => !S.saved.has(n)).length;
+  setView("done");
+}
+
+/* ---------- Loading and cache ---------- */
+
+function load(i) {
+  let entry = S.cache.get(i);
+  if (!entry) {
+    entry = { bitmap: null, dead: false };
+    entry.promise = S.files[i].handle.getFile()
+      .then((file) => createImageBitmap(file, { imageOrientation: "from-image" }))
+      .then((bmp) => {
+        if (entry.dead) { bmp.close(); throw new Error("stale"); }
+        entry.bitmap = bmp;
+        return bmp;
+      });
+    entry.promise.catch(() => {});
+    S.cache.set(i, entry);
+  }
+  return entry.promise;
+}
+
+// Remove a cache entry. The bitmap on screen is closed later, when it is replaced.
+function drop(i) {
+  const entry = S.cache.get(i);
+  if (!entry) return;
+  S.cache.delete(i);
+  entry.dead = true;
+  if (entry.bitmap && entry.bitmap !== S.bitmap) entry.bitmap.close();
+}
+
+function setBitmap(bmp) {
+  const old = S.bitmap;
+  S.bitmap = bmp;
+  if (old && old !== bmp && ![...S.cache.values()].some((e) => e.bitmap === old)) old.close();
+}
+
+async function show(i) {
+  const token = ++S.token;
+  setView("viewer");
+  S.index = i;
+  S.draft = null;
+  S.loading = true;
+  $("stage").dataset.state = "loading";
+  $("stageMsg").textContent = "Loading…";
+  updateStatus();
+  let bmp;
+  try {
+    bmp = await load(i);
+  } catch (err) {
+    if (token !== S.token) return;
+    drop(i);
+    setBitmap(null);
+    S.loading = false;
+    $("stage").dataset.state = "error";
+    $("stageMsg").textContent = "This file cannot be shown.";
+    showError(`Could not open ${current().name}: ${err.message}. Press Right Arrow to skip it.`);
+    layout();
+    updateStatus();
+    return;
+  }
+  if (token !== S.token) return;
+  setBitmap(bmp);
+  S.loading = false;
+  hideError();
+  $("stage").dataset.state = "ready";
+  $("stageMsg").textContent = "";
+  layout();
+  updateStatus();
+  for (const k of [...S.cache.keys()]) if (k < i - 1 || k > i + 1) drop(k);
+  if (i + 1 < S.files.length) load(i + 1);   // preload the next photo
+}
+
+/* ---------- Pixelation ---------- */
+
+function blockSize(box) {
+  return Math.max(2, Math.round(Math.max(box.w, box.h) / box.n));
+}
+
+function clipPath(c, box) {
+  c.beginPath();
+  if (box.shape === "ellipse") {
+    c.ellipse(box.x + box.w / 2, box.y + box.h / 2, box.w / 2, box.h / 2, 0, 0, Math.PI * 2);
+  } else {
+    c.rect(box.x, box.y, box.w, box.h);
+  }
+}
+
+// Draw the box region to a small canvas, then draw it back without smoothing.
+// Coordinates are image pixels; the caller sets the transform for screen scale.
+function pixelate(c, bmp, box) {
+  const b = blockSize(box);
+  const sw = Math.max(1, Math.ceil(box.w / b));
+  const sh = Math.max(1, Math.ceil(box.h / b));
+  tmp.width = sw;
+  tmp.height = sh;
+  tctx.imageSmoothingEnabled = true;
+  tctx.imageSmoothingQuality = "high";
+  tctx.drawImage(bmp, box.x, box.y, box.w, box.h, 0, 0, sw, sh);
+  c.save();
+  clipPath(c, box);
+  c.clip();
+  c.imageSmoothingEnabled = false;
+  c.drawImage(tmp, 0, 0, sw, sh, box.x, box.y, box.w, box.h);
+  c.restore();
+}
+
+function renderFull(bmp, list, type) {
+  const out = document.createElement("canvas");
+  out.width = bmp.width;
+  out.height = bmp.height;
+  const c = out.getContext("2d");
+  c.drawImage(bmp, 0, 0);
+  for (const box of list) pixelate(c, bmp, box);
+  return new Promise((resolve, reject) => {
+    out.toBlob((blob) => {
+      out.width = out.height = 0;
+      blob ? resolve(blob) : reject(new Error("the image could not be encoded"));
+    }, type === "png" ? "image/png" : "image/jpeg", 0.95);
+  });
+}
+
+/* ---------- Screen rendering ---------- */
+
+let scale = 1;   // CSS pixels per image pixel
+let frame = 0;
+
+function layout() {
+  const bmp = S.bitmap;
+  if (!bmp) { canvas.width = canvas.height = 0; return; }
+  const stage = $("stage");
+  scale = Math.min(stage.clientWidth / bmp.width, stage.clientHeight / bmp.height);
+  const cssW = Math.max(1, Math.floor(bmp.width * scale));
+  const cssH = Math.max(1, Math.floor(bmp.height * scale));
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = cssW + "px";
+  canvas.style.height = cssH + "px";
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  render();
+}
+
+function scheduleRender() {
+  if (!frame) frame = requestAnimationFrame(() => { frame = 0; render(); });
+}
+
+function render() {
+  const bmp = S.bitmap;
+  if (!bmp || S.loading) return;
+  const k = canvas.width / bmp.width;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, 0, 0);
+  const list = boxes();
+  const all = S.draft ? [...list, S.draft] : list;
+  for (const box of all) pixelate(ctx, bmp, box);
+  // Outlines are for the screen only. They are not saved.
+  ctx.lineWidth = 1.5 / k;
+  all.forEach((box, n) => {
+    const isCurrent = box === S.draft || (!S.draft && n === list.length - 1);
+    clipPath(ctx, box);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(0,0,0,0.7)";
+    ctx.stroke();
+    ctx.setLineDash([6 / k, 4 / k]);
+    ctx.strokeStyle = isCurrent ? "#ffc107" : "rgba(255,255,255,0.9)";
+    ctx.stroke();
+  });
+}
+
+function updateStatus() {
+  if (!S.files.length) return;
+  const f = current();
+  const list = boxes();
+  $("fname").textContent = f.name;
+  $("fname").title = f.name;
+  $("pos").textContent = `${S.index + 1} / ${S.files.length}`;
+  $("savedBadge").hidden = !S.saved.has(f.name);
+  $("busy").hidden = !S.busy;
+  const last = list[list.length - 1];
+  const px = last ? `${blockSize(last)} px` : "auto";
+  const shape = S.shape === "ellipse" ? "Ellipse" : "Rectangle";
+  $("info").textContent =
+    `${list.length} ${list.length === 1 ? "box" : "boxes"} · Next shape: ${shape} · Block: side ÷ ${S.blocks} (${px})`;
+  const warn = $("warn");
+  warn.hidden = !S.saved.has(f.name);
+  warn.textContent = "This photo is already pixelated and saved. New boxes apply on top of the saved version.";
+}
+
+function showError(msg) {
+  $("errorText").textContent = msg;
+  $("error").hidden = false;
+}
+
+function hideError() { $("error").hidden = true; }
+
+new ResizeObserver(() => { if (S.view === "viewer") layout(); }).observe($("stage"));
+
+/* ---------- Pointer input ---------- */
+
+function toImage(e) {
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * S.bitmap.width;
+  const y = (e.clientY - r.top) / r.height * S.bitmap.height;
+  return {
+    x: Math.min(S.bitmap.width, Math.max(0, x)),
+    y: Math.min(S.bitmap.height, Math.max(0, y)),
+  };
+}
+
+function updateDraft(p) {
+  const d = S.draft;
+  const x0 = Math.round(Math.min(d.ax, p.x)), x1 = Math.round(Math.max(d.ax, p.x));
+  const y0 = Math.round(Math.min(d.ay, p.y)), y1 = Math.round(Math.max(d.ay, p.y));
+  Object.assign(d, { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) });
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !S.bitmap || S.loading || S.busy) return;
+  canvas.setPointerCapture(e.pointerId);
+  const p = toImage(e);
+  S.draft = { ax: p.x, ay: p.y, x: Math.round(p.x), y: Math.round(p.y), w: 1, h: 1, n: S.blocks, shape: S.shape };
+  scheduleRender();
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!S.draft) return;
+  updateDraft(toImage(e));
+  scheduleRender();
+});
+
+canvas.addEventListener("pointerup", (e) => {
+  const d = S.draft;
+  if (!d) return;
+  updateDraft(toImage(e));
+  S.draft = null;
+  if (d.w >= MIN_BOX_PX && d.h >= MIN_BOX_PX) {
+    const name = current().name;
+    const list = S.boxesByName.get(name) || [];
+    list.push({ x: d.x, y: d.y, w: d.w, h: d.h, n: d.n, shape: d.shape });
+    S.boxesByName.set(name, list);
+  }
+  updateStatus();
+  scheduleRender();
+});
+
+canvas.addEventListener("pointercancel", () => { S.draft = null; scheduleRender(); });
+
+/* ---------- Keyboard ---------- */
+
+function changeBlocks(delta) {
+  S.blocks = Math.min(MAX_BLOCKS, Math.max(MIN_BLOCKS, S.blocks + delta));
+  const list = boxes();
+  if (list.length) list[list.length - 1].n = S.blocks;
+  updateStatus();
+  scheduleRender();
+}
+
+async function next() {
+  if (S.busy || S.loading || S.draft) return;
+  const f = current();
+  const list = boxes();
+  if (list.length && S.bitmap) {
+    S.busy = true;
+    updateStatus();
+    try {
+      const blob = await renderFull(S.bitmap, list, f.type);
+      if (f.handle.queryPermission &&
+          await f.handle.queryPermission({ mode: "readwrite" }) !== "granted" &&
+          await f.handle.requestPermission({ mode: "readwrite" }) !== "granted") {
+        throw new Error("write permission was denied");
+      }
+      const writable = await f.handle.createWritable();
+      try {
+        await writable.write(blob);
+        await writable.close();
+      } catch (err) {
+        try { await writable.abort(); } catch (_) { /* already closed */ }
+        throw err;
+      }
+      S.saved.add(f.name);
+      S.skipped.delete(f.name);
+      S.boxesByName.delete(f.name);
+      drop(S.index);   // the file changed on disk; reload it if the user goes back
+      hideError();
+    } catch (err) {
+      showError(`Could not save ${f.name}: ${err.message}. The photo stays open. Press Right Arrow to try again.`);
+      return;
+    } finally {
+      S.busy = false;
+      updateStatus();
+    }
+  } else if (!S.saved.has(f.name)) {
+    S.skipped.add(f.name);
+  }
+  if (S.index + 1 >= S.files.length) showDone();
+  else show(S.index + 1);
+}
+
+function prev() {
+  if (S.busy || S.draft || S.index === 0) return;
+  show(S.index - 1);
+}
+
+window.addEventListener("keydown", (e) => {
+  if (S.view === "done") {
+    if (e.key === "ArrowLeft" && S.files.length) { e.preventDefault(); show(S.files.length - 1); }
+    return;
+  }
+  if (S.view !== "viewer") return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (S.draft || S.busy) return;
+    boxes().pop();
+    updateStatus();
+    scheduleRender();
+    return;
+  }
+  if (mod || e.altKey) return;
+  switch (e.key) {
+    case "ArrowRight":
+      e.preventDefault();
+      if (!e.repeat) next();
+      break;
+    case "ArrowLeft":
+      e.preventDefault();
+      prev();
+      break;
+    case "Escape":
+      if (S.draft) S.draft = null;
+      else if (!S.busy) boxes().length = 0;
+      updateStatus();
+      scheduleRender();
+      break;
+    case "ArrowUp": case "]":
+      e.preventDefault();
+      changeBlocks(-1);   // fewer blocks across = bigger blocks
+      break;
+    case "ArrowDown": case "[":
+      e.preventDefault();
+      changeBlocks(+1);
+      break;
+    case "e": case "E":
+      S.shape = S.shape === "rect" ? "ellipse" : "rect";
+      updateStatus();
+      break;
+  }
+});
+
+window.addEventListener("beforeunload", (e) => {
+  const unsaved = [...S.boxesByName.values()].some((l) => l.length);
+  if (S.busy || unsaved) e.preventDefault();
+});
+
+$("openBtn").addEventListener("click", openFolder);
+$("againBtn").addEventListener("click", openFolder);
+$("errorClose").addEventListener("click", hideError);
+</script>
+</body>
+</html>

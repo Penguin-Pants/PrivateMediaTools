@@ -1,8 +1,35 @@
-# Project repository template
+# Bulk Speed Pixelator
 
-A technology-neutral starting point for solo and AI-assisted development.
+Pixelate faces in a folder of photos, fast. One file (`index.html`), no dependencies, no build step. Chrome and Edge only.
 
-## Start a new project
+## Use
+1. Open `index.html` in Chrome or Edge. If the folder picker is blocked, run `python -m http.server` in this folder and open `http://localhost:8000/index.html`.
+2. Click **Open folder** and allow edit access. The tool lists `.jpg`, `.jpeg` and `.png` files (subfolders are ignored).
+3. Drag a box over each face. Press **Right Arrow** to save over the original and go to the next photo. A photo with no boxes is skipped and not written.
+
+**Warning:** saving overwrites the original file and removes EXIF metadata (including GPS). Keep a backup.
+
+| Key | Action |
+| --- | --- |
+| Drag | Add a box |
+| Ctrl+Z | Undo the last box |
+| Esc | Clear all boxes on this photo |
+| Up or `]` / Down or `[` | Bigger / smaller blocks (last box and new boxes) |
+| E | Ellipse or rectangle for new boxes |
+| Right Arrow | Save (if boxes) and next |
+| Left Arrow | Previous photo (nothing is written) |
+
+## Test
+```bash
+node tests/pixelator.e2e.cjs
+```
+Needs Node, Python 3 and Playwright with Chromium. The test makes 5 synthetic photos (one with EXIF rotation) in the browser's private file system.
+
+## Repository template
+
+This repository started from a technology-neutral template for solo and AI-assisted development.
+
+### Start a new project
 1. Use GitHub's **Use this template** option after the owner enables Template repository in Settings > General.
 2. Complete AGENTS.md and docs/project-context.md; assign a tier with the owner.
 3. Select the relevant documentation skeletons under docs/templates and copy them into docs when needed.
