@@ -690,6 +690,8 @@ def remux(clip, encoded, target, stop):
         tag,
         "-avoid_negative_ts",
         "disabled",
+        "-movie_timescale",
+        str((clip.timeline or quicktime.timeline(clip.path, stop))[0]),
         "-video_track_timescale",
         str(Fraction(v["time_base"]).denominator),
         "-movflags",

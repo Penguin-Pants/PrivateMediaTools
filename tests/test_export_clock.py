@@ -36,3 +36,16 @@ class Clock(unittest.TestCase):
         self.assertEqual(clock, 600)
         self.assertEqual(tracks[1]["scale"], 48000)
         self.assertEqual(tracks[0]["samples"], 30)
+
+    def clip(self):
+        clip = media.Clip(self.path)
+        with patch("media.detect", return_value=[]):
+            clip.scan(None, noop, noop)
+        clip.manual[0] = [(0.1, 0.1, 0.6, 0.6)]
+        return clip
+
+    def test_remux_clock(self):
+        clip = self.clip()
+        target = self.path.with_name("assembled.mov")
+        media.remux(clip, self.path, target, noop)
+        self.assertEqual(quicktime.timeline(target, noop)[0], 600)
