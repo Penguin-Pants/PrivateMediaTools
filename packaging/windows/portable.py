@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def notify(message):
-    ctypes.windll.user32.MessageBoxW(None, str(message), "Local Video Pixelator", 0x10)
+    ctypes.windll.user32.MessageBoxW(None, message, "Local Video Pixelator", 0x10)
 
 
 def main():
@@ -17,7 +17,7 @@ def main():
     tools = ROOT / "tools"
     for name in ("ffmpeg.exe", "ffprobe.exe", "exiftool.exe"):
         if not (tools / name).is_file():
-            raise FileNotFoundError(f"Extract the complete ZIP. Missing {name}")
+            raise FileNotFoundError
     os.environ["PATH"] = str(tools) + os.pathsep + os.environ.get("PATH", "")
     os.environ["MPLBACKEND"] = "Agg"
     import app
@@ -30,8 +30,8 @@ def main():
         ctypes.windll.user32.PostMessageW(ctypes.c_void_p(int(sys.argv[1])), 0x10, 0, 0)
         try:
             app.launch(url)
-        except OSError as exc:
-            notify(f"{exc}\n\nOpen this address in Chrome or Edge\n{url}")
+        except OSError:
+            notify(app.BROWSER)
 
     app.main(open_browser=ready, file_picker=choose)
 
@@ -43,6 +43,8 @@ if __name__ == "__main__":
             sys.stdout = sys.stdout or sink
             sys.stderr = sys.stderr or sink
             main()
-    except (Exception, SystemExit) as exc:  # noqa: BLE001 - no console for startup errors
-        notify(exc)
+    except (Exception, SystemExit):  # noqa: BLE001 - no console for startup errors
+        notify(
+            "Pixelator could not start. Extract the entire ZIP into a new folder and open the app there."
+        )
         sys.exit(1)

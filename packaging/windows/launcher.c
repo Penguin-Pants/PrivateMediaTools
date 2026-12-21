@@ -13,7 +13,7 @@ static int pick_video(void) {
     HRESULT result = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
                                       &IID_IFileOpenDialog, (void **)&dialog);
     if (SUCCEEDED(result)) {
-        IFileOpenDialog_SetTitle(dialog, L"Open video");
+        IFileOpenDialog_SetTitle(dialog, L"Choose one video");
         const COMDLG_FILTERSPEC videos = { L"Videos (*.mp4, *.mov)", L"*.mp4;*.mov" };
         result = IFileOpenDialog_SetFileTypes(dialog, 1, &videos);
         if (SUCCEEDED(result))
@@ -44,7 +44,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR args, int show) {
     if (!strcmp(args, "--pick")) return pick_video();
     WCHAR dir[32768], exe[32768], cmd[32768];
     DWORD size = GetModuleFileNameW(NULL, dir, 32768);
-    if (!size || size >= 32700) return 1;
+    if (!size || size >= 32700) {
+        MessageBoxW(NULL, L"Move the entire Pixelator folder to a shorter path and try again.",
+                    TITLE, MB_ICONERROR);
+        return 1;
+    }
     *wcsrchr(dir, L'\\') = 0;
     swprintf(exe, 32768, L"%ls\\runtime\\python.exe", dir);
 
@@ -60,7 +64,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR args, int show) {
     if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW,
                         NULL, dir, &start, &process)) {
         DestroyWindow(splash);
-        MessageBoxW(NULL, L"Extract the complete ZIP before launching. Keep the runtime folder beside the application.",
+        MessageBoxW(NULL, L"Pixelator could not start. Extract the entire ZIP into a new folder and open the app there.",
                     TITLE, MB_ICONERROR);
         return 1;
     }

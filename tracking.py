@@ -117,12 +117,70 @@ def match_patch(previous, current, box):
     )
 
 
+def appearance(gray, box):
+    if gray is None:
+        return None
+    lft, top, right, bottom = region(gray, box)
+    if min(right - lft, bottom - top) < 6:
+        return None
+    return cv2.resize(
+        gray[top:bottom, lft:right], (8, 8), interpolation=cv2.INTER_AREA
+    ).astype(np.float32)
+
+
+def overlap(a, b):
+    x, y, w, h = a
+    u, v, s, t = b
+    area = max(0, min(x + w, u + s) - max(x, u)) * max(0, min(y + h, v + t) - max(y, v))
+    return area / (w * h + s * t - area)
+
+
+def assign(costs):
+    """Rectangular Hungarian assignment. Each row has an unmatched column."""
+    if not costs:
+        return {}
+    n, m = len(costs), len(costs[0])
+    rows = [row + [1.65] * n for row in costs]
+    u, v = [0.0] * (n + 1), [0.0] * (m + n + 1)
+    owner = [0] * len(v)
+    parent = [0] * len(v)
+    for i in range(1, n + 1):
+        owner[0] = i
+        j = 0
+        used = set()
+        slack = [float("inf")] * len(v)
+        while owner[j]:
+            used.add(j)
+            r = owner[j]
+            for k, value in enumerate(rows[r - 1], 1):
+                if k not in used and value - u[r] - v[k] < slack[k]:
+                    slack[k] = value - u[r] - v[k]
+                    parent[k] = j
+            delta, next_j = min(
+                (slack[k], k) for k in range(1, len(v)) if k not in used
+            )
+            for k in range(len(v)):
+                if k in used:
+                    u[owner[k]] += delta
+                    v[k] -= delta
+                else:
+                    slack[k] -= delta
+            j = next_j
+        while j:
+            owner[j] = owner[parent[j]]
+            j = parent[j]
+    return {owner[j] - 1: j - 1 for j in range(1, m + 1) if owner[j]}
+
+
 @dataclass
 class Active:
     box: tuple
     confirmed: int
     time: float
     anchor: tuple
+    detected: float
+    look: np.ndarray | None
+    velocity: tuple = (0.0, 0.0)
 
 
 class Tracker:
@@ -132,6 +190,23 @@ class Tracker:
         self.history = deque(maxlen=96)
         self.scene_start = 0
         self.times = {}
+        self.issues = []
+        self.latest = {}
+
+    def warn(self, k, start, end, reason, evidence):
+        last = self.latest.get((k, reason))
+        if last and last["end"] + 1 >= start:
+            last["end"] = max(last["end"], end)
+            return
+        issue = {
+            "track": k,
+            "start": start,
+            "end": end,
+            "reason": reason,
+            "evidence": evidence,
+        }
+        self.latest[k, reason] = issue
+        self.issues.append(issue)
 
     def _start(self, i, box, now):
         k = len(self.tracks)
@@ -152,7 +227,16 @@ class Tracker:
         for n in range(max(self.scene_start, first - HOLD), first):
             track[n] = track[first]
         self.tracks.append(dict(sorted(track.items())))
-        self.active[k] = Active(box, i, now, box)
+        if min(track) < i:
+            self.warn(k, min(track), i - 1, "Late first detection", "backward estimate")
+        self.active[k] = Active(
+            box,
+            i,
+            now,
+            box,
+            now,
+            appearance(self.history[-1][2] if self.history else None, box),
+        )
 
     def add(self, i, boxes, gray=None, seconds=None):
         now = seconds if seconds is not None else i / 30
@@ -162,6 +246,8 @@ class Tracker:
             or previous.shape != gray.shape
             or cv2.mean(cv2.absdiff(previous, gray))[0] > 60
         ):
+            for k in self.active:
+                self.warn(k, i, i, "Scene changed", "cut")
             self.history.clear()
             self.active.clear()
             self.scene_start = i
@@ -176,6 +262,7 @@ class Tracker:
         predictions = {}
         for k, state in list(self.active.items()):
             if now - state.time > GAP_SECONDS:
+                self.warn(k, i, i, "Track lost", "timeout")
                 del self.active[k]
                 continue
             # After an occlusion use the last reliable image, never seed from
@@ -195,19 +282,97 @@ class Tracker:
                 if prediction and 0.5 <= prediction[2] / state.anchor[2] <= 2.5:
                     predictions[k] = prediction
 
-        pairs = sorted(
-            (distance(predictions.get(k, state.box), b), k, j)
-            for k, state in self.active.items()
-            for j, b in enumerate(boxes)
-        )
+        descriptors = [appearance(gray, b) for b in boxes]
+        keys = list(self.active)
+        costs = []
+        guesses = {}
+        uncertain = set()
+        for k, state in self.active.items():
+            # Limit extrapolation after a dropout. Predictions from a single
+            # high frame-rate step should not travel far across a VFR gap.
+            dt = min(0.25, now - state.time)
+            x, y, w, h = state.box
+            vx, vy = state.velocity
+            motion = (x + vx * dt, y + vy * dt, w, h)
+            if distance(state.box, motion) > 1.5:
+                motion = state.box
+            flow = predictions.get(k)
+            guess = flow if flow and not (vx or vy) else motion
+            guesses[k] = guess
+            row = []
+            for b, d in zip(boxes, descriptors):
+                scale = max(b[2] / w, w / b[2], b[3] / h, h / b[3])
+                change = (
+                    float(np.mean(abs(state.look - d))) / 80
+                    if state.look is not None and d is not None
+                    else 0
+                )
+                error = distance(guess, b)
+                if flow:
+                    error = 0.7 * error + 0.3 * distance(flow, b)
+                if scale > 2 or error > 1.55 or change > 1.45:
+                    row.append(100.0)
+                else:
+                    row.append(
+                        error
+                        + 0.18 * (1 - overlap(guess, b))
+                        + 0.25 * (scale - 1)
+                        + change
+                    )
+            costs.append(row)
+            ranked = sorted(row)
+            if len(row) > 1 and ranked[0] < 1.65 and ranked[1] - ranked[0] < 0.16:
+                uncertain.add(k)
+            if now - state.detected > GAP_SECONDS:
+                self.warn(k, i, i, "Long gap since detection", "prediction")
+        for a, k in enumerate(keys):
+            for other in keys[:a]:
+                if distance(guesses[k], guesses[other]) < 1.1:
+                    self.warn(k, i, i, "Faces crossing", "motion")
+                    self.warn(other, i, i, "Faces crossing", "motion")
         assigned = {}
-        for d, k, j in pairs:
-            if d <= 1.25 and j not in assigned.values() and k not in assigned:
-                assigned[k] = j
+        disputed = set()
+        for a, j in (assign(costs) if boxes else {}).items():
+            k = keys[a]
+            if k in uncertain or any(
+                abs(row[j] - costs[a][j]) < 0.12
+                for n, row in enumerate(costs)
+                if n != a
+            ):
+                # This detection is already contested by active tracks. Starting
+                # a new enabled track for it on every frame duplicates masks.
+                disputed.add(j)
+                self.warn(k, i, i, "Ambiguous match", "motion")
+                continue
+            assigned[k] = j
         for k, state in self.active.items():
             track = self.tracks[k]
             if k in assigned or k in predictions:
                 box = boxes[assigned[k]] if k in assigned else predictions[k]
+                if i > state.confirmed + 1:
+                    self.warn(
+                        k, state.confirmed + 1, i - 1, "Detection gap", "interpolation"
+                    )
+                    back = box
+                    current = gray
+                    for n, _, prev in reversed(list(self.history)[:-1]):
+                        if n < state.confirmed:
+                            break
+                        back = follow(current, prev, back) or match_patch(
+                            current, prev, back
+                        )
+                        if back is None or (
+                            n == state.confirmed and distance(back, state.box) > 0.45
+                        ):
+                            self.warn(
+                                k,
+                                state.confirmed + 1,
+                                i,
+                                "Conflicting motion",
+                                "backward check",
+                            )
+                            break
+                        current = prev
                 # Replace tentative holds with interpolation on reacquisition.
                 for n in range(state.confirmed + 1, i):
                     t = (
@@ -217,13 +382,24 @@ class Tracker:
                     )
                     track[n] = pad([a + (b - a) * t for a, b in zip(state.box, box)])
                 self.active[k] = Active(
-                    box, i, now, box if k in assigned else state.anchor
+                    box,
+                    i,
+                    now,
+                    box if k in assigned else state.anchor,
+                    now if k in assigned else state.detected,
+                    descriptors[assigned[k]] if k in assigned else state.look,
+                    tuple(
+                        (box[j] - state.box[j]) / (now - state.time) for j in range(2)
+                    )
+                    if now > state.time
+                    else (0.0, 0.0),
                 )
                 track[i] = pad(box)
             else:
                 track[i] = pad(state.box)
+                self.warn(k, i, i, "No reliable motion", "held box")
         for j, box in enumerate(boxes):
-            if j not in assigned.values():
+            if j not in assigned.values() and j not in disputed:
                 self._start(i, box, now)
 
     def finish(self, count):

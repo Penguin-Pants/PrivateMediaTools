@@ -12,6 +12,10 @@ Requires 64-bit Windows 10 or 11 on Intel or AMD and Chrome or Edge. The ZIP inc
 
 The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs and published releases. For a test build, download the **windows-x64** artifact from a successful [Portable Windows run](https://github.com/Penguin-Pants/Local-Video-Pixelator/actions/workflows/portable-windows.yml), unpack the artifact, then extract the ZIP inside. Release assets are attached after Windows verification.
 
+### Update an existing portable installation
+
+For a complete Windows x64 installation with the same runtime as the MOV export update, close the app and allow five minutes for idle shutdown. Back up the app folder. Extract all eight files from `downloads/Reliability-update.zip` beside **Local Video Pixelator.exe** and replace matching files. The launcher, model and runtime stay in place. To roll back, close the app and restore the backup. This patch cannot run on its own.
+
 ### Package maintenance
 
 On Ubuntu 24.04 with Python 3.12, create an isolated build environment and run:
@@ -20,6 +24,7 @@ On Ubuntu 24.04 with Python 3.12, create an isolated build environment and run:
 python3 -m venv .build
 .build/bin/python -m pip install ziglang==0.13.0
 .build/bin/python packaging/windows/build.py
+.build/bin/python packaging/windows/update.py
 ```
 
 Builds go to `dist/`. The builder verifies downloads from NuGet and npm and installs hash-pinned Windows wheels from PyPI. Update `packaging/windows/wheels.lock` with dependency changes. The ZIP contains the Python license, wheel licenses, MediaPipe model license, ExifTool notices and FFmpeg GPL notices. FFmpeg tools and libraries come from [TqkLibrary FFmpegBuild](https://github.com/tqk2811/FFmpegBuild). See the packaged FFmpeg README for build information.
@@ -47,7 +52,7 @@ For installation without internet, prepare the installers and a wheel directory 
 .\.venv\Scripts\python.exe app.py
 ```
 
-The launcher opens the browser at `local-video-pixelator-index.html`. If necessary, paste the private URL printed in the terminal into Chrome or Edge. Keep this URL private. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards edits and reports. Closing the browser alone does not stop a job.
+The launcher opens the browser at `local-video-pixelator-index.html`. If the editor does not open, check that Chrome or Edge is enabled and restart Pixelator. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards the session report. Closing the browser alone does not stop a job.
 
 On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV runtime libraries installed. Create the environment with `python3.12 -m venv .venv`, run `source .venv/bin/activate`, then `python -m pip install -r requirements.txt`. Launch with `python app.py`.
 
@@ -55,21 +60,26 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 
 1. Click **Open video** and choose one MP4 or MOV. Only that file is scanned. Keep it in place during the session.
 2. Review the timeline. Use the frame buttons for precise edits. Playback is a silent JPEG preview and can run slower than real time. HDR colors in the preview are approximate.
-3. Every new face track starts enabled. Click its timestamp to jump to the beginning. Clear the checkbox to expose that track. To cover a miss, choose **Add box** and drag over the face. For a one-frame correction, leave the box in place or click **Undo box** to remove it. To follow a missed face, draw a snug box around it and click **Track forward**. The most recent box becomes a padded face track you can toggle. Click **Ends** to review the first frame after a track stops.
+3. Every new face track starts enabled. Click its timestamp to jump to the beginning. Clear the checkbox to expose that track. To cover a miss, choose **Add box** and drag over the face. For a one-frame correction, leave the box in place or click **Undo box** to remove it. To follow a missed face, draw a snug box, set **Track through frame** to the last frame you want included and click **Track forward**. Preview the result and use **Undo tracked box** to restore the seed. Tracking may stop early if the subject disappears. The most recent box becomes a padded face track you can toggle. Click **Ends at** to review the first frame after a track stops.
 4. Adjust **Block size** in source pixels and click **Export video**. With no enabled boxes, the app copies the file byte for byte. Cancel discards unfinished output.
 5. Find the result in the original video's `pixelated/` subfolder with the same filename. Existing outputs are never replaced. Review metadata differences before opening another video.
+
+Amber timeline marks indicate uncertainty for enabled tracks. Use **Jump to next problem** to see the face number, reason and frame range. Warnings describe the underlying estimate and can remain after a manual correction. Check the preview and the exported file. An entirely missed face may have no warning.
+
+![Synthetic review example](docs/coverage-review.png)
 
 **Review every video before sharing.** Detection can miss profiles, small faces and occlusions. Tracks can swap when faces cross. The tracker follows image features between detections and checks recent frames for late detections (up to two seconds or 95 earlier frames). It can follow motion for longer than two seconds. If it loses visual evidence, it holds the last mask for up to two seconds and interpolates if the face returns in time. Abrupt scene changes reset tracking. A held mask can miss a moving face or cover the background. Pixelation is not a guarantee of anonymity. Audio, GPS coordinates, embedded thumbnails and identifying metadata are intentionally retained where supported.
 
 ## Fidelity and limits
 
 - PyAV edits native planar YUV samples. Only detection and preview use upright RGB. Export maps boxes back to the stored orientation. Chroma samples can span adjacent pixels along a box edge.
-- Edited exports support progressive H.264, HEVC, AV1 and VP9 in planar formats. The video is re-encoded with the same codec at the original's average video bitrate, so the copy is about the same size (usually within 5%). This is a second lossy encode: pixels outside the boxes are close to the original but not identical. Unsupported combinations, including ProRes, interlaced content and multiple primary video streams, can fail. The app does not silently transcode to another codec. Allow space for both an intermediate video and the final output.
+- Edited exports support progressive H.264, HEVC, AV1 and VP9 in planar formats. The video is re-encoded with the same codec at the original's average video bitrate, so the copy is about the same size (usually within 5%). This is a second lossy encode: pixels outside the boxes are close to the original but not identical. Unsupported combinations, including ProRes, interlaced content and multiple primary video streams, can fail. The app does not silently transcode to another codec. Edited exports initially budget three times the source size plus 16 MiB. Stage checks use the actual free space. Temporary metadata and the system temporary directory also need space.
 - FFmpeg cannot write the sample description of Apple timed-metadata tracks (`mebx`: Live Photo still-image time, camera data). After the remux, the app copies each lost track header (sample description, media handler, media header) back from the original. The track samples stay as FFmpeg copied them, and the payload check confirms they match.
-- The app checks frame count, every presentation timestamp, average rate, time base, frame dimensions, sample aspect ratio, pixel format, color tags, quarter-turn rotation and decoded sample hashes before publishing. Variable timing is retained. A mismatch fails that file. Arbitrary display matrices and mirrored transforms are unsupported.
+- The app checks frame count, every presentation timestamp, average rate, time base, frame dimensions, sample aspect ratio, pixel format, color tags, quarter-turn rotation and the final sample span before publishing. Variable timing is retained. The final frame duration uses the original sample count and exact average rate when a MOV edit list rounds the playback duration. A mismatch fails that file. Arbitrary display matrices and mirrored transforms are unsupported.
 - HEVC carries forward static HDR10 mastering and light-level data from the first frame and keeps HLG tags. Dolby Vision dynamic metadata may be dropped. Use sources with a compatible base layer. Dynamic HDR metadata and Dolby Vision-only playback are not guaranteed.
-- FFmpeg maps source streams, substitutes the edited video and stream-copies the rest, including audio, subtitle, timecode and data tracks. It copies chapters and metadata. The app verifies the stream layout, copied packet payloads and chapter table. Some private tracks cannot be remuxed.
-- ExifTool copies writable tags including QuickTime Keys, ItemList and UserData. The comparison shows extracted tag differences, including container-generated fields, sizes and paths. Proprietary atoms and read-only metadata may change or be lost. Reports are kept in memory. Long clips with extensive timed metadata can use significant memory.
+- FFmpeg maps source streams, substitutes the edited video and stream-copies the rest, including audio, subtitle, timecode and data tracks. It copies chapters and metadata. The app verifies the stream layout, copied packet payloads, packet timing, audio priming and chapter table. Some private tracks cannot be remuxed.
+- ExifTool copies writable tags including QuickTime Keys, ItemList and UserData. The comparison shows extracted tag differences, including container-generated fields, sizes and paths. Proprietary atoms and read-only metadata may change or be lost. Differences are held in a private temporary SQLite database and displayed in pages of 100. Frame times and face tracks still grow with clip length.
+- Before encoding, a reference mosaic checks every plane. After encoding, a luma comparison flags missing edits on textured areas. The report counts frames where verification is inconclusive, including small or flat areas. These checks cannot identify the intended person.
 - Modified time is restored. Windows creation time uses SetFileTime on supported filesystems. Linux generally cannot set creation time. macOS uses SetFile when available and requires the developer tools. Non-Windows output requires a filesystem supporting hard links for safe publication.
 
 ## Validation
@@ -77,3 +87,26 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 With the virtual environment active and both external tools on Path, run `python -m unittest discover -s tests -v`. The integration tests generate short synthetic videos using FFmpeg with libx264 and libx265. Check the test summary for skipped integration tests.
 
 The full-range sparse model in `models/` comes from the MediaPipe 0.10.21 distribution, under the accompanying Apache 2.0 license. The pinned package provides its CPU graph.
+
+## Development
+
+See the [Codex reliability implementation plan](docs/pixelator-reliability-plan.md) and its validation record.
+
+### Local recovery
+
+Reopen the same movie to resume after scanning. Edits and exports save face boxes,
+selections, tracking corrections, block size and timeline position under
+`%LOCALAPPDATA%\Pixelator\Projects` on Windows or `~/.local/share/Pixelator/Projects`
+on Linux. The file contents identify the movie. Identical copies share the same
+project. These local files contain sensitive tracking positions. They stay until
+you choose **Delete saved edits** or remove the Projects directory with the app
+closed. Deleting a snapshot keeps the current session open. The next edit or
+export saves a new snapshot. A failed save leaves the in-memory edits available.
+
+Complex exports first test the copied tracks with a blank picture. Pixelator
+preserves the source movie clock and restores compatible timing tables only for
+matching samples. If a copied track still fails verification, Pixelator can
+retry assembly once without repeating pixelation. After a failure, **Save
+diagnostic report** downloads a local JSON file. It can include frame counts,
+timing values and differences. It excludes names, paths, tags, images and sound.
+Review it before sharing.

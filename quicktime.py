@@ -9,18 +9,32 @@ media handler (mdia/hdlr) and media header (gmhd, nmhd, ...) back into the copy.
 tables, chunk offsets and sample data stay as FFmpeg wrote them. moov must follow mdat
 (FFmpeg's default), so a larger moov moves no sample data.
 """
+
+import hashlib
+import io
 import os
 import struct
+import tempfile
 
 CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts", b"dinf"}
 MEDIA_HEADERS = {b"vmhd", b"smhd", b"gmhd", b"nmhd", b"sthd", b"hmhd"}
 
 
+class MovieError(ValueError):
+    """A movie structure that cannot be safely copied."""
+
+
 class Box:
-    __slots__ = ("kind", "start", "size", "header", "children")
+    __slots__ = ("children", "header", "kind", "size", "start")
 
     def __init__(self, kind, start, size, header):
-        self.kind, self.start, self.size, self.header, self.children = kind, start, size, header, []
+        self.kind, self.start, self.size, self.header, self.children = (
+            kind,
+            start,
+            size,
+            header,
+            [],
+        )
 
     @property
     def end(self):
@@ -30,35 +44,65 @@ class Box:
         return next((c for c in self.children if c.kind == kind), None)
 
 
-def parse(data, start=0, end=None):
-    end = len(data) if end is None else end
-    boxes, i = [], start
-    while i + 8 <= end:
-        size, kind = struct.unpack_from(">I4s", data, i)
+def read(file, offset, size):
+    file.seek(offset)
+    data = file.read(size)
+    if len(data) != size:
+        raise MovieError("Truncated QuickTime header")
+    return data
+
+
+def scan(file, start, end, stop, depth=0, budget=None):
+    if depth > 8:
+        raise MovieError("Excessive QuickTime nesting")
+    if budget is None:
+        budget = [100000]
+    boxes = []
+    while start < end:
+        stop()
+        budget[0] -= 1
+        if budget[0] < 0 or end - start < 8:
+            raise MovieError("Invalid QuickTime box table")
+        size, kind = struct.unpack(">I4s", read(file, start, 8))
         header = 8
         if size == 1:
-            size, header = struct.unpack_from(">Q", data, i + 8)[0], 16
+            size = struct.unpack(">Q", read(file, start + 8, 8))[0]
+            header = 16
         elif size == 0:
-            size = end - i
-        if size < header or i + size > end:
-            raise ValueError(f"damaged box {kind!r} at {i}")
-        box = Box(kind, i, size, header)
-        if kind in CONTAINERS:
-            box.children = parse(data, i + header, i + size)
-        elif kind == b"stsd":
-            box.children = parse(data, i + header + 8, i + size)  # skip version, flags, entry count
+            size = end - start
+        if not header <= size <= end - start:
+            raise MovieError(f"Damaged box {kind!r} at {start}")
+        box = Box(kind, start, size, header)
+        if kind in CONTAINERS or kind == b"stsd":
+            skip = 8 if kind == b"stsd" else 0
+            if size < header + skip:
+                raise MovieError("Short sample description")
+            box.children = scan(
+                file, start + header + skip, box.end, stop, depth + 1, budget
+            )
         boxes.append(box)
-        i += size
+        start = box.end
     return boxes
 
 
-def tracks(data, editable=True):
-    """Return (moov, trak boxes). An editable file must have moov after its sample data."""
-    top = parse(data)
-    moov = next(b for b in top if b.kind == b"moov")
-    if editable and any(b.kind == b"mdat" and b.start > moov.start for b in top):
-        raise ValueError("moov comes before mdat")
+def parse(data, start=0, end=None):
+    return scan(
+        io.BytesIO(data), start, len(data) if end is None else end, lambda: None
+    )
+
+
+def movie(file, stop, editable=False):
+    end = file.seek(0, 2)
+    top = scan(file, 0, end, stop)
+    headers = [b for b in top if b.kind == b"moov"]
+    if len(headers) != 1 or (editable and headers[0].end != end):
+        raise MovieError("Expected one movie header, trailing for remux output")
+    moov = headers[0]
     return moov, [b for b in moov.children if b.kind == b"trak"]
+
+
+def tracks(data, editable=True):
+    return movie(io.BytesIO(data), lambda: None, editable)
 
 
 def parts(trak):
@@ -66,8 +110,17 @@ def parts(trak):
     mdia = trak.child(b"mdia")
     minf = mdia.child(b"minf") if mdia else None
     stbl = minf.child(b"stbl") if minf else None
-    header = next((c for c in minf.children if c.kind in MEDIA_HEADERS), None) if minf else None
-    return (mdia.child(b"hdlr") if mdia else None, header, stbl.child(b"stsd") if stbl else None, minf)
+    header = (
+        next((c for c in minf.children if c.kind in MEDIA_HEADERS), None)
+        if minf
+        else None
+    )
+    return (
+        mdia.child(b"hdlr") if mdia else None,
+        header,
+        stbl.child(b"stsd") if stbl else None,
+        minf,
+    )
 
 
 def _replace(data, path, start, end, new):
@@ -76,66 +129,255 @@ def _replace(data, path, start, end, new):
     out = bytearray(data[:start] + new + data[end:])
     for box in path:
         if box.header != 8:
-            raise ValueError("64-bit box inside moov")
+            raise MovieError("64-bit box inside moov")
         struct.pack_into(">I", out, box.start, box.size + delta)
     return bytes(out)
 
 
-def _entry_kind(data, stsd):
-    if stsd is None or not stsd.children:
+def kind(desc):
+    return desc.children[0].kind if desc and desc.children else None
+
+
+def chunks(file, start, end, stop):
+    while start < end:
+        stop()
+        data = read(file, start, min(1024**2, end - start))
+        yield data
+        start += len(data)
+
+
+def digest(file, box, stop):
+    if not box:
         return None
-    return stsd.children[0].kind
+    h = hashlib.sha256()
+    for data in chunks(file, box.start, box.end, stop):
+        h.update(data)
+    return h.digest()
 
 
-def _handler(data, hdlr):
-    return bytes(data[hdlr.start + hdlr.header + 8: hdlr.start + hdlr.header + 12]) if hdlr else None
+def descriptions(path, stop):
+    with open(path, "rb") as file:
+        result = {}
+        for i, track in enumerate(movie(file, stop)[1]):
+            handler, header, desc, _ = parts(track)
+            if kind(desc) == b"mebx":
+                result[i] = tuple(
+                    digest(file, b, stop) for b in (handler, header, desc)
+                )
+        return result
 
 
-def repair(src_path, dst_path):
-    """Copy lost track headers from src into dst in place. Returns repaired track numbers (1-based)."""
-    with open(src_path, "rb") as f:
-        src = f.read()
-    with open(dst_path, "rb") as f:
-        dst = f.read()
-    _, src_traks = tracks(src, editable=False)
-    _, dst_traks = tracks(dst)
-    if len(src_traks) != len(dst_traks):
-        return []
-    repaired = []
-    for n in range(len(src_traks)):
-        s_hdlr, s_head, s_stsd, _ = parts(src_traks[n])
-        if _handler(src, s_hdlr) == b"vide":
-            continue  # the re-encoded video track is FFmpeg's own
-        changed = False
-        # Each step re-parses the copy, because a replacement moves everything after it.
-        moov, traks = tracks(dst)
-        d_hdlr, d_head, d_stsd, d_minf = parts(traks[n])
-        if s_stsd is not None and d_stsd is not None and _entry_kind(src, s_stsd) != _entry_kind(dst, d_stsd):
-            path = [moov, traks[n], traks[n].child(b"mdia"), d_minf, d_minf.child(b"stbl")]
-            dst = _replace(dst, path, d_stsd.start, d_stsd.end, src[s_stsd.start:s_stsd.end])
-            changed = True
-        moov, traks = tracks(dst)
-        d_hdlr, d_head, d_stsd, d_minf = parts(traks[n])
-        if s_hdlr is not None and d_hdlr is not None and _handler(src, s_hdlr) != _handler(dst, d_hdlr):
-            dst = _replace(dst, [moov, traks[n], traks[n].child(b"mdia")], d_hdlr.start, d_hdlr.end,
-                           src[s_hdlr.start:s_hdlr.end])
-            changed = True
-        moov, traks = tracks(dst)
-        d_hdlr, d_head, d_stsd, d_minf = parts(traks[n])
-        if s_head is not None and d_minf is not None and (d_head is None or d_head.kind != s_head.kind):
-            path = [moov, traks[n], traks[n].child(b"mdia"), d_minf]
-            new = src[s_head.start:s_head.end]
-            if d_head is None:
-                at = d_minf.start + d_minf.header
-                dst = _replace(dst, path, at, at, new)
+def repair(src_path, dst_path, stop=lambda: None):
+    """Only modify the job's temporary trailing moov. Never buffer mdat."""
+    with open(src_path, "rb") as src, open(dst_path, "r+b") as dst:
+        _, original = movie(src, stop)
+        moov, output = movie(dst, stop, True)
+        if len(original) != len(output):
+            if any(kind(parts(t)[2]) == b"mebx" for t in original):
+                raise MovieError("Ambiguous timed metadata track mapping")
+            return []
+        edits = []
+        growth = {}
+        repaired = []
+        for i, (before, after) in enumerate(zip(original, output), 1):
+            sh, shead, sd, _ = parts(before)
+            if kind(sd) != b"mebx":
+                continue
+            dh, dhead, dd, info = parts(after)
+            if not sh or not dh or not dd or kind(dd) not in (None, b"mebx"):
+                raise MovieError(f"Unexpected metadata track {i}")
+            if not dd.children and read(dst, dd.start + dd.header, 8) != struct.pack(
+                ">II", 0, 1
+            ):
+                raise MovieError("Unexpected empty sample table")
+            path = [moov, after, after.child(b"mdia")]
+            for old, new, parents in [
+                (dh, sh, path),
+                (dhead, shead, path + [info]),
+                (dd, sd, path + [info, info.child(b"stbl")]),
+            ]:
+                if not new or digest(src, new, stop) == digest(dst, old, stop):
+                    continue
+                start = old.start if old else info.start + info.header
+                edits.append((start, old.end if old else start, new))
+                for parent in parents:
+                    growth[parent] = (
+                        growth.get(parent, 0) + new.size - (old.size if old else 0)
+                    )
+                if i not in repaired:
+                    repaired.append(i)
+        if not edits:
+            return []
+        rewrite(src, dst, dst_path, moov, edits, growth, stop)
+        return repaired
+
+
+def rewrite(src, dst, dst_path, moov, edits, growth, stop):
+    for parent, delta in growth.items():
+        size = parent.size + delta
+        if parent.header == 16:
+            edits.append((parent.start + 8, parent.start + 16, struct.pack(">Q", size)))
+        elif size <= 0xFFFFFFFF:
+            edits.append((parent.start, parent.start + 4, struct.pack(">I", size)))
+        else:
+            raise MovieError("Movie header exceeds 32-bit box capacity")
+    with tempfile.TemporaryFile(dir=os.path.dirname(dst_path)) as tmp:
+        pos = moov.start
+        for start, end, value in sorted(edits, key=lambda edit: edit[:2]):
+            if start < pos:
+                raise MovieError("Overlapping metadata edits")
+            tmp.writelines(chunks(dst, pos, start, stop))
+            if isinstance(value, bytes):
+                tmp.write(value)
             else:
-                dst = _replace(dst, path, d_head.start, d_head.end, new)
-            changed = True
-        if changed:
-            repaired.append(n + 1)
-    if repaired:
-        tmp = f"{dst_path}.repair"
-        with open(tmp, "wb") as f:
-            f.write(dst)
-        os.replace(tmp, dst_path)
-    return repaired
+                tmp.writelines(chunks(src, value.start, value.end, stop))
+            pos = end
+        tmp.writelines(chunks(dst, pos, moov.end, stop))
+        if tmp.tell() != moov.size + growth.get(moov, 0):
+            raise MovieError("Invalid repaired header length")
+        dst.seek(moov.start)
+        dst.writelines(chunks(tmp, 0, tmp.tell(), stop))
+        dst.truncate()
+
+
+def body(file, box, offset, fmt):
+    size = struct.calcsize(fmt)
+    start = box.start + box.header + offset
+    if start + size > box.end:
+        raise MovieError("Short timing field")
+    return struct.unpack(fmt, read(file, start, size))
+
+
+def clock_fields(file, box):
+    (version,) = body(file, box, 0, ">B")
+    if version not in (0, 1):
+        raise MovieError("Unknown timing header version")
+    offset = 20 if version else 12
+    (value,) = body(file, box, offset, ">I")
+    position = offset + (8 if box.kind == b"tkhd" else 4)
+    fmt = ">Q" if version else ">I"
+    (duration,) = body(file, box, position, fmt)
+    if not value:
+        raise MovieError("Invalid clock or track ID")
+    return value, duration, position, fmt
+
+
+def entries(file, box, stop):
+    version, count = body(file, box, 0, ">B3xI")
+    width = (20 if version else 12) if box.kind == b"elst" else 8
+    if version > 1 or box.size != box.header + 8 + count * width:
+        raise MovieError("Invalid timing table size")
+    if box.kind == b"elst":
+        return count
+    total = 0
+    for data in chunks(file, box.start + box.header + 8, box.end, stop):
+        total += sum(n for n, _ in struct.iter_unpack(">II", data))
+    return total
+
+
+def timeline(path, stop):
+    """Fingerprint timing tables without retaining a movie-sized packet list."""
+    with open(path, "rb") as file:
+        header, tracks = movie(file, stop)
+        scale = clock_fields(file, header.child(b"mvhd"))[0]
+        inventory = []
+        for track in tracks:
+            ident, duration, *_ = clock_fields(file, track.child(b"tkhd"))
+            mdia = track.child(b"mdia")
+            rate, length, *_ = clock_fields(file, mdia.child(b"mdhd"))
+            table = mdia.child(b"minf").child(b"stbl")
+            edits = track.child(b"edts")
+            item = {
+                "id": ident,
+                "scale": rate,
+                "duration": duration,
+                "length": length,
+                "samples": 0,
+                "edits": 0,
+            }
+            for box in (
+                table.child(b"stts"),
+                table.child(b"ctts"),
+                edits and edits.child(b"elst"),
+            ):
+                if box is None:
+                    continue
+                count = entries(file, box, stop)
+                if box.kind == b"stts":
+                    item["samples"] = count
+                elif box.kind == b"ctts" and count != item["samples"]:
+                    raise MovieError("Inconsistent composition table")
+                elif box.kind == b"elst":
+                    item["edits"] = count
+                item[box.kind.decode()] = digest(file, box, stop)
+            inventory.append(item)
+        return scale, inventory
+
+
+def restore_timing(source, target, indices, stop):
+    """Call only for verified matching samples. Never replace offsets or media."""
+    with open(source, "rb") as src, open(target, "r+b") as dst:
+        _, original = movie(src, stop)
+        moov, output = movie(dst, stop, True)
+        edits = []
+        growth = {}
+        for i in indices:
+            before, after = original[i], output[i]
+            sm, dm = before.child(b"mdia"), after.child(b"mdia")
+            si, di = sm.child(b"minf"), dm.child(b"minf")
+            sb, db = si.child(b"stbl"), di.child(b"stbl")
+            sd, dd = sb.child(b"stsd"), db.child(b"stsd")
+            sizes = sb.child(b"stsz")
+            if sizes:
+                fixed, count = body(src, sizes, 4, ">II")
+                if sizes.size != sizes.header + 12 + (
+                    0 if fixed else 4 * count
+                ) or count != entries(src, sb.child(b"stts"), stop):
+                    raise MovieError("Invalid sample sizes")
+            if (
+                not sizes
+                or digest(src, sizes, stop) != digest(dst, db.child(b"stsz"), stop)
+                or not sd
+                or not dd
+                or len(sd.children) != 1
+                or len(dd.children) != 1
+                or kind(sd) != kind(dd)
+                or not db.child(b"stts")
+                or not sb.child(b"stts")
+            ):
+                continue
+            path = [moov, after]
+            for a, b in [
+                (before.child(b"tkhd"), after.child(b"tkhd")),
+                (sm.child(b"mdhd"), dm.child(b"mdhd")),
+            ]:
+                duration = clock_fields(src, a)[1]
+                _, _, offset, fmt = clock_fields(dst, b)
+                start = b.start + b.header + offset
+                edits.append(
+                    (start, start + struct.calcsize(fmt), struct.pack(fmt, duration))
+                )
+            table = path + [dm, di, db]
+            for tag, parents, left, right, anchor in [
+                (b"edts", path, before, after, dm.start),
+                (b"stts", table, sb, db, 0),
+                (b"ctts", table, sb, db, db.child(b"stts").end),
+            ]:
+                new, old = left.child(tag), right.child(tag)
+                if digest(src, new, stop) == digest(dst, old, stop):
+                    continue
+                if (
+                    tag == b"edts"
+                    and new
+                    and (len(new.children) != 1 or not new.child(b"elst"))
+                ):
+                    raise MovieError("Unsupported edit list")
+                start = old.start if old else anchor
+                end = old.end if old else start
+                edits.append((start, end, new or b""))
+                for parent in parents:
+                    growth[parent] = (
+                        growth.get(parent, 0) + (new.size if new else 0) - (end - start)
+                    )
+        if edits:
+            rewrite(src, dst, target, moov, edits, growth, stop)

@@ -1,5 +1,6 @@
-"""One private, ephemeral editing session on loopback."""
+"""One private, local editing session on loopback."""
 
+import errno
 import json
 import os
 import secrets
@@ -11,13 +12,25 @@ import threading
 import time
 from pathlib import Path
 
-import uvicorn
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+try:
+    import uvicorn
+    from fastapi import FastAPI, HTTPException, Request, Response
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import FileResponse, JSONResponse
+    from pydantic import BaseModel, Field
+    from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from media import Clip, export, run, video
-from tracking import full_range_detector
+    import recovery
+    from media import Clip, Notice, SpaceNeeded, export, run, video
+    from quicktime import MovieError
+    from tracking import full_range_detector
+
+except (ImportError, OSError):
+    if __name__ == "__main__":
+        sys.exit(
+            "Pixelator is missing required files. Repeat the setup steps in README.md and try again."
+        )
+    raise
 
 PAGE = "local-video-pixelator-index.html"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -26,7 +39,7 @@ origin = ""
 clips = []
 lock = threading.RLock()
 cancel = threading.Event()
-job = {"busy": False, "progress": 0, "message": "Choose a video to begin"}
+job = {"busy": False, "progress": 0, "message": "Choose Open video to begin."}
 last = time.monotonic()
 
 
@@ -35,22 +48,119 @@ class Edit(BaseModel):
     frame: int = Field(ge=0, default=0)
     block: int = Field(ge=4, le=128, default=32)
     track: int = Field(ge=0, default=0)
+    offset: int = Field(ge=0, le=2**31 - 1, default=0)
+    end: int | None = Field(ge=0, default=None)
+    revision: str | None = None
     box: tuple[float, float, float, float] | None = None
+
+
+SESSION = "This session is unavailable. Reopen Pixelator to start a new one."
+UNEXPECTED = "Pixelator could not finish that action. Try again or reopen the app."
+STARTUP = (
+    "Pixelator could not start. Check the installation instructions and try again."
+)
+BROWSER = "The editor could not open. Enable a supported browser and restart Pixelator."
+
+STAGES = {
+    "Checking compatibility": "Checking that sound and other tracks can be preserved",
+    "Recovering timing": "Correcting track timing without repeating pixelation",
+    "Encoding": "Applying pixelation",
+    "Remuxing": "Combining the video with its original sound and other tracks",
+    "Repairing track headers": "Restoring video details",
+    "Copying tags": "Copying the original video details",
+    "Copying": "Copying the video without pixelation",
+    "Verifying tracks and frames": "Checking the picture, sound and timing",
+    "Comparing metadata and dates": "Checking video details and file dates",
+    "Publishing verified output": "Saving the finished video",
+}
+REASONS = {
+    "Late first detection": "Check the frames before this face was first seen.",
+    "Scene changed": "The scene changed. Check whether the face appears again.",
+    "Track lost": "Tracking stopped. Add a box if the face is still visible.",
+    "Long gap since detection": "The face has been hard to see. Check that the box still covers it.",
+    "Faces crossing": "Two faces came close. Check that the box stayed on the right person.",
+    "Ambiguous match": "The faces were hard to tell apart. Check which person is covered.",
+    "Detection gap": "The face briefly disappeared. Check the boxes between sightings.",
+    "Conflicting motion": "The face may have changed direction. Check the box position.",
+    "No reliable motion": "The box stayed in place. Add a box if the face moved.",
+}
+
+
+def public_error(exc, action):
+    if isinstance(exc, (Notice, SpaceNeeded)):
+        return exc.message
+    if isinstance(exc, MovieError):
+        return "Some video details could not be preserved. Try a fresh copy of the original."
+    if isinstance(exc, FileExistsError):
+        return "A file with this name already exists in pixelated. Move or rename that copy before exporting again."
+    if isinstance(exc, PermissionError):
+        return "Access was denied. Close other apps using the video and check your folder permissions."
+    if isinstance(exc, FileNotFoundError):
+        return "A required file is missing. Check that the original is still there and the app is fully installed."
+    if isinstance(exc, OSError) and (
+        exc.errno == errno.ENOSPC or getattr(exc, "winerror", None) in (39, 112)
+    ):
+        return "The drive ran out of space. Free up space on the video and system drives, then try again."
+    return {
+        "pick": "The file picker could not open. Restart Pixelator and choose a video again.",
+        "open": "The video could not be scanned. Check that it plays and try a fresh MP4 or MOV copy.",
+        "export": "The export could not finish. Check that the original plays and the folder is writable, then retry.",
+        "follow": "Tracking stopped. Try drawing a box on a clearer frame.",
+        "preview": "This frame could not be shown. Try a nearby frame or reopen the video.",
+        "report": "The comparison could not be opened. Try opening the report again.",
+    }.get(action, UNEXPECTED)
+
+
+class PublicHTTP(HTTPException):
+    """Only these application-authored messages may reach the client."""
+
+
+def problem(status, message):
+    return JSONResponse(
+        {"message": message},
+        status_code=status,
+        headers={"Cache-Control": "no-store", "X-Editor-Notice": "1"},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_problem(request, exc):
+    if isinstance(exc, PublicHTTP):
+        return problem(exc.status_code, exc.detail)
+    return problem(
+        exc.status_code,
+        "This page or action is unavailable. Open the editor from Pixelator.",
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    return problem(422, "The selection is invalid. Refresh the editor and try again.")
+
+
+class PickerTimeout(InterruptedError):
+    pass
 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
     global last
     if request.headers.get("host") != origin.removeprefix("http://"):
-        return Response(status_code=403)
+        return problem(403, SESSION)
     if request.method != "GET":
         if request.headers.get("origin") != origin or not secrets.compare_digest(
             request.headers.get("x-session", "").encode(), token.encode()
         ):
-            return Response(status_code=403)
+            return problem(403, SESSION)
         if request.url.path != "/status":
             last = time.monotonic()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as exc:  # noqa: BLE001 - prevent framework diagnostics in responses
+        return problem(
+            500,
+            public_error(exc, "report" if request.url.path == "/report" else "request"),
+        )
     response.headers.update(
         {
             "Cache-Control": "no-store",
@@ -69,7 +179,7 @@ def page():
 def check_picker():
     check()
     if time.monotonic() - last >= 300:
-        raise InterruptedError("Video selection timed out")
+        raise PickerTimeout
 
 
 def choose():
@@ -78,7 +188,7 @@ from tkinter.filedialog import askopenfilename
 root=tk.Tk()
 root.withdraw()
 root.attributes('-topmost',True)
-print(json.dumps(askopenfilename(parent=root,title='Open video', filetypes=[('Videos', '*.mp4 *.mov *.MP4 *.MOV')], multiple=False)))
+print(json.dumps(askopenfilename(parent=root,title='Choose one video', filetypes=[('Videos', '*.mp4 *.mov *.MP4 *.MOV')], multiple=False)))
 root.destroy()"""
 
     return json.loads(run(check_picker, sys.executable, "-c", code))
@@ -89,61 +199,100 @@ def check():
         raise InterruptedError("Cancelled")
 
 
-def work(action, block, frame=0):
+def work(action, block, frame=0, end=None):
     global last
     clip = None
 
     def progress(fraction):
         job["progress"] = fraction
 
+    progress.stage = lambda label: job.update(message=STAGES[label])
+    step = "pick" if action == "open" else action
     try:
         if action == "open":
             selected = app.state.file_picker()
             check()
             if not selected:
-                job["message"] = "Selection cancelled"
+                job["message"] = "No video selected. Choose Open video to try again."
                 return
+            step = "open"
             path = Path(selected)
             if (
                 path.suffix.lower() not in (".mov", ".mp4")
                 or path.is_symlink()
                 or not path.is_file()
             ):
-                raise ValueError("Choose an MP4 or MOV video")
+                raise Notice(
+                    "Invalid selection",
+                    "Choose an existing MP4 or MOV file directly, without using a shortcut.",
+                )
             with full_range_detector() as detector:
                 check()
                 clip = Clip(path.resolve(strict=True))
                 with lock:
+                    for old in clips:
+                        old.report.db.close()
                     clips[:] = [clip]
-                job["message"] = "Scanning " + clip.path.name
+                job["message"] = "Looking for faces"
                 clip.scan(detector, check, progress)
+                job["message"] = "Checking for saved edits"
+                recovery.load(clip, check)
         else:
             if len(clips) != 1 or clips[0].status not in ("Ready", "Export failed"):
-                raise ValueError("Open a video before exporting")
+                raise Notice(
+                    "Not ready",
+                    "Open a video and wait for the scan to finish before exporting.",
+                )
             clip = clips[0]
+            if action == "export":
+                clip.error = ""
             if action == "follow":
-                end = clip.track_forward(frame, check, progress)
+                end = clip.track_forward(frame, check, progress, end)
+                recovery.save(clip, frame, block)
                 job.update(
                     progress=1,
-                    message=f"Added Face {len(clip.tracks)} through frame {end + 1}. Review the track before sharing.",
+                    message=f"Added Face {len(clip.tracks)} through frame {end + 1}. Check that the box follows the right person.",
                 )
                 return
-            job["message"] = "Exporting " + clip.path.name
+            if clip.pts and frame < len(clip.pts):
+                recovery.save(clip, frame, block)
+            job["message"] = "Checking space for the export"
             export(clip, block, check, progress)
         clip.error = ""
-        job.update(
-            progress=1,
-            message="Scan complete" if action == "open" else "Video exported",
-        )
+        if action == "open":
+            message = (
+                "Scan complete. Check which faces are selected."
+                if clip.tracks
+                else "Scan complete. No faces found. Use Add box to cover a face."
+            )
+            if clip.saved:
+                message = (
+                    "Restored local edits. Check the selected faces before exporting."
+                )
+        elif not clip.has_edits():
+            message = "Saved an unchanged copy in the pixelated folder. All faces remain visible."
+        else:
+            message = "Saved in the pixelated folder. Review the video before sharing."
+        job.update(progress=1, message=message)
     except InterruptedError as exc:
         if clip and action == "open":
             clip.status = "Cancelled"
-        job["message"] = str(exc)
+        if isinstance(exc, PickerTimeout):
+            job["message"] = (
+                "The file picker timed out. Choose Open video to try again."
+            )
+        else:
+            job["message"] = {
+                "pick": "No video selected. Choose Open video to try again.",
+                "open": "Scan cancelled. Reopen the video to scan it again.",
+                "follow": "Tracking cancelled. Your original box is still available.",
+                "export": "Export cancelled. Your edits are still here.",
+            }[step]
     except Exception as exc:  # noqa: BLE001 - report worker failures to the editor
         if clip and action != "follow":
             clip.status = "Scan failed" if action == "open" else "Export failed"
-            clip.error = str(exc)
-        job["message"] = str(exc)
+            clip.error = public_error(exc, step)
+        job["message"] = public_error(exc, step)
     finally:
         last = time.monotonic()
         job["busy"] = False
@@ -171,38 +320,83 @@ def command(action: str, e: Edit):
         if action == "activity":
             return {}
         if job["busy"]:
-            raise HTTPException(409, "Work in progress")
+            raise PublicHTTP(
+                409, "Wait for the current task to finish or choose Cancel."
+            )
+        if e.revision is not None and (not clips or e.revision != clips[0].revision):
+            raise PublicHTTP(
+                409, "The video or edits changed. Refresh the page before trying again."
+            )
         if action == "follow" and (
             e.index >= len(clips)
             or clips[e.index].status not in ("Ready", "Export failed")
             or e.frame >= len(clips[e.index].pts) - 1
             or not clips[e.index].manual.get(e.frame)
         ):
-            raise HTTPException(400, "Draw a box before tracking forward")
+            raise PublicHTTP(
+                400,
+                "Draw a box on a frame before the last one, then choose Track forward.",
+            )
         if action in ("open", "export", "follow"):
             cancel.clear()
             job.update(
                 busy=True,
                 progress=0,
                 message={
-                    "open": "Choosing video…",
-                    "export": "Preparing export…",
-                    "follow": "Tracking box…",
+                    "open": "Choose an MP4 or MOV file…",
+                    "export": "Preparing to save your video…",
+                    "follow": "Following the selected box…",
                 }[action],
             )
             threading.Thread(
-                target=work, args=(action, e.block, e.frame), daemon=True
+                target=work, args=(action, e.block, e.frame, e.end), daemon=True
             ).start()
             return {}
         if e.index >= len(clips):
-            raise HTTPException(404, "File unavailable")
+            raise PublicHTTP(
+                404,
+                "That video is no longer open. Choose Open video to select it again.",
+            )
         c = clips[e.index]
+        if action == "diagnostic":
+            # Never include file names, metadata, exception text or media.
+            return {
+                "result": c.status,
+                "movie_clock": c.timeline[0] if c.timeline else None,
+                "frames": len(c.pts),
+                "timing": c.diagnostic,
+                "packet_fields": [
+                    "presentation_seconds",
+                    "decode_seconds",
+                    "duration_seconds",
+                    "padding_marker",
+                ],
+            }
         if action == "report":
-            return c.report
+            return c.report.page(e.offset)
         if c.status not in ("Ready", "Export failed", "Exported"):
-            raise HTTPException(400, "Frame unavailable")
+            raise PublicHTTP(
+                400, "The preview is unavailable. Open a video and let the scan finish."
+            )
         if action == "info":
             return {
+                "revision": c.revision,
+                "saved": c.saved,
+                "saveError": c.save_error,
+                "frame": c.frame,
+                "block": c.block,
+                "issues": [
+                    {
+                        "track": r["track"],
+                        "start": r["start"],
+                        "end": r["end"],
+                        "reason": REASONS.get(
+                            r["reason"], "Check that the face is covered."
+                        ),
+                    }
+                    for r in c.review()
+                ],
+                "canUndoTrack": bool(c.corrections),
                 "times": c.pts,
                 "base": video(c.info)["time_base"],
                 "tracks": [(min(t), max(t)) for t in c.tracks],
@@ -211,25 +405,54 @@ def command(action: str, e: Edit):
                 "changes": len(c.report),
             }
         if e.frame >= len(c.pts):
-            raise HTTPException(400, "Frame unavailable")
+            raise PublicHTTP(
+                400, "This frame is outside the video. Choose a frame on the timeline."
+            )
+        if action == "forget":
+            try:
+                recovery.delete(c)
+            except OSError as exc:
+                raise PublicHTTP(
+                    409,
+                    "Cannot delete saved edits. Check folder permissions and try again.",
+                ) from exc
+            return {}
+        if action == "settings" and c.status != "Exported":
+            recovery.save(c, e.frame, e.block)
+            return {"saved": c.saved, "error": c.save_error}
+        if action == "position":
+            recovery.save(c, e.frame, e.block, position_only=True)
+            return {"error": c.save_error}
         if action == "preview":
             try:
                 return Response(c.preview(e.frame, e.block), media_type="image/jpeg")
-            except (ValueError, OSError) as exc:
-                raise HTTPException(422, str(exc)) from exc
+            except Exception as exc:
+                raise PublicHTTP(422, public_error(exc, "preview")) from exc
         if c.status == "Exported":
-            raise HTTPException(409, "Already exported")
+            raise PublicHTTP(
+                409,
+                "This copy is already saved. Reopen the original to make more edits.",
+            )
         if action == "toggle" and e.track < len(c.tracks):
             c.disabled.symmetric_difference_update({e.track})
         elif action == "add" and e.box:
             x, y, w, h = e.box
             if not (0 <= x < x + w <= 1.000001 and 0 <= y < y + h <= 1.000001):
-                raise HTTPException(400, "Draw inside the image")
+                raise PublicHTTP(400, "Draw the entire box inside the picture.")
             c.manual.setdefault(e.frame, []).append(e.box)
+        elif action == "undoTrack" and c.corrections:
+            c.undo_follow()
+            recovery.save(c, e.frame, e.block)
+            return {}
         elif action == "undo" and c.manual.get(e.frame):
             c.manual[e.frame].pop()
         else:
-            raise HTTPException(400, "Invalid edit")
+            raise PublicHTTP(
+                400,
+                "That edit is unavailable. Check the frame and selected face, then try again.",
+            )
+        c.changed()
+        recovery.save(c, e.frame, e.block)
         return {}
 
 
@@ -261,7 +484,9 @@ def main(open_browser=launch, file_picker=choose):
     app.state.file_picker = file_picker
     for name in ("ffmpeg", "ffprobe", "exiftool"):
         if not shutil.which(name):
-            sys.exit(f"Install {name} and add it to PATH. See README.md.")
+            sys.exit(
+                "A required video tool is missing. Follow the setup instructions in README.md, then restart Pixelator."
+            )
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -273,11 +498,11 @@ def main(open_browser=launch, file_picker=choose):
             while not server.started:
                 time.sleep(0.1)
             url = f"{origin}/{PAGE}#{token}"
-            print("Open in Chrome or Edge:", url, flush=True)
+            print("Opening the local editor…", flush=True)
             try:
                 open_browser(url)
-            except OSError as err:
-                print(f"Browser launch failed. Open the URL above manually. {err}")
+            except (OSError, subprocess.SubprocessError):
+                print(BROWSER, flush=True)
             while job["busy"] or time.monotonic() - last < 300:
                 time.sleep(1)
             server.should_exit = True
@@ -287,4 +512,7 @@ def main(open_browser=launch, file_picker=choose):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:  # noqa: BLE001 - never print a startup traceback
+        sys.exit(STARTUP)
