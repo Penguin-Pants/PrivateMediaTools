@@ -35,6 +35,9 @@ class Edit(BaseModel):
     frame: int = Field(ge=0, default=0)
     block: int = Field(ge=4, le=128, default=32)
     track: int = Field(ge=0, default=0)
+    offset: int = Field(ge=0, le=2**31 - 1, default=0)
+    end: int | None = Field(ge=0, default=None)
+    revision: str | None = None
     box: tuple[float, float, float, float] | None = None
 
 
@@ -89,13 +92,14 @@ def check():
         raise InterruptedError("Cancelled")
 
 
-def work(action, block, frame=0):
+def work(action, block, frame=0, end=None):
     global last
     clip = None
 
     def progress(fraction):
         job["progress"] = fraction
 
+    progress.stage = lambda label: job.update(message=label)
     try:
         if action == "open":
             selected = app.state.file_picker()
@@ -114,6 +118,8 @@ def work(action, block, frame=0):
                 check()
                 clip = Clip(path.resolve(strict=True))
                 with lock:
+                    for old in clips:
+                        old.report.db.close()
                     clips[:] = [clip]
                 job["message"] = "Scanning " + clip.path.name
                 clip.scan(detector, check, progress)
@@ -122,7 +128,7 @@ def work(action, block, frame=0):
                 raise ValueError("Open a video before exporting")
             clip = clips[0]
             if action == "follow":
-                end = clip.track_forward(frame, check, progress)
+                end = clip.track_forward(frame, check, progress, end)
                 job.update(
                     progress=1,
                     message=f"Added Face {len(clip.tracks)} through frame {end + 1}. Review the track before sharing.",
@@ -172,6 +178,8 @@ def command(action: str, e: Edit):
             return {}
         if job["busy"]:
             raise HTTPException(409, "Work in progress")
+        if e.revision is not None and (not clips or e.revision != clips[0].revision):
+            raise HTTPException(409, "The clip changed. Refresh the preview.")
         if action == "follow" and (
             e.index >= len(clips)
             or clips[e.index].status not in ("Ready", "Export failed")
@@ -191,18 +199,21 @@ def command(action: str, e: Edit):
                 }[action],
             )
             threading.Thread(
-                target=work, args=(action, e.block, e.frame), daemon=True
+                target=work, args=(action, e.block, e.frame, e.end), daemon=True
             ).start()
             return {}
         if e.index >= len(clips):
             raise HTTPException(404, "File unavailable")
         c = clips[e.index]
         if action == "report":
-            return c.report
+            return c.report.page(e.offset)
         if c.status not in ("Ready", "Export failed", "Exported"):
             raise HTTPException(400, "Frame unavailable")
         if action == "info":
             return {
+                "revision": c.revision,
+                "issues": c.review(),
+                "canUndoTrack": bool(c.corrections),
                 "times": c.pts,
                 "base": video(c.info)["time_base"],
                 "tracks": [(min(t), max(t)) for t in c.tracks],
@@ -226,10 +237,14 @@ def command(action: str, e: Edit):
             if not (0 <= x < x + w <= 1.000001 and 0 <= y < y + h <= 1.000001):
                 raise HTTPException(400, "Draw inside the image")
             c.manual.setdefault(e.frame, []).append(e.box)
+        elif action == "undoTrack" and c.corrections:
+            c.undo_follow()
+            return {}
         elif action == "undo" and c.manual.get(e.frame):
             c.manual[e.frame].pop()
         else:
             raise HTTPException(400, "Invalid edit")
+        c.changed()
         return {}
 
 
