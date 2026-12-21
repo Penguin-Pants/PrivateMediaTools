@@ -1,0 +1,19 @@
+# Export reliability
+
+Keep the original movie intact. Publish a pixelated copy only after strict track,
+picture and metadata checks. Test with synthetic media and keep user files local.
+
+| Phase | Acceptance gate |
+| --- | --- |
+| 1 | Inspect movie and track timing before encoding |
+| 2 | Preserve the movie clock during assembly |
+| 3 | Restore copied timing only for matching physical samples |
+| 4 | Diagnose mismatches and recover before discarding encoded video |
+| 5 | Rehearse risky copies before expensive encoding |
+| 6 | Restore saved work only for unchanged movies and support deletion |
+| 7 | Explain progress and offer a local report without personal data |
+| 8 | Exercise successful exports and deliberate corruption |
+| 9 | Validate the Windows package and document outstanding hardware tests |
+
+Keep release validation separate from synthetic regression results. A real iPhone
+recording is never required for cloud tests.
