@@ -56,3 +56,20 @@ class Clock(unittest.TestCase):
             media.payloads(self.path, noop),
             media.payloads(self.path.parent / "pixelated" / self.path.name, noop),
         )
+
+    def test_retry_uses_one_encode(self):
+        clip = self.clip()
+        real = media.verify
+
+        def fail_once(*args):
+            if verify.call_count == 1:
+                raise media.TrackMismatch("timing", "Timing changed")
+            return real(*args)
+
+        with (
+            patch("media.encode", wraps=media.encode) as encode,
+            patch("media.verify", side_effect=fail_once) as verify,
+        ):
+            media.export(clip, 32, noop, noop)
+            self.assertEqual(verify.call_count, 2)
+            encode.assert_called_once()

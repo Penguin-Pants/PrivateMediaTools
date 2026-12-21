@@ -61,6 +61,7 @@ STARTUP = (
 BROWSER = "The editor could not open. Enable a supported browser and restart Pixelator."
 
 STAGES = {
+    "Recovering timing": "Correcting track timing without repeating pixelation",
     "Encoding": "Applying pixelation",
     "Remuxing": "Combining the video with its original sound and other tracks",
     "Repairing track headers": "Restoring video details",

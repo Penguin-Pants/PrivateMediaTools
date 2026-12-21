@@ -23,3 +23,5 @@ Phase 1. Inspect source clocks, tables and audio padding before encoding. Checke
 Phase 2. Keep original movie timescale when assembling edited video. Checked with test_remux_clock.
 
 Phase 3. Restore matching copied sample timelines without replacing chunk offsets. Checked with 12 synthetic MOV combinations, test_full_export and test_size_and_tracks.
+
+Phase 4. Diagnose timing changes and retry assembly once using the encoded picture. Checked with test_retry_uses_one_encode and test_offset.
