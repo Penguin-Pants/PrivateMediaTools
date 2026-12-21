@@ -1,0 +1,237 @@
+location,trigger,current message,severity,proposed message,implementation status,verification result
+local-video-pixelator-index.html · title,Tab title,Pixelator · Local video editor,Low,Pixelator · Local video editor,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · .brand,Editor header,Pixelator,Low,Pixelator,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · .online,Local operation,Offline mode,Low,Offline mode,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · h1,Workspace heading,Video workspace,Low,Video workspace,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · pick,File picker button,Open video,Low,Open video,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · export,Save button,Export video,Low,Export video,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · title,No video open,Preview,Low,Preview,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · follow,Box selected,Track forward,Low,Track forward,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · undo,Manual correction available,↶ Undo box,Low,↶ Undo box,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · draw,Drawing inactive,Add box,Low,Add box,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · drawMode,Drawing active,Drag on frame,Low,Drag around a face,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · heading,Initial invitation,Open a video to get started,Low,Open a video to get started,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · hint,Initial guidance,"Scan an MP4 or MOV for faces, entirely on this device.",Low,Choose an MP4 or MOV. Your video stays on this device.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · start,Empty workspace,Choose video,Low,Choose video,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · seek,Timeline accessible name,Frame,Low,Frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · prev,Previous frame control,Previous frame,Low,Previous frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · play,Playback control,Play or pause,Low,Play or pause,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · next,Next frame control,Next frame,Low,Next frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · clock,Time and length,{time} / {duration},Low,{time} / {duration},VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · position,Frame position,Frame {number} / {total},Low,Frame {number} / {total},VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · files,Video section,Current video,Low,Current video,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · files,No selection,No video loaded,Low,No video loaded,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · block,Size control,Block size,Low,Block size,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · size,Block setting,{size} px,Low,{size} px,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · block,Minimum end,Fine,Low,Fine,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · block,Maximum end,Coarse,Low,Coarse,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · faces,Track section,Face tracks,Low,Face tracks,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · tracks,Before scan,Detected faces will appear here. Turn off a track to leave that face visible.,High,All detected faces start selected. Clear a checkbox to leave that face visible.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · limit,Set tracking limit,Track through frame,Low,Track through frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · undoTrack,Correction complete,Undo tracked box,Low,Undo tracked box,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · jump,Review navigation,Jump to next problem,Low,Jump to next problem,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · cancel,Task active,Cancel,Low,Cancel,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · footer,Output location,Originals stay untouched · Outputs go to pixelated/,Low,Originals stay unchanged · Copies go to pixelated/,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · status,Before first status response,Choose a video to begin,Low,Choose Open video to begin.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,File preparation,Queued,Low,Working…,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,Previous error while retry runs,Export failed and stale error text,Medium,Working…,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,Ready during work,Ready,Medium,Working…,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,Scan complete,Ready,Low,Ready,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,Scan error,Scan failed,Low,Scan failed,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,Stopped during scan,Cancelled,Low,Cancelled,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,Failed save,Export failed,Low,Export failed,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · list,Copy published,Exported,Low,Exported,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · select,Scan stopped or failed,Open another video.,Low,Choose Open video to try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · select,Track checkbox,Face {number},Low,Face {number},VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · select,Track end button,Ends {time},Low,Ends at {time},VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · select,Track end tooltip,Review the first frame after this mask ends,Low,Show the first frame after pixelation stops,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · select,One manual edit,Frame {number} · 1 manual,Low,Frame {number} · 1 drawn box,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · select,Several manual edits,Frame {number} · {count} manual,Low,Frame {number} · {count} drawn boxes,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · tracks,Empty scan,No faces detected. Draw a box on a face and choose Track forward.,High,"No faces found. Choose Add box, draw around a face and use Track forward to cover later frames.",VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · problem,One warning,1 intervals need review. Amber marks show uncertain frames.,Medium,1 section needs review. Check the amber marks.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · problem,Several warnings,{count} intervals need review. Amber marks show uncertain frames.,Medium,{count} sections need review. Check the amber marks.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · follow.onclick,Blank or invalid tracking limit,Silent or browser validation,Medium,Enter a whole frame number from {min} to {max}.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · start,Replace selection,Open another video? Selecting a new file will discard the current edits.,High,Opening another video discards your current edits. Continue?,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · start,Export with warnings,{count} uncertain intervals remain. Export this video? Frames without active boxes will remain visible. Review missed faces before sharing.,High,Check the amber marks for missed faces. Only the selected tracks and drawn boxes will be pixelated. Save this video?,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · start,Export selected masks,Export this video? Frames without active boxes will remain visible. Review missed faces before sharing.,High,Only the selected tracks and drawn boxes will be pixelated. Save this video?,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · start,No active masks,Export this video? Frames without active boxes will remain visible. Review missed faces before sharing.,High,No faces or boxes are selected. Save an unchanged copy with all faces visible?,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · poll,Busy percentage,{percent}% complete,Low,{percent}% complete,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · report,Report button,{count} metadata differences,Low,View export report ({count}),VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · dialog,Report heading,Metadata differences · before → after,Low,Video details · original → saved copy,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · dialog,Sharing reminder,Generated sizes and paths can change. Review location and device tags before sharing.,Medium,File sizes and locations can change. Check for location and device details before sharing.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · dialog,Dismiss report,Close,Low,Close,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · older,Previous report page,Previous 100,Low,Previous 100,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · more,Next report page,Next 100,Low,Next 100,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Review section,Review,Low,Review,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · report,Generated fields,Filesystem and generated fields,Low,File details,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · report,Stream section,Stream Track{number},Low,"Audio, video and other tracks",VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Container section,QuickTime,Low,Video details,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Other tags,Global and other tags,Low,Other details,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Missing value,null,Low,Absent,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Generated comparison label,{track}:FFprobe:{field},Low,{track} · {field},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Uncertain masks,Review:Inconclusive mosaic frames null → {count},High,Frames where pixelation was hard to verify. Review the saved video. Count: {count},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Review count,Review:Uncertain intervals null → {count},High,Sections to check on the timeline. Count: {count},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · report,Dynamic HDR lost,HDR:Dolby Vision metadata Present → Dropped,Medium,Extra HDR picture settings were removed.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · api,Session denied,Session unavailable. Reopen from the launcher.,Medium,This session is unavailable. Reopen Pixelator to start a new one.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · activity,Session lost on interaction,Session ended. Restart the launcher.,Medium,This session is unavailable. Reopen Pixelator to start a new one.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · api,Network interrupted,Failed to fetch,Medium,"The editor lost its connection. Refresh the page. If it stays offline, reopen Pixelator.",VERIFIED,Chrome and Edge · tests/browser_messages.py · injected fault
+local-video-pixelator-index.html · api,Unrecognized error response,{detail} or Session unavailable. Reopen from the launcher.,High,The editor could not complete that action. Refresh the page and try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py · injected fault
+local-video-pixelator-index.html · api,Corrupt preview image,{image decoding error},Medium,This frame could not be displayed. Try a nearby frame.,VERIFIED,Chrome and Edge · tests/browser_messages.py · injected fault
+local-video-pixelator-index.html · api,Malformed response,{JSON parsing error},High,The editor received an incomplete response. Refresh the page and try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py · injected fault
+local-video-pixelator-index.html · show,Preview failure heading,Previous picture remained visible,High,Preview unavailable,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · show,Preview failure help,None,Medium,Choose another frame on the timeline.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · showProblem,Unhandled promise rejection,{reason.message},High,Something went wrong in the editor. Refresh the page and try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py · injected fault
+local-video-pixelator-index.html · showProblem,Unexpected script error,None,Medium,Something went wrong in the editor. Refresh the page and try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py · injected fault
+local-video-pixelator-index.html · report,Empty comparison,No differences,Low,No changes found in the video details.,BLOCKED,Blocked · Generated file details differed for every exported clip.
+local-video-pixelator-index.html · report,Report placeholder,Metadata comparison,Low,View export report,BLOCKED,Blocked · Hidden until the comparison is ready.
+local-video-pixelator-index.html · report,Reader version field,ExifTool:ExifToolVersion,Low,Video details reader version,BLOCKED,Blocked · Comparison used the same reader version. No change to display.
+app.py · job,Initial status from server,Choose a video to begin,Low,Choose Open video to begin.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · STAGES,Encoding progress,"Encoding · {required} MiB needed, {free} MiB available",Medium,Applying pixelation,VERIFIED,tests/test_messages.py · test_stage_labels and Chrome and Edge · tests/browser_messages.py
+app.py · STAGES,Remuxing progress,"Remuxing · {required} MiB needed, {free} MiB available",Medium,Combining the video with its original sound and other tracks,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Repairing track headers progress,"Repairing track headers · {required} MiB needed, {free} MiB available",Medium,Restoring video details,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Copying tags progress,"Copying tags · {required} MiB needed, {free} MiB available",Medium,Copying the original video details,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Copying progress,"Copying · {required} MiB needed, {free} MiB available",Medium,Copying the video without pixelation,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Verifying tracks and frames progress,Verifying tracks and frames,Medium,"Checking the picture, sound and timing",VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Comparing metadata and dates progress,Comparing metadata and dates,Medium,Checking video details and file dates,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Publishing verified output progress,Publishing verified output,Medium,Saving the finished video,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · REASONS,Late first detection,Late first detection ({evidence}),High,Check the frames before this face was first seen.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,Scene changed,Scene changed ({evidence}),High,The scene changed. Check whether the face appears again.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,Track lost,Track lost ({evidence}),High,Tracking stopped. Add a box if the face is still visible.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,Long gap since detection,Long gap since detection ({evidence}),High,The face has been hard to see. Check that the box still covers it.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,Faces crossing,Faces crossing ({evidence}),High,Two faces came close. Check that the box stayed on the right person.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,Ambiguous match,Ambiguous match ({evidence}),High,The faces were hard to tell apart. Check which person is covered.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,Detection gap,Detection gap ({evidence}),High,The face briefly disappeared. Check the boxes between sightings.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,Conflicting motion,Conflicting motion ({evidence}),High,The face may have changed direction. Check the box position.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · REASONS,No reliable motion,No reliable motion ({evidence}),High,The box stayed in place. Add a box if the face moved.,VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled review interval
+app.py · open,Picker active,Choosing video…,Low,Choose an MP4 or MOV file…,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · follow,Start tracking,Tracking box…,Low,Following the selected box…,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · export,Start export,Preparing export…,Low,Preparing to save your video…,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Picker dismissed,Selection cancelled,Low,No video selected. Choose Open video to try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Scan started,Scanning {filename},Low,Looking for faces,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Faces found,Scan complete,Low,Scan complete. Check which faces are selected.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,No detections,Scan complete,Low,Scan complete. No faces found. Use Add box to cover a face.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Tracking completed,Added Face {face} through frame {frame}. Review the track before sharing.,Low,Added Face {face} through frame {frame}. Check that the box follows the right person.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Checking drive,Exporting {filename},Low,Checking space for the export,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Edited video saved,Video exported,Low,Saved in the pixelated folder. Review the video before sharing.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Unchanged video saved,Video exported,High,Saved an unchanged copy in the pixelated folder. All faces remain visible.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Scan cancelled,Cancelled,Low,Scan cancelled. Reopen the video to scan it again.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Export cancelled,Cancelled,Low,Export cancelled. Your edits are still here.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · work,Picker cancelled,Cancelled,Low,No video selected. Choose Open video to try again.,VERIFIED,tests/test_messages.py · test_picker
+app.py · work,Picker timeout,Video selection timed out,Low,The file picker timed out. Choose Open video to try again.,VERIFIED,tests/test_messages.py · test_picker
+app.py · work,Tracking cancelled,Cancelled,Low,Tracking cancelled. Your original box is still available.,VERIFIED,tests/test_messages.py · test_worker_failures
+app.py:222,Unsupported selection,Choose an MP4 or MOV video,Medium,"Choose an existing MP4 or MOV file directly, without using a shortcut.",VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py:237,Export requested without ready clip,Open a video before exporting,Medium,Open a video and wait for the scan to finish before exporting.,VERIFIED,"tests/test_messages.py · test_worker_failures (direct worker call, no browser action)"
+app.py:311,Busy,Work in progress,Medium,Wait for the current task to finish or choose Cancel.,VERIFIED,tests/test_messages.py · test_command_errors
+app.py:315,Stale edit,The clip changed. Refresh the preview.,Medium,The video or edits changed. Refresh the page before trying again.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py:324,No seed or last frame,Draw a box before tracking forward,Medium,"Draw a box on a frame before the last one, then choose Track forward.",VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py:344,No matching video,File unavailable,Medium,That video is no longer open. Choose Open video to select it again.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py:352,Clip not ready,Frame unavailable,Medium,The preview is unavailable. Open a video and let the scan finish.,VERIFIED,tests/test_messages.py · test_command_errors
+app.py:378,Frame out of bounds,Frame unavailable,Medium,This frame is outside the video. Choose a frame on the timeline.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py:385,Preview read error,{raw exception},High,This frame could not be shown. Try a nearby frame or reopen the video.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py:387,Edit after export,Already exported,Medium,This copy is already saved. Reopen the original to make more edits.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py:396,Box outside picture,Draw inside the image,Medium,Draw the entire box inside the picture.,VERIFIED,tests/test_messages.py · test_command_errors
+app.py:404,Unavailable edit,Invalid edit,Medium,"That edit is unavailable. Check the frame and selected face, then try again.",VERIFIED,tests/test_messages.py · test_command_errors
+app.py · guard / handlers,Invalid host,Empty 403,Medium,This session is unavailable. Reopen Pixelator to start a new one.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · guard / handlers,Wrong session or origin,Empty 403,Medium,This session is unavailable. Reopen Pixelator to start a new one.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · guard / handlers,Route missing,Not Found,Medium,This page or action is unavailable. Open the editor from Pixelator.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · guard / handlers,Method rejected,Method Not Allowed,Medium,This page or action is unavailable. Open the editor from Pixelator.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · guard / handlers,Invalid request body,{validation details including input},High,The selection is invalid. Refresh the editor and try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · guard / handlers,Unexpected request failure,Internal Server Error,Medium,Pixelator could not finish that action. Try again or reopen the app.,VERIFIED,Chrome and Edge · tests/browser_messages.py · injected exception
+app.py · public_error,pick failed unexpectedly,{raw exception or tool output},High,The file picker could not open. Restart Pixelator and choose a video again.,VERIFIED,tests/test_messages.py · test_picker
+app.py · public_error,open failed unexpectedly,{raw exception or tool output},High,The video could not be scanned. Check that it plays and try a fresh MP4 or MOV copy.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · public_error,export failed unexpectedly,{raw exception or tool output},High,"The export could not finish. Check that the original plays and the folder is writable, then retry.",VERIFIED,tests/test_messages.py · test_worker_redaction
+app.py · public_error,follow failed unexpectedly,{raw exception or tool output},High,Tracking stopped. Try drawing a box on a clearer frame.,VERIFIED,tests/test_messages.py · test_worker_failures
+app.py · public_error,report failed unexpectedly,Session unavailable. Reopen from the launcher.,High,The comparison could not be opened. Try opening the report again.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+app.py · public_error,Existing output,Output exists. Move it before exporting again.,High,A file with this name already exists in pixelated. Move or rename that copy before exporting again.,VERIFIED,tests/test_messages.py · test_worker_failures
+app.py · public_error,Access refused,{system message and path},High,Access was denied. Close other apps using the video and check your folder permissions.,VERIFIED,tests/test_messages.py · test_worker_failures
+app.py · public_error,Required file missing,{missing file or tool name},High,A required file is missing. Check that the original is still there and the app is fully installed.,VERIFIED,tests/test_messages.py · test_worker_failures
+app.py · public_error,Storage exhausted during operation,{system error},High,"The drive ran out of space. Free up space on the video and system drives, then try again.",VERIFIED,tests/test_messages.py · test_worker_failures
+media.py · free_space,Space check fails,"Insufficient disk space. {stage} · {required} MiB needed, {free} MiB available",Medium,Not enough space to export. This step needs {required} MiB. Only {free} MiB are free. Free up space on the video drive and try again.,VERIFIED,Chrome and Edge · tests/browser_messages.py · simulated low space
+media.py:127,Nonstandard rotation,Unsupported display matrix,Medium,The video has an unusual orientation. Choose a copy saved upright.,VERIFIED,tests/test_messages.py · test_format_failures
+media.py:161,No correction to restore,No correction to undo,Medium,There is no tracked box to undo.,BLOCKED,Blocked · Guarded by the editor. No reachable user trigger.
+media.py:200,Wrong number of video tracks,Select a file with one primary video stream,Medium,Choose a video with one main picture. This file may contain multiple camera views.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:210,Missing or unordered times,Missing or non-monotonic timestamps,High,The frames are out of order or missing timing information. Try a fresh copy of the video.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:224,Decoder returned no frames,No video frames,Medium,"No frames could be read. Check that the video plays, then try another copy.",VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:236,Changed source before tracking,Original changed. Scan again.,Medium,The original video changed. Open it again and review your edits.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:242,End frame outside range,Choose a later end frame within this clip,Medium,Choose an end frame after the current frame and within this video.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:257,Tracking frame mismatch,Frame unavailable. Scan again.,Medium,This frame could not be read. Open the video again.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:273,Tracking could not extend,Could not extend this box. The original box was kept.,Medium,The box could not be tracked. Your box is still here. Try a clearer frame.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:287,Invalid preview frame after route check,Invalid frame,Medium,Select a frame within the video.,BLOCKED,Blocked · Guarded by the editor. No reachable user trigger.
+media.py:289,Changed source before preview,Original changed. Scan again.,Medium,The original video changed. Open it again and review your edits.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:308,Missing preview frame,Frame unavailable,Medium,That frame could not be shown. Try a nearby frame.,VERIFIED,tests/test_messages.py · test_scan_and_corrections
+media.py:472,Empty box after clipping,Empty mosaic region,Medium,A box covers no pixels. Redraw it inside the picture and export again.,BLOCKED,Blocked · No empty region produced by a valid drawn or detected box.
+media.py:498,Mask rendered incorrectly,"Incorrect mosaic at frame {i + 1}, plane {n}",High,Pixelation could not be applied on frame {frame}. Review the boxes there before trying again.,VERIFIED,tests/test_reliability.py · test_missing_mask and test_render_planes_and_injected_errors
+media.py:524,Mask missing in saved picture,Missing mosaic at frame {i + 1} (output resembles source),High,Frame {frame} may still show an uncovered face. Review its boxes and export again.,VERIFIED,tests/test_reliability.py · test_missing_encoded_mask
+media.py:573,Interlaced input,Interlaced export is unsupported,High,This video uses interlaced frames. Choose a progressive copy to edit.,VERIFIED,tests/test_messages.py · test_format_failures
+media.py:584,Unsupported picture format,Unsupported export: {v['codec_name']} / {v['pix_fmt']},High,This video format cannot be exported with edits. Try a different MP4 or MOV copy.,VERIFIED,tests/test_messages.py · test_format_failures
+media.py:630,Format or timing changed while encoding,Video format or timing changed,High,The picture format or timing changed. Reopen the original and try again.,VERIFIED,tests/test_messages.py · test_encoding_change
+media.py:726,Malformed file detail,Invalid metadata record,High,The video details could not be read. Try a fresh copy.,VERIFIED,tests/test_messages.py · test_bad_metadata
+media.py:743,Truncated or oversized file detail,Incomplete or oversized metadata record,High,Some video details could not be checked. Try a fresh copy.,VERIFIED,tests/test_messages.py · test_bad_metadata
+media.py:843,Changed picture setting · codec_name,Changed codec_name: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · width,Changed width: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · height,Changed height: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · pix_fmt,Changed pix_fmt: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · time_base,Changed time_base: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · avg_frame_rate,Changed avg_frame_rate: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · sample_aspect_ratio,Changed sample_aspect_ratio: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · color_range,Changed color_range: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · color_space,Changed color_space: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · color_transfer,Changed color_transfer: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:843,Changed picture setting · color_primaries,Changed color_primaries: {before} → {after},High,The picture settings or frame timing changed. The copy was not saved. Try another source copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:848,Orientation changed,Rotation changed,High,The picture rotated during export. Try a copy saved upright.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:860,Track layout changed,Stream layout changed from {tracks(clip.info)} to {tracks(after)},High,"Some audio, captions or other tracks changed. The copy was not saved. Try another source copy.",VERIFIED,tests/test_messages.py · test_video_checks
+media.py:865,Chapters changed,Chapter table changed,High,The chapters changed during export. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:874,Brightness data changed,HDR10 mastering or content light metadata changed,High,The brightness or color information changed. Try a different copy of the original.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:883,Copied track packets changed,Track {index} packet count or payload changed (expected {count} packets),High,"Some audio, captions or other data changed during export. Try a fresh copy of the original.",VERIFIED,tests/test_messages.py · test_video_checks
+media.py:888,Copied track timing changed,"Track {index} timing changed (timestamps, duration or priming)",High,A track fell out of sync. The copy was not saved. Try a fresh copy of the original.,VERIFIED,tests/test_reliability.py · test_offset
+media.py:895,Audio start or padding changed,Audio timing changed (skip samples or discard padding),High,The sound could be out of sync. Try a different copy of the original.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:904,Timed details changed,Apple timed metadata descriptions changed,High,The video’s timed information changed. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:915,Extra frame,Extra video frame,High,The export added a frame. Reopen the original and try again.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:920,Presentation time changed,Frame {count + 1} timestamp changed from {clip.pts[count]} to {f.pts},High,The timing changed at frame {frame}. Reopen the original and try again.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:927,Source frame disappeared,Source frame {count + 1} unavailable,High,Frame {frame} could not be read. Check that the original plays through that point.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:936,Missing frame,Frame count changed,High,The export lost frames. Reopen the original and try again.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:946,Sample duration unknown,Missing video sample span,High,The video length could not be checked. Try a fresh copy.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:951,Last sample ends at wrong time,Last sample end changed from {start + expected} to {start + actual},High,The last frame changed length. Try a different copy of the original.,VERIFIED,tests/test_messages.py · test_video_checks
+media.py:990,Changed source before export,Original changed. Scan again.,High,The original video changed. Open it again and review your edits.,VERIFIED,tests/test_reliability.py · test_stale_source
+media.py:1001,Unsafe destination,Unsafe output directory,High,"Choose a folder where pixelated is a regular folder, not a shortcut or link.",VERIFIED,tests/test_messages.py · test_publication_checks
+media.py:1098,File dates changed,Filesystem dates changed,High,The copy could not keep the original file dates. Try a different drive.,VERIFIED,tests/test_messages.py · test_publication_checks
+media.py:1104,Revision or source changed before save,Original or edits changed during export,High,The video or edits changed during export. Reopen the video and check your edits.,VERIFIED,tests/test_messages.py · test_publication_checks
+quicktime.py:51,Movie header · Truncated QuickTime header,Truncated QuickTime header,High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:57,Movie header · Excessive QuickTime nesting,Excessive QuickTime nesting,High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:65,Movie header · Invalid QuickTime box table,Invalid QuickTime box table,High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:74,Movie header · Damaged box {kind} at {start},Damaged box {kind} at {start},High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:79,Movie header · Short sample description,Short sample description,High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:99,"Movie header · Expected one movie header, trailing for remux output","Expected one movie header, trailing for remux output",High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:177,Movie header · Ambiguous timed metadata track mapping,Ambiguous timed metadata track mapping,High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:188,Movie header · Unexpected metadata track {i},Unexpected metadata track {i},High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:192,Movie header · Unexpected empty sample table,Unexpected empty sample table,High,Some video details could not be preserved. Try a fresh copy of the original.,VERIFIED,tests/test_messages.py · test_movie_headers
+quicktime.py:220,Movie header · Movie header exceeds 32-bit box capacity,Movie header exceeds 32-bit box capacity,High,Some video details could not be preserved. Try a fresh copy of the original.,BLOCKED,Blocked · Did not reproduce this malformed metadata layout. Public MovieError fallback tested.
+quicktime.py:225,Movie header · Overlapping metadata edits,Overlapping metadata edits,High,Some video details could not be preserved. Try a fresh copy of the original.,BLOCKED,Blocked · Did not reproduce this malformed metadata layout. Public MovieError fallback tested.
+quicktime.py:234,Movie header · Invalid repaired header length,Invalid repaired header length,High,Some video details could not be preserved. Try a fresh copy of the original.,BLOCKED,Blocked · Did not reproduce this malformed metadata layout. Public MovieError fallback tested.
+app.py · startup,Dependency import failure,{traceback},High,Pixelator is missing required files. Repeat the setup steps in README.md and try again.,VERIFIED,python -S app.py
+app.py · startup,Missing video tool,Install {name} and add it to PATH. See README.md.,High,"A required video tool is missing. Follow the setup instructions in README.md, then restart Pixelator.",VERIFIED,tests/test_messages.py · test_setup_errors
+app.py · startup,Ready to launch,Open in Chrome or Edge: {private URL},High,Opening the local editor…,VERIFIED,tests/test_messages.py · test_launch_failure
+app.py · startup,No supported browser,Browser launch failed. Open the URL above manually. {exception},High,The editor could not open. Enable a supported browser and restart Pixelator.,VERIFIED,tests/test_messages.py · test_launch_failure
+app.py · startup,Startup exception,{traceback},High,Pixelator could not start. Check the installation instructions and try again.,VERIFIED,tests/test_messages.py · test_startup_error
+app.py · choose,Native picker title,Open video,Low,Choose one video,VERIFIED,"Linux · real Tk dialog under Xvfb, title, type filter and Cancel checked"
+app.py · choose,Picker type filter,Videos,Low,Videos,VERIFIED,"Linux · real Tk dialog under Xvfb, title, type filter and Cancel checked"
+packaging/windows/launcher.c,Windows app title,Local Video Pixelator,Low,Local Video Pixelator,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/launcher.c,Windows picker title,Open video,Low,Choose one video,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/launcher.c,Windows picker filter,"Videos (*.mp4, *.mov)",Low,"Videos (*.mp4, *.mov)",BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/launcher.c,Launcher folder unavailable or too long,Silent exit,Medium,Move the entire Pixelator folder to a shorter path and try again.,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/launcher.c,Splash,Starting Local Video Pixelator…,Low,Starting Local Video Pixelator…,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/launcher.c,Unable to start child,Extract the complete ZIP before launching. Keep the runtime folder beside the application.,High,Pixelator could not start. Extract the entire ZIP into a new folder and open the app there.,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/portable.py,Dialog title,Local Video Pixelator,Low,Local Video Pixelator,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/portable.py,Missing bundled tool,Extract the complete ZIP. Missing {name},High,Pixelator could not start. Extract the entire ZIP into a new folder and open the app there.,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/portable.py,Portable startup failure,{exception or exit details},High,Pixelator could not start. Extract the entire ZIP into a new folder and open the app there.,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/portable.py,Portable launch failure,{exception} Open this address in Chrome or Edge {private URL},High,The editor could not open. Enable a supported browser and restart Pixelator.,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+app.py · imports,Source installation incomplete,{import traceback},High,Pixelator is missing required files. Repeat the setup steps in README.md and try again.,VERIFIED,python -S app.py · missing dependency simulation
+local-video-pixelator-index.html · count,Loaded video count,{count},Low,{count},VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · faces,Detected track count,{count},Low,{count},VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · play,Playing preview,Ⅱ,Low,Ⅱ,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · pause,Paused preview,▶,Low,▶,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · jump,Review position for one frame,{position}/{total} · Face {number} · {reason} ({evidence}) · Frames {first}–{last},Medium,{position}/{total} · Face {number} · Frame {frame}. {guidance},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+local-video-pixelator-index.html · jump,Review position for a range,{position}/{total} · Face {number} · {reason} ({evidence}) · Frames {first}–{last},Medium,{position}/{total} · Face {number} · Frames {first}–{last}. {guidance},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled local data
+app.py · REASONS,Unknown tracking reason,{reason} ({evidence}),Medium,Check that the face is covered.,BLOCKED,Blocked · No unknown reason produced by the current tracker.
+local-video-pixelator-index.html · select,Jump to first sighting,{time},Low,{time},VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · report,Present metadata value,{JSON value},Low,{value},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled report
