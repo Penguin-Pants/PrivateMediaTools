@@ -236,3 +236,77 @@ def repair(src_path, dst_path, stop=lambda: None):
             dst.writelines(chunks(tmp, 0, tmp.tell(), stop))
             dst.truncate()
         return repaired
+
+
+def body(file, box, offset, fmt):
+    size = struct.calcsize(fmt)
+    start = box.start + box.header + offset
+    if start + size > box.end:
+        raise MovieError("Short timing field")
+    return struct.unpack(fmt, read(file, start, size))
+
+
+def clock_fields(file, box):
+    (version,) = body(file, box, 0, ">B")
+    if version not in (0, 1):
+        raise MovieError("Unknown timing header version")
+    offset = 20 if version else 12
+    (value,) = body(file, box, offset, ">I")
+    position = offset + (8 if box.kind == b"tkhd" else 4)
+    fmt = ">Q" if version else ">I"
+    (duration,) = body(file, box, position, fmt)
+    if not value:
+        raise MovieError("Invalid clock or track ID")
+    return value, duration, position, fmt
+
+
+def entries(file, box, stop):
+    version, count = body(file, box, 0, ">B3xI")
+    width = (20 if version else 12) if box.kind == b"elst" else 8
+    if version > 1 or box.size != box.header + 8 + count * width:
+        raise MovieError("Invalid timing table size")
+    if box.kind == b"elst":
+        return count
+    total = 0
+    for data in chunks(file, box.start + box.header + 8, box.end, stop):
+        total += sum(n for n, _ in struct.iter_unpack(">II", data))
+    return total
+
+
+def timeline(path, stop):
+    """Fingerprint timing tables without retaining a movie-sized packet list."""
+    with open(path, "rb") as file:
+        header, tracks = movie(file, stop)
+        scale = clock_fields(file, header.child(b"mvhd"))[0]
+        inventory = []
+        for track in tracks:
+            ident, duration, *_ = clock_fields(file, track.child(b"tkhd"))
+            mdia = track.child(b"mdia")
+            rate, length, *_ = clock_fields(file, mdia.child(b"mdhd"))
+            table = mdia.child(b"minf").child(b"stbl")
+            edits = track.child(b"edts")
+            item = dict(
+                id=ident,
+                scale=rate,
+                duration=duration,
+                length=length,
+                samples=0,
+                edits=0,
+            )
+            for box in (
+                table.child(b"stts"),
+                table.child(b"ctts"),
+                edits and edits.child(b"elst"),
+            ):
+                if box is None:
+                    continue
+                count = entries(file, box, stop)
+                if box.kind == b"stts":
+                    item["samples"] = count
+                elif box.kind == b"ctts" and count != item["samples"]:
+                    raise MovieError("Inconsistent composition table")
+                elif box.kind == b"elst":
+                    item["edits"] = count
+                item[box.kind.decode()] = digest(file, box, stop)
+            inventory.append(item)
+        return scale, inventory

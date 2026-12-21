@@ -146,6 +146,8 @@ class Clip:
     revision: str = field(default_factory=lambda: uuid.uuid4().hex)
     issues: list = field(default_factory=list)
     corrections: list = field(default_factory=list)
+    timeline: tuple = ()
+    audio_digest: bytes = b""
 
     def changed(self):
         self.revision = uuid.uuid4().hex
@@ -1012,6 +1014,9 @@ def export(clip, block, stop, progress):
         reencoded = False
         target = Path(temp) / final.name
         if clip.has_edits():
+            clip.timeline = quicktime.timeline(clip.path, stop)
+            if any(s["codec_type"] == "audio" for s in clip.info["streams"]):
+                clip.audio_digest = priming(clip.path, stop)
             encoded = Path(temp) / "encoded.mp4"
             if target == encoded:
                 encoded = Path(temp) / "other.mp4"

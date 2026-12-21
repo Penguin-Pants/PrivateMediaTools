@@ -17,3 +17,5 @@ picture and metadata checks. Test with synthetic media and keep user files local
 
 Keep release validation separate from synthetic regression results. A real iPhone
 recording is never required for cloud tests.
+
+Phase 1. Inspect source clocks, tables and audio padding before encoding. Checked with .
