@@ -20,6 +20,10 @@ CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts", b"dinf"}
 MEDIA_HEADERS = {b"vmhd", b"smhd", b"gmhd", b"nmhd", b"sthd", b"hmhd"}
 
 
+class MovieError(ValueError):
+    """A movie structure that cannot be safely copied."""
+
+
 class Box:
     __slots__ = ("children", "header", "kind", "size", "start")
 
@@ -44,13 +48,13 @@ def read(file, offset, size):
     file.seek(offset)
     data = file.read(size)
     if len(data) != size:
-        raise ValueError("Truncated QuickTime header")
+        raise MovieError("Truncated QuickTime header")
     return data
 
 
 def scan(file, start, end, stop, depth=0, budget=None):
     if depth > 8:
-        raise ValueError("Excessive QuickTime nesting")
+        raise MovieError("Excessive QuickTime nesting")
     if budget is None:
         budget = [100000]
     boxes = []
@@ -58,7 +62,7 @@ def scan(file, start, end, stop, depth=0, budget=None):
         stop()
         budget[0] -= 1
         if budget[0] < 0 or end - start < 8:
-            raise ValueError("Invalid QuickTime box table")
+            raise MovieError("Invalid QuickTime box table")
         size, kind = struct.unpack(">I4s", read(file, start, 8))
         header = 8
         if size == 1:
@@ -67,12 +71,12 @@ def scan(file, start, end, stop, depth=0, budget=None):
         elif size == 0:
             size = end - start
         if not header <= size <= end - start:
-            raise ValueError(f"Damaged box {kind!r} at {start}")
+            raise MovieError(f"Damaged box {kind!r} at {start}")
         box = Box(kind, start, size, header)
         if kind in CONTAINERS or kind == b"stsd":
             skip = 8 if kind == b"stsd" else 0
             if size < header + skip:
-                raise ValueError("Short sample description")
+                raise MovieError("Short sample description")
             box.children = scan(
                 file, start + header + skip, box.end, stop, depth + 1, budget
             )
@@ -92,7 +96,7 @@ def movie(file, stop, editable=False):
     top = scan(file, 0, end, stop)
     headers = [b for b in top if b.kind == b"moov"]
     if len(headers) != 1 or (editable and headers[0].end != end):
-        raise ValueError("Expected one movie header, trailing for remux output")
+        raise MovieError("Expected one movie header, trailing for remux output")
     moov = headers[0]
     return moov, [b for b in moov.children if b.kind == b"trak"]
 
@@ -125,7 +129,7 @@ def _replace(data, path, start, end, new):
     out = bytearray(data[:start] + new + data[end:])
     for box in path:
         if box.header != 8:
-            raise ValueError("64-bit box inside moov")
+            raise MovieError("64-bit box inside moov")
         struct.pack_into(">I", out, box.start, box.size + delta)
     return bytes(out)
 
@@ -170,7 +174,7 @@ def repair(src_path, dst_path, stop=lambda: None):
         moov, output = movie(dst, stop, True)
         if len(original) != len(output):
             if any(kind(parts(t)[2]) == b"mebx" for t in original):
-                raise ValueError("Ambiguous timed metadata track mapping")
+                raise MovieError("Ambiguous timed metadata track mapping")
             return []
         edits = []
         growth = {}
@@ -181,11 +185,11 @@ def repair(src_path, dst_path, stop=lambda: None):
                 continue
             dh, dhead, dd, info = parts(after)
             if not sh or not dh or not dd or kind(dd) not in (None, b"mebx"):
-                raise ValueError(f"Unexpected metadata track {i}")
+                raise MovieError(f"Unexpected metadata track {i}")
             if not dd.children and read(dst, dd.start + dd.header, 8) != struct.pack(
                 ">II", 0, 1
             ):
-                raise ValueError("Unexpected empty sample table")
+                raise MovieError("Unexpected empty sample table")
             path = [moov, after, after.child(b"mdia")]
             for old, new, parents in [
                 (dh, sh, path),
@@ -213,12 +217,12 @@ def repair(src_path, dst_path, stop=lambda: None):
             elif size <= 0xFFFFFFFF:
                 edits.append((parent.start, parent.start + 4, struct.pack(">I", size)))
             else:
-                raise ValueError("Movie header exceeds 32-bit box capacity")
+                raise MovieError("Movie header exceeds 32-bit box capacity")
         with tempfile.TemporaryFile(dir=os.path.dirname(dst_path)) as tmp:
             pos = moov.start
             for start, end, value in sorted(edits, key=lambda edit: edit[:2]):
                 if start < pos:
-                    raise ValueError("Overlapping metadata edits")
+                    raise MovieError("Overlapping metadata edits")
                 tmp.writelines(chunks(dst, pos, start, stop))
                 if isinstance(value, bytes):
                     tmp.write(value)
@@ -227,7 +231,7 @@ def repair(src_path, dst_path, stop=lambda: None):
                 pos = end
             tmp.writelines(chunks(dst, pos, moov.end, stop))
             if tmp.tell() != moov.size + growth[moov]:
-                raise ValueError("Invalid repaired header length")
+                raise MovieError("Invalid repaired header length")
             dst.seek(moov.start)
             dst.writelines(chunks(tmp, 0, tmp.tell(), stop))
             dst.truncate()

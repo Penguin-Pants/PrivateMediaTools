@@ -324,6 +324,8 @@
     #block {
       margin: 18px 0 6px;
     }
+    #status, #heading, #problem { overflow-wrap: anywhere; }
+    footer .row { flex-wrap: wrap; }
     #error {
       overflow-wrap: anywhere;
       color: #b23939;
@@ -450,7 +452,7 @@
             ></canvas>
             <h2 id="heading">Open a video to get started</h2>
             <p id="hint">
-              Scan an MP4 or MOV for faces, entirely on this device.
+              Choose an MP4 or MOV. Your video stays on this device.
             </p>
             <button class="primary" id="start">
               <svg><use href="#folderIcon" /></svg>Choose video
@@ -489,7 +491,7 @@
           </div>
           <div id="files"><p>No video loaded</p></div>
           <p id="error" role="alert" hidden></p>
-          <button id="report" hidden>Metadata comparison</button>
+          <button id="report" hidden>View export report</button>
         </section>
         <section>
           <div class="row between">
@@ -516,8 +518,7 @@
           <button id="undoTrack" hidden>Undo tracked box</button>
           <div id="tracks">
             <p>
-              Detected faces will appear here. Turn off a track to leave that
-              face visible.
+              All detected faces start selected. Clear a checkbox to leave that face visible.
             </p>
           </div>
         </section>
@@ -525,19 +526,19 @@
     </div>
     <footer>
       <div class="row">
-        <span id="status" role="status">Choose a video to begin</span
+        <span id="status" role="status">Choose Open video to begin.</span
         ><progress id="progress" max="1" hidden></progress
         ><button id="cancel" hidden>Cancel</button>
       </div>
-      <span>Originals stay untouched · Outputs go to <b>pixelated/</b></span>
+      <span>Originals stay unchanged · Copies go to <b>pixelated/</b></span>
     </footer>
   </main>
   <dialog id="dialog">
     <div class="row between">
-      <h2>Metadata differences · before → after</h2>
+      <h2>Video details · original → saved copy</h2>
       <button onclick="this.closest('dialog').close()">Close</button>
     </div>
-    <p>Generated sizes and paths can change. Review location and device tags before sharing.</p>
+    <p>File sizes and locations can change. Check for location and device details before sharing.</p>
     <pre id="diff"></pre>
     <button id="older">Previous 100</button>
     <button id="more">Next 100</button>
@@ -580,8 +581,13 @@
       art.translate(96, 0);
       art.rotate(Math.PI / 2);
     }
-    const key = location.hash.slice(1) || sessionStorage.session;
-    if (key) sessionStorage.session = key;
+    let key = location.hash.slice(1);
+    try {
+      key ||= sessionStorage.session;
+      if (key) sessionStorage.session = key;
+    } catch {
+      // The current launch still works when storage is disabled.
+    }
     history.replaceState(null, "", location.pathname);
     let seekTimer,
       files = [],
@@ -598,31 +604,58 @@
     function message(s) {
       $("status").textContent = s;
     }
+    class EditorProblem extends Error {}
+    const disconnected = "The editor lost its connection. Refresh the page. If it stays offline, reopen Pixelator.";
+    const sessionEnded = "This session is unavailable. Reopen Pixelator to start a new one.";
     async function api(action, data = {}) {
-      const r = await fetch("/" + action, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Session": key },
-        body: JSON.stringify({
-          index,
-          frame,
-          block: +$("block").value,
-          revision: ["open","info","cancel","activity","status"].includes(action) ? undefined : info?.revision,
-          ...data,
-        }),
-      });
-      if (!r.ok)
-        throw Error(
-          (await r.json().catch(() => ({}))).detail ||
-            "Session unavailable. Reopen from the launcher.",
-        );
-      return action === "preview"
-        ? createImageBitmap(await r.blob())
-        : r.json();
+      let r;
+      try {
+        r = await fetch("/" + action, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Session": key || "" },
+          body: JSON.stringify({
+            index, frame, block: +$("block").value,
+            revision: ["open","info","cancel","activity","status"].includes(action) ? undefined : info?.revision,
+            ...data,
+          }),
+        });
+      } catch {
+        throw new EditorProblem(disconnected);
+      }
+      if (!r.ok) {
+        if (r.status === 403) throw new EditorProblem(sessionEnded);
+        // Only the editor's public error response carries this marker.
+        if (r.headers.get("X-Editor-Notice") === "1") {
+          const body = await r.json().catch(() => null);
+          if (typeof body?.message === "string" && body.message)
+            throw new EditorProblem(body.message);
+        }
+        throw new EditorProblem("The editor could not complete that action. Refresh the page and try again.");
+      }
+      try {
+        return action === "preview" ? await createImageBitmap(await r.blob()) : await r.json();
+      } catch {
+        throw new EditorProblem(action === "preview"
+          ? "This frame could not be displayed. Try a nearby frame."
+          : "The editor received an incomplete response. Refresh the page and try again.");
+      }
     }
-    window.onunhandledrejection = (e) => {
+    function showProblem(error) {
       pause();
-      message(e.reason.message);
+      const text = error instanceof EditorProblem ? error.message :
+        "Something went wrong in the editor. Refresh the page and try again.";
+      message(text);
+      if (busy) {
+        $("error").hidden = true;
+        $("heading").textContent = text;
+        $("hint").textContent = "";
+      }
+    }
+    window.onunhandledrejection = (event) => {
+      event.preventDefault();
+      showProblem(event.reason);
     };
+    window.addEventListener("error", () => showProblem());
     function stamp(n) {
       const [a, b] = info.base.split("/").map(Number),
         ms = Math.round(((info.times[n] - info.times[0]) * 1000 * a) / b);
@@ -640,7 +673,7 @@
       drawing = v;
       drag = null;
       $("draw").classList.toggle("selected", v);
-      $("draw").lastChild.textContent = v ? " Drag on frame" : " Add box";
+      $("draw").lastChild.textContent = v ? " Drag around a face" : " Add box";
       screenCanvas.classList.toggle("lock", !v);
     }
     function controls() {
@@ -680,7 +713,19 @@
       $("position").textContent =
         "Frame " + (frame + 1) + " / " + info.times.length;
       controls();
-      const pic = await api("preview");
+      let pic;
+      try {
+        pic = await api("preview");
+      } catch (error) {
+        if (request !== serial) return;
+        loaded = -1;
+        screenCanvas.hidden = true;
+        $("empty").hidden = false;
+        $("heading").textContent = "Preview unavailable";
+        $("hint").textContent = "Choose another frame on the timeline.";
+        controls();
+        throw error;
+      }
       if (request !== serial) {
         pic.close();
         return;
@@ -710,7 +755,7 @@
           b.disabled = busy;
           b.title = f.name;
           b.innerHTML = '<svg><use href="#movie"/></svg>';
-          b.append(item("span", f.name), item("small", f.status));
+          b.append(item("span", f.name), item("small", busy ? "Working…" : f.status));
           b.onclick = () => select(i);
           return b;
         }),
@@ -730,7 +775,7 @@
       $("title").textContent = f.name;
       $("error").hidden = !f.error;
       $("error").textContent = f.error || "";
-      $("report").textContent = "Metadata comparison";
+      $("report").textContent = "View export report";
       $("tracks").replaceChildren();
       $("marks").replaceChildren();
       $("faces").textContent = f.count;
@@ -738,14 +783,14 @@
         screenCanvas.hidden = true;
         $("empty").hidden = false;
         $("heading").textContent = f.status;
-        $("hint").textContent = "Open another video.";
+        $("hint").textContent = "Choose Open video to try again.";
         return;
       }
       const data = await api("info");
       if (index !== i || busy || selection !== serial) return;
       info = data;
       $("seek").max = info.times.length - 1;
-      $("report").textContent = info.changes + " metadata differences";
+      $("report").textContent = "View export report (" + info.changes + ")";
       function jump(n, text) {
         let b = item("button", text);
         b.onclick = (e) => {
@@ -764,8 +809,8 @@
         check.onchange = () => edit("toggle", { track: k });
         row.append(check, "Face " + (k + 1), jump(start, stamp(start)));
         if (end + 1 < info.times.length) {
-          const review = jump(end + 1, "Ends " + stamp(end));
-          review.title = "Review the first frame after this mask ends";
+          const review = jump(end + 1, "Ends at " + stamp(end));
+          review.title = "Show the first frame after pixelation stops";
           row.append(review);
         }
         $("tracks").append(row);
@@ -778,12 +823,12 @@
       });
       let cursor = 0;
       const issues = info.issues;
-      $("problem").textContent = issues.length + " intervals need review. Amber marks show uncertain frames.";
+      $("problem").textContent = issues.length + (issues.length === 1 ? " section needs review." : " sections need review.") + " Check the amber marks.";
       $("jump").onclick = () => {
         pause();
         const r = issues[cursor];
         $("problem").textContent = (cursor+1) + "/" + issues.length + " · Face " + (r.track+1) +
-          " · " + r.reason + " (" + r.evidence + ") · Frames " + (r.start+1) + "–" + (r.end+1);
+          " · " + (r.start === r.end ? "Frame " + (r.start+1) : "Frames " + (r.start+1) + "–" + (r.end+1)) + ". " + r.reason;
         cursor = (cursor+1) % issues.length;
         show(r.start);
       };
@@ -797,12 +842,12 @@
         $("tracks").append(
           item(
             "p",
-            "No faces detected. Draw a box on a face and choose Track forward.",
+            "No faces found. Choose Add box, draw around a face and use Track forward to cover later frames.",
           ),
         );
       for (let [n, count] of Object.entries(info.manual))
         $("tracks").append(
-          jump(+n, "Frame " + (+n + 1) + " · " + count + " manual"),
+          jump(+n, "Frame " + (+n + 1) + " · " + count + (count === 1 ? " drawn box" : " drawn boxes")),
         );
       await show(keep ? frame : 0);
     }
@@ -824,6 +869,7 @@
       list();
       controls();
       if (busy) {
+        $("error").hidden = true;
         $("empty").hidden = false;
         screenCanvas.hidden = true;
         $("heading").textContent = s.message;
@@ -835,24 +881,24 @@
       $("start").hidden = false;
       $("heading").textContent = "Open a video to get started";
       $("hint").textContent =
-        "Scan an MP4 or MOV for faces, entirely on this device.";
+        "Choose an MP4 or MOV. Your video stays on this device.";
       if (files.length)
         await select(Math.min(index, files.length - 1), keepFrame);
     }
     async function start(action, data = {}) {
-      if (
-        action === "export" &&
-        !confirm(
-          (info?.issues.length ? info.issues.length + " uncertain intervals remain. " : "") +
-          "Export this video? Frames without active boxes will remain visible. Review missed faces before sharing.",
-        )
-      )
-        return;
+      if (action === "export") {
+        const selected = info.tracks.some((_, k) => !info.disabled.includes(k)) ||
+          Object.keys(info.manual).length > 0;
+        const warning = info.issues.length ? "Check the amber marks for missed faces. " : "";
+        if (!confirm(selected
+          ? warning + "Only the selected tracks and drawn boxes will be pixelated. Save this video?"
+          : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
+      }
       if (
         action === "open" &&
         files.length &&
         !confirm(
-          "Open another video? Selecting a new file will discard the current edits.",
+          "Opening another video discards your current edits. Continue?",
         )
       )
         return;
@@ -871,7 +917,12 @@
     }
     $("follow").onclick = () => {
       const field = $("endFrame");
-      if (field.value && field.reportValidity()) start("follow", {end: +field.value - 1});
+      if (!field.value || !field.validity.valid) {
+        message("Enter a whole frame number from " + field.min + " to " + field.max + ".");
+        field.focus();
+        return;
+      }
+      start("follow", {end: +field.value - 1});
     };
     $("undoTrack").onclick = () => edit("undoTrack", {});
     $("start").onclick = $("pick").onclick = () => start("open");
@@ -883,14 +934,24 @@
       for (const [k,[a,b]] of Object.entries(data)) {
         const name = k.split(":")[0];
         const group = name === "Review" ? "Review" :
-          /^(System|File)$/.test(name) ? "Filesystem and generated fields" :
-          /^Track/.test(name) ? "Stream " + name :
-          /^(QuickTime|Keys|ItemList|UserData)$/.test(name) ? "QuickTime" : "Global and other tags";
+          /^(System|File)$/.test(name) ? "File details" :
+          /^Track/.test(name) ? "Audio, video and other tracks" :
+          /^(QuickTime|Keys|ItemList|UserData)$/.test(name) ? "Video details" : "Other details";
         if (!groups.has(group)) groups.set(group, []);
-        groups.get(group).push(k + "\n" + JSON.stringify(a) + " → " + JSON.stringify(b));
+        const label = k.replace(/:FFprobe:/, " · ")
+          .replace(/^ExifTool:ExifToolVersion$/, "Video details reader version")
+          .replace(/^ExifTool:/, "File details · ");
+        const value = (v) => v == null ? "Absent" : typeof v === "string" ? v : JSON.stringify(v);
+        const summary = new Map(Object.entries({
+          "Review:Inconclusive mosaic frames": "Frames where pixelation was hard to verify. Review the saved video.",
+          "Review:Uncertain intervals": "Sections to check on the timeline.",
+          "HDR:Dolby Vision metadata": "Extra HDR picture settings were removed.",
+        })).get(k);
+        groups.get(group).push(summary ? summary + (typeof b === "number" ? " Count: " + b : "")
+          : label + "\n" + value(a) + " → " + value(b));
       }
       $("diff").textContent = [...groups].map(([group,lines]) =>
-        group + "\n\n" + lines.join("\n\n")).join("\n\n") || "No differences";
+        group + "\n\n" + lines.join("\n\n")).join("\n\n") || "No changes found in the video details.";
       $("older").hidden = !offset;
       $("more").hidden = offset + 100 >= info.changes;
       $("older").onclick = () => report(offset - 100);
@@ -976,9 +1037,7 @@
       document.addEventListener(event, () => {
         if (Date.now() - active > 15000) {
           active = Date.now();
-          api("activity").catch(() =>
-            message("Session ended. Restart the launcher."),
-          );
+          api("activity").catch(showProblem);
         }
       });
     poll();

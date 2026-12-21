@@ -23,6 +23,23 @@ import quicktime
 from tracking import Tracker, detect, pixelate, raw_box, tracking_image, upright
 
 
+class Notice(ValueError):
+    """Keep the diagnostic separate from the text intended for the editor."""
+
+    def __init__(self, diagnostic, message):
+        super().__init__(diagnostic)
+        self.message = message
+
+
+class SpaceNeeded(OSError):
+    def __init__(self, required, available):
+        super().__init__("Insufficient disk space")
+        self.message = (
+            f"Not enough space to export. This step needs {math.ceil(required / 1024**2):,} MiB. "
+            f"Only {available // 1024**2:,} MiB are free. Free up space on the video drive and try again."
+        )
+
+
 def exiftool(stop, *args, output=None):
     # The Windows Perl launcher converts argv through the system code page.
     # ExifTool reads UTF-8 filenames from its argument file without that loss.
@@ -107,7 +124,10 @@ def rotation(stream):
         (s["rotation"] for s in stream.get("side_data_list", []) if "rotation" in s), 0
     )
     if angle % 90:
-        raise ValueError("Unsupported display matrix")
+        raise Notice(
+            "Unsupported display matrix",
+            "The video has an unusual orientation. Choose a copy saved upright.",
+        )
     return (angle // 90) % 4
 
 
@@ -138,7 +158,7 @@ class Clip:
 
     def undo_follow(self):
         if not self.corrections:
-            raise ValueError("No correction to undo")
+            raise Notice("No correction to undo", "There is no tracked box to undo.")
         start, seed = self.corrections.pop()
         k = len(self.tracks) - 1
         self.tracks.pop()
@@ -146,6 +166,11 @@ class Clip:
         self.issues = [r for r in self.issues if r["track"] != k]
         self.manual.setdefault(start, []).append(seed)
         self.changed()
+
+    def has_edits(self):
+        return any(k not in self.disabled for k in range(len(self.tracks))) or any(
+            self.manual.values()
+        )
 
     def boxes(self, i):
         return [
@@ -172,14 +197,20 @@ class Clip:
             != 1
             or v["disposition"]["attached_pic"]
         ):
-            raise ValueError("Select a file with one primary video stream")
+            raise Notice(
+                "Select a file with one primary video stream",
+                "Choose a video with one main picture. This file may contain multiple camera views.",
+            )
         tracker = Tracker()
         self.pts.clear()
         with open_video(self.path) as src:
             for i, f in enumerate(src.decode(video=0)):
                 stop()
                 if f.pts is None or (i and f.pts <= self.pts[-1]):
-                    raise ValueError("Missing or non-monotonic timestamps")
+                    raise Notice(
+                        "Missing or non-monotonic timestamps",
+                        "The frames are out of order or missing timing information. Try a fresh copy of the video.",
+                    )
                 self.pts.append(f.pts)
                 rgb = upright(f, self.turns)
                 tracker.add(
@@ -190,7 +221,10 @@ class Clip:
                 )
                 progress(min(0.99, (i + 1) / int(v.get("nb_frames", i + 2))))
         if not self.pts:
-            raise ValueError("No video frames")
+            raise Notice(
+                "No video frames",
+                "No frames could be read. Check that the video plays, then try another copy.",
+            )
         self.tracks = tracker.finish(len(self.pts))
         self.issues = tracker.issues
         self.changed()
@@ -199,10 +233,16 @@ class Clip:
     def track_forward(self, start, stop, progress, end=None):
         """Promote one correction to a track only after tracking succeeds."""
         if self.signature() != self.stamp:
-            raise ValueError("Original changed. Scan again.")
+            raise Notice(
+                "Original changed. Scan again.",
+                "The original video changed. Open it again and review your edits.",
+            )
         end = len(self.pts) - 1 if end is None else end
         if not start < end < len(self.pts):
-            raise ValueError("Choose a later end frame within this clip")
+            raise Notice(
+                "Choose a later end frame within this clip",
+                "Choose an end frame after the current frame and within this video.",
+            )
         seed = self.manual[start][-1]
         tracker = Tracker()
         tracker.scene_start = start
@@ -214,7 +254,10 @@ class Clip:
                 if f.pts < self.pts[start]:
                     continue
                 if i >= len(self.pts) or f.pts != self.pts[i]:
-                    raise ValueError("Frame unavailable. Scan again.")
+                    raise Notice(
+                        "Frame unavailable. Scan again.",
+                        "This frame could not be read. Open the video again.",
+                    )
                 tracker.add(
                     i,
                     [seed] if i == start else [],
@@ -227,7 +270,10 @@ class Clip:
                 i += 1
         stop()
         if not tracker.tracks or len(tracker.tracks[0]) < 2:
-            raise ValueError("Could not extend this box. The original box was kept.")
+            raise Notice(
+                "Could not extend this box. The original box was kept.",
+                "The box could not be tracked. Your box is still here. Try a clearer frame.",
+            )
         track = tracker.tracks[0]
         self.issues.extend(dict(r, track=len(self.tracks)) for r in tracker.issues)
         self.corrections.append((start, seed))
@@ -238,9 +284,12 @@ class Clip:
 
     def preview(self, i, block):
         if not 0 <= i < len(self.pts):
-            raise ValueError("Invalid frame")
+            raise Notice("Invalid frame", "Select a frame within the video.")
         if self.signature() != self.stamp:
-            raise ValueError("Original changed. Scan again.")
+            raise Notice(
+                "Original changed. Scan again.",
+                "The original video changed. Open it again and review your edits.",
+            )
         with open_video(self.path) as src:
             src.seek(self.pts[i], stream=src.streams.video[0], backward=True)
             for f in src.decode(video=0):
@@ -256,7 +305,9 @@ class Clip:
                     if scale < 1:
                         rgb = cv2.resize(rgb, None, fx=scale, fy=scale)
                     return cv2.imencode(".jpg", rgb[:, :, ::-1])[1].tobytes()
-        raise ValueError("Frame unavailable")
+        raise Notice(
+            "Frame unavailable", "That frame could not be shown. Try a nearby frame."
+        )
 
 
 def hdr(path, stop):
@@ -347,10 +398,9 @@ def priming(path, stop):
 def free_space(folder, need, stage):
     available = shutil.disk_usage(folder).free
     required = need + 16 * 1024**2
-    summary = f"{stage} · {math.ceil(required / 1024**2)} MiB needed, {available // 1024**2} MiB available"
     if available < required:
-        raise OSError("Insufficient disk space. " + summary)
-    return summary
+        raise SpaceNeeded(required, available)
+    return stage
 
 
 def stage(progress, stop, label):
@@ -419,7 +469,10 @@ def reference(frame, boxes, block, turns, luma_only=False):
             ]
             patch = expected[roi]
             if not patch.size:
-                raise ValueError("Empty mosaic region")
+                raise Notice(
+                    "Empty mosaic region",
+                    "A box covers no pixels. Redraw it inside the picture and export again.",
+                )
             cols = max(1, round(frame.width * w / block))
             rows = max(1, round(frame.height * h / block))
             small = cv2.resize(patch, (cols, rows), interpolation=cv2.INTER_AREA)
@@ -442,7 +495,10 @@ def render(frame, boxes, block, turns, i):
         zip(samples(frame), expected, strict=True)
     ):
         if not np.array_equal(actual, wanted):
-            raise ValueError(f"Incorrect mosaic at frame {i + 1}, plane {n}")
+            raise Notice(
+                f"Incorrect mosaic at frame {i + 1}, plane {n}",
+                f"Pixelation could not be applied on frame {i + 1}. Review the boxes there before trying again.",
+            )
 
 
 def verify_regions(original, result, boxes, block, turns, i):
@@ -465,8 +521,9 @@ def verify_regions(original, result, boxes, block, turns, i):
         if area < 256 or signal < 4:
             uncertain = True
         elif untouched < edited * 0.55 and edited - untouched > signal * 0.45:
-            raise ValueError(
-                f"Missing mosaic at frame {i + 1} (output resembles source)"
+            raise Notice(
+                f"Missing mosaic at frame {i + 1} (output resembles source)",
+                f"Frame {i + 1} may still show an uncovered face. Review its boxes and export again.",
             )
         elif edited >= untouched * 0.85:
             uncertain = True
@@ -513,7 +570,10 @@ def bitrate(clip, stop):
 def encode(clip, path, block, stop, progress):
     v = video(clip.info)
     if v.get("field_order", "progressive") not in ("progressive", "unknown"):
-        raise ValueError("Interlaced export is unsupported")
+        raise Notice(
+            "Interlaced export is unsupported",
+            "This video uses interlaced frames. Choose a progressive copy to edit.",
+        )
     codec = {
         "h264": "libx264",
         "hevc": "libx265",
@@ -521,7 +581,10 @@ def encode(clip, path, block, stop, progress):
         "vp9": "libvpx-vp9",
     }.get(v["codec_name"])
     if not codec or not re.fullmatch(r"yuvj?(420|422|444)p(10le|12le)?", v["pix_fmt"]):
-        raise ValueError(f"Unsupported export: {v['codec_name']} / {v['pix_fmt']}")
+        raise Notice(
+            f"Unsupported export: {v['codec_name']} / {v['pix_fmt']}",
+            "This video format cannot be exported with edits. Try a different MP4 or MOV copy.",
+        )
     with open_video(clip.path) as src, av.open(str(path), "w") as dst:
         source = src.streams.video[0]
         tb = source.time_base
@@ -564,7 +627,10 @@ def encode(clip, path, block, stop, progress):
                 or f.format.name != out.pix_fmt
                 or (f.width, f.height) != (out.width, out.height)
             ):
-                raise ValueError("Video format or timing changed")
+                raise Notice(
+                    "Video format or timing changed",
+                    "The picture format or timing changed. Reopen the original and try again.",
+                )
             # Never mutate a decoder reference frame used by subsequent frames.
             f.make_writable()
             render(f, clip.boxes(i), block, clip.turns, i)
@@ -657,7 +723,10 @@ def tags(path, stop):
                 buf = buf.lstrip()
                 if symbol and buf:
                     if not buf.startswith(symbol):
-                        raise ValueError("Invalid metadata record")
+                        raise Notice(
+                            "Invalid metadata record",
+                            "The video details could not be read. Try a fresh copy.",
+                        )
                     buf = buf[1:]
                     return
                 if not symbol and buf:
@@ -671,7 +740,10 @@ def tags(path, stop):
                             return value
                 line = output.readline(8 * 1024**2)
                 if not line or len(buf) + len(line) > 8 * 1024**2:
-                    raise ValueError("Incomplete or oversized metadata record")
+                    raise Notice(
+                        "Incomplete or oversized metadata record",
+                        "Some video details could not be checked. Try a fresh copy.",
+                    )
                 buf += line.decode("utf-8")
 
         take("[")
@@ -768,9 +840,15 @@ def verify(clip, target, stop, reencoded, block=32):
         "color_primaries",
     ):
         if a.get(k) != b.get(k):
-            raise ValueError(f"Changed {k}: {a.get(k)} → {b.get(k)}")
+            raise Notice(
+                f"Changed {k}: {a.get(k)} → {b.get(k)}",
+                "The picture settings or frame timing changed. The copy was not saved. Try another source copy.",
+            )
     if rotation(a) != rotation(b):
-        raise ValueError("Rotation changed")
+        raise Notice(
+            "Rotation changed",
+            "The picture rotated during export. Try a copy saved upright.",
+        )
 
     def tracks(data):
         return [
@@ -779,39 +857,54 @@ def verify(clip, target, stop, reencoded, block=32):
         ]
 
     if tracks(clip.info) != tracks(after):
-        raise ValueError(
-            f"Stream layout changed from {tracks(clip.info)} to {tracks(after)}"
+        raise Notice(
+            f"Stream layout changed from {tracks(clip.info)} to {tracks(after)}",
+            "Some audio, captions or other tracks changed. The copy was not saved. Try another source copy.",
         )
     if clip.info["chapters"] != after["chapters"]:
-        raise ValueError("Chapter table changed")
+        raise Notice(
+            "Chapter table changed",
+            "The chapters changed during export. Try a fresh copy of the original.",
+        )
     if (
         reencoded
         and a["codec_name"] in {"hevc", "av1", "vp9"}
         and hdr(clip.path, stop) != hdr(target, stop)
     ):
-        raise ValueError("HDR10 mastering or content light metadata changed")
+        raise Notice(
+            "HDR10 mastering or content light metadata changed",
+            "The brightness or color information changed. Try a different copy of the original.",
+        )
     original = payloads(clip.path, stop)
     copied = payloads(target, stop)
     for index, (count, content, timing) in original.items():
         other = copied.get(index)
         if not other or other[:2] != (count, content):
-            raise ValueError(
-                f"Track {index} packet count or payload changed (expected {count} packets)"
+            raise Notice(
+                f"Track {index} packet count or payload changed (expected {count} packets)",
+                "Some audio, captions or other data changed during export. Try a fresh copy of the original.",
             )
         if other[2] != timing:
-            raise ValueError(
-                f"Track {index} timing changed (timestamps, duration or priming)"
+            raise Notice(
+                f"Track {index} timing changed (timestamps, duration or priming)",
+                "A track fell out of sync. The copy was not saved. Try a fresh copy of the original.",
             )
     if any(s["codec_type"] == "audio" for s in clip.info["streams"]) and priming(
         clip.path, stop
     ) != priming(target, stop):
-        raise ValueError("Audio timing changed (skip samples or discard padding)")
+        raise Notice(
+            "Audio timing changed (skip samples or discard padding)",
+            "The sound could be out of sync. Try a different copy of the original.",
+        )
     if any(
         s.get("codec_tag_string") == "mebx" for s in clip.info["streams"]
     ) and quicktime.descriptions(clip.path, stop) != quicktime.descriptions(
         target, stop
     ):
-        raise ValueError("Apple timed metadata descriptions changed")
+        raise Notice(
+            "Apple timed metadata descriptions changed",
+            "The video’s timed information changed. Try a fresh copy of the original.",
+        )
     uncertain = 0
     with open_video(target) as dst, open_video(clip.path) as src:
         frames = src.decode(video=0)
@@ -819,31 +912,45 @@ def verify(clip, target, stop, reencoded, block=32):
         for f in dst.decode(video=0):
             stop()
             if count >= len(clip.pts):
-                raise ValueError("Extra video frame")
+                raise Notice(
+                    "Extra video frame",
+                    "The export added a frame. Reopen the original and try again.",
+                )
             if f.pts != clip.pts[count]:
-                raise ValueError(
-                    f"Frame {count + 1} timestamp changed from {clip.pts[count]} to {f.pts}"
+                raise Notice(
+                    f"Frame {count + 1} timestamp changed from {clip.pts[count]} to {f.pts}",
+                    f"The timing changed at frame {count + 1}. Reopen the original and try again.",
                 )
             if reencoded:
                 before = next(frames, None)
                 if before is None or before.pts != f.pts:
-                    raise ValueError(f"Source frame {count + 1} unavailable")
+                    raise Notice(
+                        f"Source frame {count + 1} unavailable",
+                        f"Frame {count + 1} could not be read. Check that the original plays through that point.",
+                    )
                 uncertain += verify_regions(
                     before, f, clip.boxes(count), block, clip.turns, count
                 )
             count += 1
         if count != len(clip.pts):
-            raise ValueError("Frame count changed")
+            raise Notice(
+                "Frame count changed",
+                "The export lost frames. Reopen the original and try again.",
+            )
         # Adjacent PTS pairs determine display spans. Check the last sample
         # separately because an edit list can round stream.duration.
         start = clip.pts[0]
         expected = video_duration(a, count, src.streams.video[0].duration)
         actual = video_duration(b, count, dst.streams.video[0].duration)
         if expected is None or actual is None:
-            raise ValueError("Missing video sample span")
+            raise Notice(
+                "Missing video sample span",
+                "The video length could not be checked. Try a fresh copy.",
+            )
         if expected != actual:
-            raise ValueError(
-                f"Last sample end changed from {start + expected} to {start + actual}"
+            raise Notice(
+                f"Last sample end changed from {start + expected} to {start + actual}",
+                "The last frame changed length. Try a different copy of the original.",
             )
     return uncertain
 
@@ -880,7 +987,10 @@ def dates(path, stat):
 
 def export(clip, block, stop, progress):
     if clip.signature() != clip.stamp:
-        raise ValueError("Original changed. Scan again.")
+        raise Notice(
+            "Original changed. Scan again.",
+            "The original video changed. Open it again and review your edits.",
+        )
     # Normalize the parent first, including Windows short path aliases.
     folder = clip.path.parent.resolve(strict=True) / "pixelated"
     if (
@@ -888,7 +998,10 @@ def export(clip, block, stop, progress):
         or folder.is_junction()
         or (folder.exists() and folder.resolve() != folder)
     ):
-        raise ValueError("Unsafe output directory")
+        raise Notice(
+            "Unsafe output directory",
+            "Choose a folder where pixelated is a regular folder, not a shortcut or link.",
+        )
     folder.mkdir(exist_ok=True)
     final = folder / clip.path.name
     if final.exists():
@@ -898,9 +1011,7 @@ def export(clip, block, stop, progress):
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         reencoded = False
         target = Path(temp) / final.name
-        if any(k not in clip.disabled for k in range(len(clip.tracks))) or any(
-            clip.manual.values()
-        ):
+        if clip.has_edits():
             encoded = Path(temp) / "encoded.mp4"
             if target == encoded:
                 encoded = Path(temp) / "other.mp4"
@@ -984,10 +1095,16 @@ def export(clip, block, stop, progress):
             os.name == "nt"
             and abs(written.st_birthtime_ns - stat.st_birthtime_ns) > 2_000_000_000
         ):
-            raise ValueError("Filesystem dates changed")
+            raise Notice(
+                "Filesystem dates changed",
+                "The copy could not keep the original file dates. Try a different drive.",
+            )
         stop()
         if clip.signature() != clip.stamp or clip.revision != revision:
-            raise ValueError("Original or edits changed during export")
+            raise Notice(
+                "Original or edits changed during export",
+                "The video or edits changed during export. Reopen the video and check your edits.",
+            )
         if os.name == "nt":
             target.rename(final)  # Windows rename fails if the destination exists.
         else:

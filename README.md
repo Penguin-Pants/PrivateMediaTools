@@ -52,7 +52,7 @@ For installation without internet, prepare the installers and a wheel directory 
 .\.venv\Scripts\python.exe app.py
 ```
 
-The launcher opens the browser at `local-video-pixelator-index.html`. If necessary, paste the private URL printed in the terminal into Chrome or Edge. Keep this URL private. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards edits and reports. Closing the browser alone does not stop a job.
+The launcher opens the browser at `local-video-pixelator-index.html`. If the editor does not open, check that Chrome or Edge is enabled and restart Pixelator. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards edits and reports. Closing the browser alone does not stop a job.
 
 On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV runtime libraries installed. Create the environment with `python3.12 -m venv .venv`, run `source .venv/bin/activate`, then `python -m pip install -r requirements.txt`. Launch with `python app.py`.
 
@@ -60,7 +60,7 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 
 1. Click **Open video** and choose one MP4 or MOV. Only that file is scanned. Keep it in place during the session.
 2. Review the timeline. Use the frame buttons for precise edits. Playback is a silent JPEG preview and can run slower than real time. HDR colors in the preview are approximate.
-3. Every new face track starts enabled. Click its timestamp to jump to the beginning. Clear the checkbox to expose that track. To cover a miss, choose **Add box** and drag over the face. For a one-frame correction, leave the box in place or click **Undo box** to remove it. To follow a missed face, draw a snug box, set **Track through frame** to the last frame you want included and click **Track forward**. Preview the result and use **Undo tracked box** to restore the seed. Tracking may stop early if the subject disappears. The most recent box becomes a padded face track you can toggle. Click **Ends** to review the first frame after a track stops.
+3. Every new face track starts enabled. Click its timestamp to jump to the beginning. Clear the checkbox to expose that track. To cover a miss, choose **Add box** and drag over the face. For a one-frame correction, leave the box in place or click **Undo box** to remove it. To follow a missed face, draw a snug box, set **Track through frame** to the last frame you want included and click **Track forward**. Preview the result and use **Undo tracked box** to restore the seed. Tracking may stop early if the subject disappears. The most recent box becomes a padded face track you can toggle. Click **Ends at** to review the first frame after a track stops.
 4. Adjust **Block size** in source pixels and click **Export video**. With no enabled boxes, the app copies the file byte for byte. Cancel discards unfinished output.
 5. Find the result in the original video's `pixelated/` subfolder with the same filename. Existing outputs are never replaced. Review metadata differences before opening another video.
 
