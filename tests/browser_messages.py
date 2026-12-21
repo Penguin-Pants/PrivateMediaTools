@@ -72,7 +72,7 @@ def exercise(page, url, path):
         page.click("#start")
         text("#tracks", "No faces found")
     page.wait_for_selector("#screen")
-    assert "discards" in dialogs[-1]
+    assert "Open another video" in dialogs[-1]
     page.click("#play")
     page.wait_for_timeout(120)
     page.evaluate("pause()")
@@ -256,9 +256,15 @@ def exercise(page, url, path):
     second = path.with_name("Copy.mov")
     second.write_bytes(path.read_bytes())
     app.app.state.file_picker = lambda: str(second)
+    page.click("#pick")
+    text("#status", "Restored local edits")
+    page.wait_for_selector("#problem")
+    text("#problem", "1 section needs")
+    page.click("#forget")
+    page.wait_for_selector("#forget", state="hidden")
     with patch("media.detect", return_value=[(0.1, 0.1, 0.25, 0.25)]):
         page.click("#pick")
-        text("#status", "selected")
+        text("#status", "Scan complete. Check which faces are selected")
 
     def delayed_export(*args):
         time.sleep(0.8)
@@ -283,6 +289,7 @@ def exercise(page, url, path):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+        os.environ["LOCALAPPDATA"] = folder
         path = Path(folder) / "Demo.mov"
         subprocess.run(
             [

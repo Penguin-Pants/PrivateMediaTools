@@ -1,4 +1,4 @@
-"""One private, ephemeral editing session on loopback."""
+"""One private, local editing session on loopback."""
 
 import errno
 import json
@@ -20,6 +20,7 @@ try:
     from pydantic import BaseModel, Field
     from starlette.exceptions import HTTPException as StarletteHTTPException
 
+    import recovery
     from media import Clip, Notice, SpaceNeeded, export, run, video
     from quicktime import MovieError
     from tracking import full_range_detector
@@ -234,6 +235,8 @@ def work(action, block, frame=0, end=None):
                     clips[:] = [clip]
                 job["message"] = "Looking for faces"
                 clip.scan(detector, check, progress)
+                job["message"] = "Checking for saved edits"
+                recovery.load(clip, check)
         else:
             if len(clips) != 1 or clips[0].status not in ("Ready", "Export failed"):
                 raise Notice(
@@ -245,11 +248,14 @@ def work(action, block, frame=0, end=None):
                 clip.error = ""
             if action == "follow":
                 end = clip.track_forward(frame, check, progress, end)
+                recovery.save(clip, frame, block)
                 job.update(
                     progress=1,
                     message=f"Added Face {len(clip.tracks)} through frame {end + 1}. Check that the box follows the right person.",
                 )
                 return
+            if clip.pts and frame < len(clip.pts):
+                recovery.save(clip, frame, block)
             job["message"] = "Checking space for the export"
             export(clip, block, check, progress)
         clip.error = ""
@@ -259,6 +265,10 @@ def work(action, block, frame=0, end=None):
                 if clip.tracks
                 else "Scan complete. No faces found. Use Add box to cover a face."
             )
+            if clip.saved:
+                message = (
+                    "Restored local edits. Check the selected faces before exporting."
+                )
         elif not clip.has_edits():
             message = "Saved an unchanged copy in the pixelated folder. All faces remain visible."
         else:
@@ -357,6 +367,10 @@ def command(action: str, e: Edit):
         if action == "info":
             return {
                 "revision": c.revision,
+                "saved": c.saved,
+                "saveError": c.save_error,
+                "frame": c.frame,
+                "block": c.block,
                 "issues": [
                     {
                         "track": r["track"],
@@ -380,6 +394,21 @@ def command(action: str, e: Edit):
             raise PublicHTTP(
                 400, "This frame is outside the video. Choose a frame on the timeline."
             )
+        if action == "forget":
+            try:
+                recovery.delete(c)
+            except OSError as exc:
+                raise PublicHTTP(
+                    409,
+                    "Cannot delete saved edits. Check folder permissions and try again.",
+                ) from exc
+            return {}
+        if action == "settings" and c.status != "Exported":
+            recovery.save(c, e.frame, e.block)
+            return {"saved": c.saved, "error": c.save_error}
+        if action == "position":
+            recovery.save(c, e.frame, e.block, position_only=True)
+            return {"error": c.save_error}
         if action == "preview":
             try:
                 return Response(c.preview(e.frame, e.block), media_type="image/jpeg")
@@ -399,6 +428,7 @@ def command(action: str, e: Edit):
             c.manual.setdefault(e.frame, []).append(e.box)
         elif action == "undoTrack" and c.corrections:
             c.undo_follow()
+            recovery.save(c, e.frame, e.block)
             return {}
         elif action == "undo" and c.manual.get(e.frame):
             c.manual[e.frame].pop()
@@ -408,6 +438,7 @@ def command(action: str, e: Edit):
                 "That edit is unavailable. Check the frame and selected face, then try again.",
             )
         c.changed()
+        recovery.save(c, e.frame, e.block)
         return {}
 
 

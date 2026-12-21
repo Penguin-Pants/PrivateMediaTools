@@ -52,7 +52,7 @@ For installation without internet, prepare the installers and a wheel directory 
 .\.venv\Scripts\python.exe app.py
 ```
 
-The launcher opens the browser at `local-video-pixelator-index.html`. If the editor does not open, check that Chrome or Edge is enabled and restart Pixelator. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards edits and reports. Closing the browser alone does not stop a job.
+The launcher opens the browser at `local-video-pixelator-index.html`. If the editor does not open, check that Chrome or Edge is enabled and restart Pixelator. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards the session report. Closing the browser alone does not stop a job.
 
 On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV runtime libraries installed. Create the environment with `python3.12 -m venv .venv`, run `source .venv/bin/activate`, then `python -m pip install -r requirements.txt`. Launch with `python app.py`.
 
@@ -91,3 +91,14 @@ The full-range sparse model in `models/` comes from the MediaPipe 0.10.21 distri
 ## Development
 
 See the [Codex reliability implementation plan](docs/pixelator-reliability-plan.md) and its validation record.
+
+### Local recovery
+
+Reopen the same movie to resume after scanning. Edits and exports save face boxes,
+selections, tracking corrections, block size and timeline position under
+`%LOCALAPPDATA%\Pixelator\Projects` on Windows or `~/.local/share/Pixelator/Projects`
+on Linux. The file contents identify the movie. Identical copies share the same
+project. These local files contain sensitive tracking positions. They stay until
+you choose **Delete saved edits** or remove the Projects directory with the app
+closed. Deleting a snapshot keeps the current session open. The next edit or
+export saves a new snapshot. A failed save leaves the in-memory edits available.

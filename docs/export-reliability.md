@@ -27,3 +27,5 @@ Phase 3. Restore matching copied sample timelines without replacing chunk offset
 Phase 4. Diagnose timing changes and retry assembly once using the encoded picture. Checked with test_retry_uses_one_encode and test_offset.
 
 Phase 5. Check source structure on open and rehearse complex tracks before encoding. Checked with test_preflight_stops_before_encode and test_full_export.
+
+Phase 6. Save and restore edits locally for content-matched originals. Checked with test_recovery, test_clip_selection and Chrome 159.

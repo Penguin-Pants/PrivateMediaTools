@@ -149,6 +149,11 @@ class Clip:
     timeline: tuple = ()
     audio_digest: bytes = b""
     diagnostic: dict = field(default_factory=dict)
+    project: Path | None = None
+    saved: bool = False
+    save_error: str = ""
+    block: int = 32
+    frame: int = 0
 
     def changed(self):
         self.revision = uuid.uuid4().hex
