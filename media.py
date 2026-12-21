@@ -204,6 +204,8 @@ class Clip:
                 "Select a file with one primary video stream",
                 "Choose a video with one main picture. This file may contain multiple camera views.",
             )
+        # No writes on open. Defer rehearsal until an edited export is requested.
+        self.timeline = quicktime.timeline(self.path, stop)
         tracker = Tracker()
         self.pts.clear()
         with open_video(self.path) as src:
@@ -686,7 +688,7 @@ def encode(clip, path, block, stop, progress):
         mux(out.encode())
 
 
-def remux(clip, encoded, target, stop, physical=False):
+def remux(clip, encoded, target, stop, physical=False, rehearsal=False):
     v = video(clip.info)
     # Keep the primary video in its original slot, including files with audio first.
     maps = ["-map", "1:v:0", "-map", "0", "-map", "-0:v:0"]
@@ -727,7 +729,7 @@ def remux(clip, encoded, target, stop, physical=False):
         "-c",
         "copy",
         "-tag:v:0",
-        tag,
+        "avc1" if rehearsal else tag,
         "-avoid_negative_ts",
         "disabled",
         "-movie_timescale",
@@ -1073,6 +1075,51 @@ def dates(path, stat):
         )
 
 
+def rehearse(clip, folder, stop, progress):
+    scale, tracks = clip.timeline
+    streams = clip.info["streams"]
+    risky = (
+        scale != 1000
+        or len(streams) > 2
+        or any(t["edits"] > 1 for t in tracks)
+        or any(
+            s.get("start_pts", 0) or s.get("codec_tag_string") in ("apac", "mebx")
+            for s in streams
+        )
+    )
+    if len(streams) < 2 or not risky:
+        return False
+    stage(progress, stop, "Checking compatibility")
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        blank = Path(temp) / "blank.mp4"
+        target = Path(temp) / ("trial" + clip.path.suffix)
+        run(
+            stop,
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=32x32:r=1:d=1",
+            "-c:v",
+            "libx264",
+            blank,
+        )
+        for physical in (False, True):
+            remux(clip, blank, target, stop, physical, rehearsal=True)
+            quicktime.repair(clip.path, target, stop)
+            restore_tracks(clip, target, stop)
+            try:
+                verify_copied(clip, target, stop)
+                return physical
+            except TrackMismatch:
+                if physical:
+                    raise
+                target.unlink()
+
+
 def assemble(clip, encoded, target, stop, progress, physical):
     folder = target.parent
     stat = clip.path.stat()
@@ -1142,16 +1189,18 @@ def export(clip, block, stop, progress):
         target = Path(temp) / final.name
         reencoded = clip.has_edits()
         if reencoded:
-            clip.timeline = quicktime.timeline(clip.path, stop)
+            clip.timeline = clip.timeline or quicktime.timeline(clip.path, stop)
             if any(s["codec_type"] == "audio" for s in clip.info["streams"]):
                 clip.audio_digest = priming(clip.path, stop)
             encoded = Path(temp) / "encoded.mp4"
             if target == encoded:
                 encoded = Path(temp) / "other.mp4"
+            free_space(folder, 3 * stat.st_size, "Encoding")
+            preferred = rehearse(clip, folder, stop, progress)
             stage(progress, stop, free_space(folder, 3 * stat.st_size, "Encoding"))
             encode(clip, encoded, block, stop, progress)
-            for physical in (False, True):
-                if physical:
+            for retry, physical in enumerate((preferred, not preferred)):
+                if retry:
                     stage(progress, stop, "Recovering timing")
                     target.unlink()
                 assemble(clip, encoded, target, stop, progress, physical)
@@ -1161,7 +1210,7 @@ def export(clip, block, stop, progress):
                     uncertain = verify(clip, target, stop, True, block)
                     break
                 except TrackMismatch:
-                    if physical:
+                    if retry:
                         raise
             encoded.unlink()
         else:

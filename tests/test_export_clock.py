@@ -73,3 +73,16 @@ class Clock(unittest.TestCase):
             media.export(clip, 32, noop, noop)
             self.assertEqual(verify.call_count, 2)
             encode.assert_called_once()
+
+    def test_preflight_stops_before_encode(self):
+        clip = self.clip()
+        with (
+            patch(
+                "media.verify_copied",
+                side_effect=media.TrackMismatch("timing", "Timing changed"),
+            ),
+            patch("media.encode", wraps=media.encode) as encode,
+        ):
+            with self.assertRaises(media.TrackMismatch):
+                media.export(clip, 32, noop, noop)
+            encode.assert_not_called()
