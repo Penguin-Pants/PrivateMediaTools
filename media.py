@@ -146,6 +146,14 @@ class Clip:
     revision: str = field(default_factory=lambda: uuid.uuid4().hex)
     issues: list = field(default_factory=list)
     corrections: list = field(default_factory=list)
+    timeline: tuple = ()
+    audio_digest: bytes = b""
+    diagnostic: dict = field(default_factory=dict)
+    project: Path | None = None
+    saved: bool = False
+    save_error: str = ""
+    block: int = 32
+    frame: int = 0
 
     def changed(self):
         self.revision = uuid.uuid4().hex
@@ -225,6 +233,7 @@ class Clip:
                 "No video frames",
                 "No frames could be read. Check that the video plays, then try another copy.",
             )
+        self.timeline = quicktime.timeline(self.path, stop)
         self.tracks = tracker.finish(len(self.pts))
         self.issues = tracker.issues
         self.changed()
@@ -361,7 +370,7 @@ def hdr(path, stop):
 
 def priming(path, stop):
     # PyAV 16 exposes the side-data type but not the skip/discard values.
-    digest = hashlib.sha256()
+    digests = {}
     with tempfile.TemporaryFile() as output:
         run(
             stop,
@@ -391,7 +400,13 @@ def priming(path, stop):
                 continue
             counts[index] = counts.get(index, 0) + 1
             if len(fields) > 1 and any(fields[1:]):
-                digest.update(repr((index, counts[index], fields[1:])).encode())
+                digests.setdefault(index, hashlib.sha256()).update(
+                    repr((counts[index], fields[1:])).encode()
+                )
+    # Physical interleaving may change while each individual track stays intact.
+    digest = hashlib.sha256()
+    for index in sorted(digests):
+        digest.update(index + b":" + digests[index].digest())
     return digest.digest()
 
 
@@ -419,9 +434,12 @@ def packet_time(packet):
     return tuple(seconds(v) for v in (packet.pts, packet.dts, packet.duration))
 
 
-def payloads(path, stop):
+def payloads(path, stop, physical=False):
     """Bound memory independently of interleaving and number of packets."""
-    with open_video(path) as container:
+    raw = {"protocol_whitelist": "file", "ignore_editlist": "1"}
+    with (
+        av.open(str(path), format="mov", options=raw) if physical else open_video(path)
+    ) as container:
         streams = [
             s for s in container.streams if s.index != container.streams.video[0].index
         ]
@@ -442,6 +460,41 @@ def payloads(path, stop):
                     if side.data_type == "skip_samples":
                         timing.update(b"skip_samples")
         return {i: (counts[i], d.digest(), t.digest()) for i, (d, t) in data.items()}
+
+
+def restore_tracks(clip, target, stop):
+    scale, source = clip.timeline
+    clock, result = quicktime.timeline(target, stop)
+    if (
+        scale != clock
+        or len(source) != len(result)
+        or len(source) != len(clip.info["streams"])
+    ):
+        return
+    candidates = []
+    for i, (before, after) in enumerate(zip(source, result)):
+        if i == video(clip.info)["index"] or not before["samples"]:
+            continue
+        if before["scale"] != after["scale"] or before["samples"] != after["samples"]:
+            continue
+        if any(
+            before.get(k) != after.get(k)
+            for k in ("duration", "length", "elst", "stts", "ctts")
+        ):
+            candidates.append(i)
+    if not candidates:
+        return
+    for path, tracks in [(clip.path, source), (target, result)]:
+        with open_video(path) as container:
+            if [s.id for s in container.streams] != [t["id"] for t in tracks]:
+                return
+    left, right = payloads(clip.path, stop, True), payloads(target, stop, True)
+    eligible = [
+        i
+        for i in candidates
+        if i in left and i in right and left[i][0] and left[i][:2] == right[i][:2]
+    ]
+    quicktime.restore_timing(clip.path, target, eligible, stop)
 
 
 def samples(frame):
@@ -645,7 +698,7 @@ def encode(clip, path, block, stop, progress):
         mux(out.encode())
 
 
-def remux(clip, encoded, target, stop):
+def remux(clip, encoded, target, stop, physical=False, rehearsal=False):
     v = video(clip.info)
     # Keep the primary video in its original slot, including files with audio first.
     maps = ["-map", "1:v:0", "-map", "0", "-map", "-0:v:0"]
@@ -670,6 +723,7 @@ def remux(clip, encoded, target, stop):
         "mov",
         "-protocol_whitelist",
         "file",
+        *(["-ignore_editlist", "1"] if physical else []),
         "-i",
         clip.path,
         "-display_rotation:v:0",
@@ -685,9 +739,11 @@ def remux(clip, encoded, target, stop):
         "-c",
         "copy",
         "-tag:v:0",
-        tag,
+        "avc1" if rehearsal else tag,
         "-avoid_negative_ts",
         "disabled",
+        "-movie_timescale",
+        str((clip.timeline or quicktime.timeline(clip.path, stop))[0]),
         "-video_track_timescale",
         str(Fraction(v["time_base"]).denominator),
         "-movflags",
@@ -823,6 +879,73 @@ class Report:
         }
 
 
+class TrackMismatch(Notice):
+    pass
+
+
+def timing_difference(clip, target, index, stop):
+    def times(container):
+        for packet in container.demux(container.streams[index]):
+            stop()
+            if packet.size:
+                yield [str(v) for v in packet_time(packet)] + [
+                    any(
+                        side.data_type == "skip_samples"
+                        for side in packet.iter_sidedata()
+                    )
+                ]
+
+    i = 0
+    report = {"track_type": clip.info["streams"][index]["codec_type"], "affected": 0}
+    with open_video(clip.path) as source, open_video(target) as copy:
+        for i, (before, after) in enumerate(
+            zip(times(source), times(copy), strict=True), 1
+        ):
+            if i == 1:
+                report["start"] = [before, after]
+            report["end"] = [before, after]
+            if before != after:
+                report.setdefault("first_difference", [i, before, after])
+                report["affected"] += 1
+    report["pattern"] = (
+        "all"
+        if report["affected"] == i
+        else "isolated"
+        if report["affected"] == 1
+        else "partial"
+    )
+    return report
+
+
+def verify_copied(clip, target, stop):
+    original = payloads(clip.path, stop)
+    copied = payloads(target, stop)
+    for index, (count, content, timing) in original.items():
+        other = copied.get(index)
+        if not other or other[:2] != (count, content):
+            clip.diagnostic.update(
+                expected_packets=count, copied_packets=other[0] if other else 0
+            )
+            raise TrackMismatch(
+                f"Track {index} packet count or payload changed (expected {count} packets)",
+                "Some audio, captions or other data changed during export. Try a fresh copy of the original.",
+            )
+        if other[2] != timing:
+            clip.diagnostic.update(timing_difference(clip, target, index, stop))
+            raise TrackMismatch(
+                f"Track {index} timing changed (timestamps, duration or priming)",
+                "The original timing could not be preserved. No copy was saved. Your original is unchanged.",
+            )
+    if any(s["codec_type"] == "audio" for s in clip.info["streams"]) and (
+        clip.audio_digest or priming(clip.path, stop)
+    ) != priming(target, stop):
+        clip.diagnostic["padding_changed"] = True
+        raise TrackMismatch(
+            "Audio timing changed (skip samples or discard padding)",
+            "The sound could be out of sync. Try a different copy of the original.",
+        )
+
+
 def verify(clip, target, stop, reencoded, block=32):
     after = probe(target, stop)
     a, b = video(clip.info), video(after)
@@ -875,27 +998,7 @@ def verify(clip, target, stop, reencoded, block=32):
             "HDR10 mastering or content light metadata changed",
             "The brightness or color information changed. Try a different copy of the original.",
         )
-    original = payloads(clip.path, stop)
-    copied = payloads(target, stop)
-    for index, (count, content, timing) in original.items():
-        other = copied.get(index)
-        if not other or other[:2] != (count, content):
-            raise Notice(
-                f"Track {index} packet count or payload changed (expected {count} packets)",
-                "Some audio, captions or other data changed during export. Try a fresh copy of the original.",
-            )
-        if other[2] != timing:
-            raise Notice(
-                f"Track {index} timing changed (timestamps, duration or priming)",
-                "A track fell out of sync. The copy was not saved. Try a fresh copy of the original.",
-            )
-    if any(s["codec_type"] == "audio" for s in clip.info["streams"]) and priming(
-        clip.path, stop
-    ) != priming(target, stop):
-        raise Notice(
-            "Audio timing changed (skip samples or discard padding)",
-            "The sound could be out of sync. Try a different copy of the original.",
-        )
+    verify_copied(clip, target, stop)
     if any(
         s.get("codec_tag_string") == "mebx" for s in clip.info["streams"]
     ) and quicktime.descriptions(clip.path, stop) != quicktime.descriptions(
@@ -985,7 +1088,94 @@ def dates(path, stat):
         )
 
 
+def rehearse(clip, folder, stop, progress):
+    scale, tracks = clip.timeline
+    streams = clip.info["streams"]
+    risky = (
+        scale != 1000
+        or len(streams) > 2
+        or any(t["edits"] > 1 for t in tracks)
+        or any(
+            s.get("start_pts", 0) or s.get("codec_tag_string") in ("apac", "mebx")
+            for s in streams
+        )
+    )
+    if len(streams) < 2 or not risky:
+        return False
+    stage(progress, stop, "Checking compatibility")
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        blank = Path(temp) / "blank.mp4"
+        target = Path(temp) / ("trial" + clip.path.suffix)
+        run(
+            stop,
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=s=32x32:r=1:d=1",
+            "-c:v",
+            "libx264",
+            blank,
+        )
+        for physical in (False, True):
+            remux(clip, blank, target, stop, physical, rehearsal=True)
+            quicktime.repair(clip.path, target, stop)
+            restore_tracks(clip, target, stop)
+            try:
+                verify_copied(clip, target, stop)
+                return physical
+            except TrackMismatch:
+                if physical:
+                    raise
+                target.unlink()
+
+
+def assemble(clip, encoded, target, stop, progress, physical):
+    folder = target.parent
+    stat = clip.path.stat()
+    stage(
+        progress,
+        stop,
+        free_space(folder, stat.st_size + encoded.stat().st_size, "Remuxing"),
+    )
+    remux(clip, encoded, target, stop, physical)
+    progress(0.81)
+    # FFmpeg loses the sample description of Apple timed-metadata (mebx) tracks.
+    stage(
+        progress,
+        stop,
+        free_space(folder, target.stat().st_size, "Repairing track headers"),
+    )
+    quicktime.repair(clip.path, target, stop)
+    restore_tracks(clip, target, stop)
+    progress(0.82)
+    stage(
+        progress,
+        stop,
+        free_space(folder, target.stat().st_size, "Copying tags"),
+    )
+    exiftool(
+        stop,
+        "-api",
+        "LargeFileSupport=1",
+        "-overwrite_original",
+        "-TagsFromFile",
+        clip.path,
+        "-all:all",
+        "-Keys:all",
+        "-UserData:all",
+        "-ItemList:all",
+        "-QuickTime:CreateDate",
+        "-QuickTime:ModifyDate",
+        target,
+    )
+
+
 def export(clip, block, stop, progress):
+    clip.diagnostic = {}
     if clip.signature() != clip.stamp:
         raise Notice(
             "Original changed. Scan again.",
@@ -1009,51 +1199,33 @@ def export(clip, block, stop, progress):
     revision = clip.revision
     stat = clip.path.stat()
     with tempfile.TemporaryDirectory(dir=folder) as temp:
-        reencoded = False
         target = Path(temp) / final.name
-        if clip.has_edits():
+        reencoded = clip.has_edits()
+        if reencoded:
+            clip.timeline = clip.timeline or quicktime.timeline(clip.path, stop)
+            if any(s["codec_type"] == "audio" for s in clip.info["streams"]):
+                clip.audio_digest = priming(clip.path, stop)
             encoded = Path(temp) / "encoded.mp4"
             if target == encoded:
                 encoded = Path(temp) / "other.mp4"
+            free_space(folder, 3 * stat.st_size, "Encoding")
+            preferred = rehearse(clip, folder, stop, progress)
             stage(progress, stop, free_space(folder, 3 * stat.st_size, "Encoding"))
             encode(clip, encoded, block, stop, progress)
-            reencoded = True
-            stage(
-                progress,
-                stop,
-                free_space(folder, stat.st_size + encoded.stat().st_size, "Remuxing"),
-            )
-            remux(clip, encoded, target, stop)
+            for retry, physical in enumerate((preferred, not preferred)):
+                if retry:
+                    stage(progress, stop, "Recovering timing")
+                    target.unlink()
+                assemble(clip, encoded, target, stop, progress, physical)
+                stage(progress, stop, "Verifying tracks and frames")
+                progress(0.85)
+                try:
+                    uncertain = verify(clip, target, stop, True, block)
+                    break
+                except TrackMismatch:
+                    if retry:
+                        raise
             encoded.unlink()
-            progress(0.81)
-            # FFmpeg loses the sample description of Apple timed-metadata (mebx) tracks.
-            stage(
-                progress,
-                stop,
-                free_space(folder, target.stat().st_size, "Repairing track headers"),
-            )
-            quicktime.repair(clip.path, target, stop)
-            progress(0.82)
-            stage(
-                progress,
-                stop,
-                free_space(folder, target.stat().st_size, "Copying tags"),
-            )
-            exiftool(
-                stop,
-                "-api",
-                "LargeFileSupport=1",
-                "-overwrite_original",
-                "-TagsFromFile",
-                clip.path,
-                "-all:all",
-                "-Keys:all",
-                "-UserData:all",
-                "-ItemList:all",
-                "-QuickTime:CreateDate",
-                "-QuickTime:ModifyDate",
-                target,
-            )
         else:
             stage(progress, stop, free_space(folder, stat.st_size, "Copying"))
             with clip.path.open("rb") as src, target.open("xb") as dst:
@@ -1061,9 +1233,9 @@ def export(clip, block, stop, progress):
                     stop()
                     dst.write(data)
                     progress(0.8 * dst.tell() / stat.st_size)
-        stage(progress, stop, "Verifying tracks and frames")
-        progress(0.85)
-        uncertain = verify(clip, target, stop, reencoded, block)
+            stage(progress, stop, "Verifying tracks and frames")
+            progress(0.85)
+            uncertain = verify(clip, target, stop, False, block)
         progress(0.96)
         stage(progress, stop, "Comparing metadata and dates")
         dates(target, stat)

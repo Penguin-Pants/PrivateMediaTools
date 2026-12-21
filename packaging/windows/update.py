@@ -11,6 +11,7 @@ UPDATE = DOWNLOADS / "Reliability-update.zip"
 FILES = (
     "app.py",
     "media.py",
+    "recovery.py",
     "tracking.py",
     "quicktime.py",
     "local-video-pixelator-index.html",

@@ -491,6 +491,9 @@
           </div>
           <div id="files"><p>No video loaded</p></div>
           <p id="error" role="alert" hidden></p>
+          <button id="diagnostic" hidden>Save diagnostic report</button>
+          <small id="recovery" role="status"></small>
+          <button id="forget" hidden>Delete saved edits</button>
           <button id="report" hidden>View export report</button>
         </section>
         <section>
@@ -700,8 +703,11 @@
         !files.some((f) => ["Ready", "Export failed"].includes(f.status));
       $("pick").disabled = $("start").disabled = $("block").disabled = busy;
       $("cancel").hidden = $("progress").hidden = !busy;
+      $("diagnostic").hidden = busy || files[index]?.status !== "Export failed";
+      $("forget").hidden = busy || !(info?.saved || info?.saveError);
       $("report").hidden = busy || files[index]?.status !== "Exported";
     }
+    let positionTimer;
     async function show(n) {
       if (!info || busy) return;
       drag = null;
@@ -733,6 +739,12 @@
       img?.close();
       img = pic;
       loaded = frame;
+      clearTimeout(positionTimer);
+      if (info.saved) positionTimer = setTimeout(async () => {
+        if (request !== serial || !info || busy) return;
+        const result = await api("position");
+        if (result.error) $("recovery").textContent = result.error;
+      }, 350);
       screenCanvas.width = img.width;
       screenCanvas.height = img.height;
       ctx.drawImage(img, 0, 0);
@@ -773,6 +785,7 @@
       controls();
       let f = files[i];
       $("title").textContent = f.name;
+      $("recovery").textContent = "";
       $("error").hidden = !f.error;
       $("error").textContent = f.error || "";
       $("report").textContent = "View export report";
@@ -789,6 +802,11 @@
       const data = await api("info");
       if (index !== i || busy || selection !== serial) return;
       info = data;
+      $("recovery").textContent = info.saveError || (info.saved ? "Edits saved on this device" : "");
+      if (!keep && info.saved) {
+        $("block").value = info.block;
+        $("size").textContent = info.block + " px";
+      }
       $("seek").max = info.times.length - 1;
       $("report").textContent = "View export report (" + info.changes + ")";
       function jump(n, text) {
@@ -849,7 +867,7 @@
         $("tracks").append(
           jump(+n, "Frame " + (+n + 1) + " · " + count + (count === 1 ? " drawn box" : " drawn boxes")),
         );
-      await show(keep ? frame : 0);
+      await show(keep ? frame : info.frame ?? 0);
     }
     async function edit(action, data) {
       pause();
@@ -898,7 +916,7 @@
         action === "open" &&
         files.length &&
         !confirm(
-          "Opening another video discards your current edits. Continue?",
+          "Open another video? Only edits saved on this device will be available when you return.",
         )
       )
         return;
@@ -959,12 +977,34 @@
       $("dialog").showModal();
       $("dialog").scrollTop = 0;
     }
+    $("diagnostic").onclick = async () => {
+      const data = await api("diagnostic");
+      const link = document.createElement("a");
+      link.download = "pixelator-diagnostic.json";
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    };
+    $("forget").onclick = async () => {
+      if (!confirm("Delete saved edits for this video? Current edits stay open. Editing or exporting will save them again.")) return;
+      await edit("forget", {});
+    };
     $("report").onclick = () => report(0);
     $("block").oninput = () => {
       $("size").textContent = $("block").value + " px";
       pause();
     };
-    $("block").onchange = () => show(frame);
+    $("block").onchange = async () => {
+      if (!info || busy) return;
+      const current = info;
+      if (files[index]?.status !== "Exported") {
+        const result = await api("settings");
+        if (current !== info) return;
+        info.saved = result.saved;
+        $("recovery").textContent = result.error || "Edits saved on this device";
+      }
+      await show(frame);
+    };
     $("seek").oninput = (e) => {
       pause();
       clearTimeout(seekTimer);

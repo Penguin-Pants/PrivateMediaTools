@@ -208,31 +208,176 @@ def repair(src_path, dst_path, stop=lambda: None):
                     repaired.append(i)
         if not edits:
             return []
-        for parent, delta in growth.items():
-            size = parent.size + delta
-            if parent.header == 16:
-                edits.append(
-                    (parent.start + 8, parent.start + 16, struct.pack(">Q", size))
-                )
-            elif size <= 0xFFFFFFFF:
-                edits.append((parent.start, parent.start + 4, struct.pack(">I", size)))
-            else:
-                raise MovieError("Movie header exceeds 32-bit box capacity")
-        with tempfile.TemporaryFile(dir=os.path.dirname(dst_path)) as tmp:
-            pos = moov.start
-            for start, end, value in sorted(edits, key=lambda edit: edit[:2]):
-                if start < pos:
-                    raise MovieError("Overlapping metadata edits")
-                tmp.writelines(chunks(dst, pos, start, stop))
-                if isinstance(value, bytes):
-                    tmp.write(value)
-                else:
-                    tmp.writelines(chunks(src, value.start, value.end, stop))
-                pos = end
-            tmp.writelines(chunks(dst, pos, moov.end, stop))
-            if tmp.tell() != moov.size + growth[moov]:
-                raise MovieError("Invalid repaired header length")
-            dst.seek(moov.start)
-            dst.writelines(chunks(tmp, 0, tmp.tell(), stop))
-            dst.truncate()
+        rewrite(src, dst, dst_path, moov, edits, growth, stop)
         return repaired
+
+
+def rewrite(src, dst, dst_path, moov, edits, growth, stop):
+    for parent, delta in growth.items():
+        size = parent.size + delta
+        if parent.header == 16:
+            edits.append((parent.start + 8, parent.start + 16, struct.pack(">Q", size)))
+        elif size <= 0xFFFFFFFF:
+            edits.append((parent.start, parent.start + 4, struct.pack(">I", size)))
+        else:
+            raise MovieError("Movie header exceeds 32-bit box capacity")
+    with tempfile.TemporaryFile(dir=os.path.dirname(dst_path)) as tmp:
+        pos = moov.start
+        for start, end, value in sorted(edits, key=lambda edit: edit[:2]):
+            if start < pos:
+                raise MovieError("Overlapping metadata edits")
+            tmp.writelines(chunks(dst, pos, start, stop))
+            if isinstance(value, bytes):
+                tmp.write(value)
+            else:
+                tmp.writelines(chunks(src, value.start, value.end, stop))
+            pos = end
+        tmp.writelines(chunks(dst, pos, moov.end, stop))
+        if tmp.tell() != moov.size + growth.get(moov, 0):
+            raise MovieError("Invalid repaired header length")
+        dst.seek(moov.start)
+        dst.writelines(chunks(tmp, 0, tmp.tell(), stop))
+        dst.truncate()
+
+
+def body(file, box, offset, fmt):
+    size = struct.calcsize(fmt)
+    start = box.start + box.header + offset
+    if start + size > box.end:
+        raise MovieError("Short timing field")
+    return struct.unpack(fmt, read(file, start, size))
+
+
+def clock_fields(file, box):
+    (version,) = body(file, box, 0, ">B")
+    if version not in (0, 1):
+        raise MovieError("Unknown timing header version")
+    offset = 20 if version else 12
+    (value,) = body(file, box, offset, ">I")
+    position = offset + (8 if box.kind == b"tkhd" else 4)
+    fmt = ">Q" if version else ">I"
+    (duration,) = body(file, box, position, fmt)
+    if not value:
+        raise MovieError("Invalid clock or track ID")
+    return value, duration, position, fmt
+
+
+def entries(file, box, stop):
+    version, count = body(file, box, 0, ">B3xI")
+    width = (20 if version else 12) if box.kind == b"elst" else 8
+    if version > 1 or box.size != box.header + 8 + count * width:
+        raise MovieError("Invalid timing table size")
+    if box.kind == b"elst":
+        return count
+    total = 0
+    for data in chunks(file, box.start + box.header + 8, box.end, stop):
+        total += sum(n for n, _ in struct.iter_unpack(">II", data))
+    return total
+
+
+def timeline(path, stop):
+    """Fingerprint timing tables without retaining a movie-sized packet list."""
+    with open(path, "rb") as file:
+        header, tracks = movie(file, stop)
+        scale = clock_fields(file, header.child(b"mvhd"))[0]
+        inventory = []
+        for track in tracks:
+            ident, duration, *_ = clock_fields(file, track.child(b"tkhd"))
+            mdia = track.child(b"mdia")
+            rate, length, *_ = clock_fields(file, mdia.child(b"mdhd"))
+            table = mdia.child(b"minf").child(b"stbl")
+            edits = track.child(b"edts")
+            item = {
+                "id": ident,
+                "scale": rate,
+                "duration": duration,
+                "length": length,
+                "samples": 0,
+                "edits": 0,
+            }
+            for box in (
+                table.child(b"stts"),
+                table.child(b"ctts"),
+                edits and edits.child(b"elst"),
+            ):
+                if box is None:
+                    continue
+                count = entries(file, box, stop)
+                if box.kind == b"stts":
+                    item["samples"] = count
+                elif box.kind == b"ctts" and count != item["samples"]:
+                    raise MovieError("Inconsistent composition table")
+                elif box.kind == b"elst":
+                    item["edits"] = count
+                item[box.kind.decode()] = digest(file, box, stop)
+            inventory.append(item)
+        return scale, inventory
+
+
+def restore_timing(source, target, indices, stop):
+    """Call only for verified matching samples. Never replace offsets or media."""
+    with open(source, "rb") as src, open(target, "r+b") as dst:
+        _, original = movie(src, stop)
+        moov, output = movie(dst, stop, True)
+        edits = []
+        growth = {}
+        for i in indices:
+            before, after = original[i], output[i]
+            sm, dm = before.child(b"mdia"), after.child(b"mdia")
+            si, di = sm.child(b"minf"), dm.child(b"minf")
+            sb, db = si.child(b"stbl"), di.child(b"stbl")
+            sd, dd = sb.child(b"stsd"), db.child(b"stsd")
+            sizes = sb.child(b"stsz")
+            if sizes:
+                fixed, count = body(src, sizes, 4, ">II")
+                if sizes.size != sizes.header + 12 + (
+                    0 if fixed else 4 * count
+                ) or count != entries(src, sb.child(b"stts"), stop):
+                    raise MovieError("Invalid sample sizes")
+            if (
+                not sizes
+                or digest(src, sizes, stop) != digest(dst, db.child(b"stsz"), stop)
+                or not sd
+                or not dd
+                or len(sd.children) != 1
+                or len(dd.children) != 1
+                or kind(sd) != kind(dd)
+                or not db.child(b"stts")
+                or not sb.child(b"stts")
+            ):
+                continue
+            path = [moov, after]
+            for a, b in [
+                (before.child(b"tkhd"), after.child(b"tkhd")),
+                (sm.child(b"mdhd"), dm.child(b"mdhd")),
+            ]:
+                duration = clock_fields(src, a)[1]
+                _, _, offset, fmt = clock_fields(dst, b)
+                start = b.start + b.header + offset
+                edits.append(
+                    (start, start + struct.calcsize(fmt), struct.pack(fmt, duration))
+                )
+            table = path + [dm, di, db]
+            for tag, parents, left, right, anchor in [
+                (b"edts", path, before, after, dm.start),
+                (b"stts", table, sb, db, 0),
+                (b"ctts", table, sb, db, db.child(b"stts").end),
+            ]:
+                new, old = left.child(tag), right.child(tag)
+                if digest(src, new, stop) == digest(dst, old, stop):
+                    continue
+                if (
+                    tag == b"edts"
+                    and new
+                    and (len(new.children) != 1 or not new.child(b"elst"))
+                ):
+                    raise MovieError("Unsupported edit list")
+                start = old.start if old else anchor
+                end = old.end if old else start
+                edits.append((start, end, new or b""))
+                for parent in parents:
+                    growth[parent] = (
+                        growth.get(parent, 0) + (new.size if new else 0) - (end - start)
+                    )
+        if edits:
+            rewrite(src, dst, target, moov, edits, growth, stop)
