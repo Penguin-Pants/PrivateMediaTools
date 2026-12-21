@@ -370,7 +370,7 @@ def hdr(path, stop):
 
 def priming(path, stop):
     # PyAV 16 exposes the side-data type but not the skip/discard values.
-    digest = hashlib.sha256()
+    digests = {}
     with tempfile.TemporaryFile() as output:
         run(
             stop,
@@ -400,7 +400,13 @@ def priming(path, stop):
                 continue
             counts[index] = counts.get(index, 0) + 1
             if len(fields) > 1 and any(fields[1:]):
-                digest.update(repr((index, counts[index], fields[1:])).encode())
+                digests.setdefault(index, hashlib.sha256()).update(
+                    repr((counts[index], fields[1:])).encode()
+                )
+    # Physical interleaving may change while each individual track stays intact.
+    digest = hashlib.sha256()
+    for index in sorted(digests):
+        digest.update(index + b":" + digests[index].digest())
     return digest.digest()
 
 

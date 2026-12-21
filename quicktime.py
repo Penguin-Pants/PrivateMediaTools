@@ -287,14 +287,14 @@ def timeline(path, stop):
             rate, length, *_ = clock_fields(file, mdia.child(b"mdhd"))
             table = mdia.child(b"minf").child(b"stbl")
             edits = track.child(b"edts")
-            item = dict(
-                id=ident,
-                scale=rate,
-                duration=duration,
-                length=length,
-                samples=0,
-                edits=0,
-            )
+            item = {
+                "id": ident,
+                "scale": rate,
+                "duration": duration,
+                "length": length,
+                "samples": 0,
+                "edits": 0,
+            }
             for box in (
                 table.child(b"stts"),
                 table.child(b"ctts"),

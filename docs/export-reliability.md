@@ -31,3 +31,5 @@ Phase 5. Check source structure on open and rehearse complex tracks before encod
 Phase 6. Save and restore edits locally for content-matched originals. Checked with test_recovery, test_clip_selection and Chrome 159.
 
 Phase 7. Offer local redacted diagnostics after a failed export. Checked with 17 message tests and Chrome 159 download and recovery flow.
+
+Phase 8. Cover timing matrices, HLG, edits and corruption and compare padding per stream. Checked with 69-test suite plus expanded 12-test clock suite.

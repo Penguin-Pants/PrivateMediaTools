@@ -92,6 +92,8 @@ class Reliability(unittest.TestCase):
         self.assertEqual(float(media.probe(b, noop)["streams"][1]["start_time"]), 0.5)
         with self.assertRaisesRegex(ValueError, "timing"):
             media.verify(self.clip, b, noop, True)
+        self.assertEqual(self.clip.diagnostic["track_type"], "audio")
+        self.assertGreater(self.clip.diagnostic["affected"], 0)
 
     def test_missing_mask(self):
         with patch("media.pixelate"), self.assertRaisesRegex(ValueError, "mosaic"):
@@ -162,7 +164,7 @@ class Reliability(unittest.TestCase):
             media.verify(self.clip, self.path, noop, True, 24)
 
     def test_duplicate_audio_and_high_frame_rates(self):
-        for fps in (24, 30, 60, 120, 240):
+        for fps in (24, 25, 29.97, 30, 59.94, 60, 120, 240):
             with self.subTest(fps=fps):
                 path = self.path.with_name(f"high-{fps}.mp4")
                 ffmpeg(
