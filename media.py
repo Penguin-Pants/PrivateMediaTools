@@ -23,9 +23,34 @@ import quicktime
 from tracking import Tracker, detect, pixelate, raw_box, tracking_image, upright
 
 
-def run(stop, *args, output=None):
+def exiftool(stop, *args, output=None):
+    # The Windows Perl launcher converts argv through the system code page.
+    # ExifTool reads UTF-8 filenames from its argument file without that loss.
+    if os.name != "nt":
+        return run(stop, "exiftool", *args, output=output)
+    with tempfile.TemporaryFile() as instructions:
+        for arg in args:
+            value = str(arg)
+            if "\n" in value or "\r" in value:
+                raise ValueError("Invalid line break in ExifTool argument")
+            instructions.write(value.encode("utf-8") + b"\n")
+        instructions.seek(0)
+        return run(
+            stop,
+            "exiftool",
+            "-charset",
+            "filename=utf8",
+            "-@",
+            "-",
+            stdin=instructions,
+            output=output,
+        )
+
+
+def run(stop, *args, output=None, stdin=None):
     with subprocess.Popen(
         args,
+        stdin=stdin,
         stdout=output if output is not None else subprocess.PIPE,
         stderr=subprocess.PIPE,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
@@ -608,9 +633,8 @@ def remux(clip, encoded, target, stop):
 def tags(path, stop):
     """Read ExifTool's JSON object one property at a time, including array values."""
     with tempfile.TemporaryFile() as output:
-        run(
+        exiftool(
             stop,
-            "exiftool",
             "-api",
             "LargeFileSupport=1",
             "-j",
@@ -904,9 +928,8 @@ def export(clip, block, stop, progress):
                 stop,
                 free_space(folder, target.stat().st_size, "Copying tags"),
             )
-            run(
+            exiftool(
                 stop,
-                "exiftool",
                 "-api",
                 "LargeFileSupport=1",
                 "-overwrite_original",
