@@ -421,9 +421,12 @@ def packet_time(packet):
     return tuple(seconds(v) for v in (packet.pts, packet.dts, packet.duration))
 
 
-def payloads(path, stop):
+def payloads(path, stop, physical=False):
     """Bound memory independently of interleaving and number of packets."""
-    with open_video(path) as container:
+    raw = {"protocol_whitelist": "file", "ignore_editlist": "1"}
+    with (
+        av.open(str(path), format="mov", options=raw) if physical else open_video(path)
+    ) as container:
         streams = [
             s for s in container.streams if s.index != container.streams.video[0].index
         ]
@@ -444,6 +447,41 @@ def payloads(path, stop):
                     if side.data_type == "skip_samples":
                         timing.update(b"skip_samples")
         return {i: (counts[i], d.digest(), t.digest()) for i, (d, t) in data.items()}
+
+
+def restore_tracks(clip, target, stop):
+    scale, source = clip.timeline
+    clock, result = quicktime.timeline(target, stop)
+    if (
+        scale != clock
+        or len(source) != len(result)
+        or len(source) != len(clip.info["streams"])
+    ):
+        return
+    candidates = []
+    for i, (before, after) in enumerate(zip(source, result)):
+        if i == video(clip.info)["index"] or not before["samples"]:
+            continue
+        if before["scale"] != after["scale"] or before["samples"] != after["samples"]:
+            continue
+        if any(
+            before.get(k) != after.get(k)
+            for k in ("duration", "length", "elst", "stts", "ctts")
+        ):
+            candidates.append(i)
+    if not candidates:
+        return
+    for path, tracks in [(clip.path, source), (target, result)]:
+        with open_video(path) as container:
+            if [s.id for s in container.streams] != [t["id"] for t in tracks]:
+                return
+    left, right = payloads(clip.path, stop, True), payloads(target, stop, True)
+    eligible = [
+        i
+        for i in candidates
+        if i in left and i in right and left[i][0] and left[i][:2] == right[i][:2]
+    ]
+    quicktime.restore_timing(clip.path, target, eligible, stop)
 
 
 def samples(frame):
@@ -1040,6 +1078,7 @@ def export(clip, block, stop, progress):
                 free_space(folder, target.stat().st_size, "Repairing track headers"),
             )
             quicktime.repair(clip.path, target, stop)
+            restore_tracks(clip, target, stop)
             progress(0.82)
             stage(
                 progress,

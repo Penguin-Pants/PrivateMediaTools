@@ -208,34 +208,36 @@ def repair(src_path, dst_path, stop=lambda: None):
                     repaired.append(i)
         if not edits:
             return []
-        for parent, delta in growth.items():
-            size = parent.size + delta
-            if parent.header == 16:
-                edits.append(
-                    (parent.start + 8, parent.start + 16, struct.pack(">Q", size))
-                )
-            elif size <= 0xFFFFFFFF:
-                edits.append((parent.start, parent.start + 4, struct.pack(">I", size)))
-            else:
-                raise MovieError("Movie header exceeds 32-bit box capacity")
-        with tempfile.TemporaryFile(dir=os.path.dirname(dst_path)) as tmp:
-            pos = moov.start
-            for start, end, value in sorted(edits, key=lambda edit: edit[:2]):
-                if start < pos:
-                    raise MovieError("Overlapping metadata edits")
-                tmp.writelines(chunks(dst, pos, start, stop))
-                if isinstance(value, bytes):
-                    tmp.write(value)
-                else:
-                    tmp.writelines(chunks(src, value.start, value.end, stop))
-                pos = end
-            tmp.writelines(chunks(dst, pos, moov.end, stop))
-            if tmp.tell() != moov.size + growth[moov]:
-                raise MovieError("Invalid repaired header length")
-            dst.seek(moov.start)
-            dst.writelines(chunks(tmp, 0, tmp.tell(), stop))
-            dst.truncate()
+        rewrite(src, dst, dst_path, moov, edits, growth, stop)
         return repaired
+
+
+def rewrite(src, dst, dst_path, moov, edits, growth, stop):
+    for parent, delta in growth.items():
+        size = parent.size + delta
+        if parent.header == 16:
+            edits.append((parent.start + 8, parent.start + 16, struct.pack(">Q", size)))
+        elif size <= 0xFFFFFFFF:
+            edits.append((parent.start, parent.start + 4, struct.pack(">I", size)))
+        else:
+            raise MovieError("Movie header exceeds 32-bit box capacity")
+    with tempfile.TemporaryFile(dir=os.path.dirname(dst_path)) as tmp:
+        pos = moov.start
+        for start, end, value in sorted(edits, key=lambda edit: edit[:2]):
+            if start < pos:
+                raise MovieError("Overlapping metadata edits")
+            tmp.writelines(chunks(dst, pos, start, stop))
+            if isinstance(value, bytes):
+                tmp.write(value)
+            else:
+                tmp.writelines(chunks(src, value.start, value.end, stop))
+            pos = end
+        tmp.writelines(chunks(dst, pos, moov.end, stop))
+        if tmp.tell() != moov.size + growth.get(moov, 0):
+            raise MovieError("Invalid repaired header length")
+        dst.seek(moov.start)
+        dst.writelines(chunks(tmp, 0, tmp.tell(), stop))
+        dst.truncate()
 
 
 def body(file, box, offset, fmt):
@@ -310,3 +312,72 @@ def timeline(path, stop):
                 item[box.kind.decode()] = digest(file, box, stop)
             inventory.append(item)
         return scale, inventory
+
+
+def restore_timing(source, target, indices, stop):
+    """Call only for verified matching samples. Never replace offsets or media."""
+    with open(source, "rb") as src, open(target, "r+b") as dst:
+        _, original = movie(src, stop)
+        moov, output = movie(dst, stop, True)
+        edits = []
+        growth = {}
+        for i in indices:
+            before, after = original[i], output[i]
+            sm, dm = before.child(b"mdia"), after.child(b"mdia")
+            si, di = sm.child(b"minf"), dm.child(b"minf")
+            sb, db = si.child(b"stbl"), di.child(b"stbl")
+            sd, dd = sb.child(b"stsd"), db.child(b"stsd")
+            sizes = sb.child(b"stsz")
+            if sizes:
+                fixed, count = body(src, sizes, 4, ">II")
+                if sizes.size != sizes.header + 12 + (
+                    0 if fixed else 4 * count
+                ) or count != entries(src, sb.child(b"stts"), stop):
+                    raise MovieError("Invalid sample sizes")
+            if (
+                not sizes
+                or digest(src, sizes, stop) != digest(dst, db.child(b"stsz"), stop)
+                or not sd
+                or not dd
+                or len(sd.children) != 1
+                or len(dd.children) != 1
+                or kind(sd) != kind(dd)
+                or not db.child(b"stts")
+                or not sb.child(b"stts")
+            ):
+                continue
+            path = [moov, after]
+            for a, b in [
+                (before.child(b"tkhd"), after.child(b"tkhd")),
+                (sm.child(b"mdhd"), dm.child(b"mdhd")),
+            ]:
+                duration = clock_fields(src, a)[1]
+                _, _, offset, fmt = clock_fields(dst, b)
+                start = b.start + b.header + offset
+                edits.append(
+                    (start, start + struct.calcsize(fmt), struct.pack(fmt, duration))
+                )
+            table = path + [dm, di, db]
+            for tag, parents, left, right, anchor in [
+                (b"edts", path, before, after, dm.start),
+                (b"stts", table, sb, db, 0),
+                (b"ctts", table, sb, db, db.child(b"stts").end),
+            ]:
+                new, old = left.child(tag), right.child(tag)
+                if digest(src, new, stop) == digest(dst, old, stop):
+                    continue
+                if (
+                    tag == b"edts"
+                    and new
+                    and (len(new.children) != 1 or not new.child(b"elst"))
+                ):
+                    raise MovieError("Unsupported edit list")
+                start = old.start if old else anchor
+                end = old.end if old else start
+                edits.append((start, end, new or b""))
+                for parent in parents:
+                    growth[parent] = (
+                        growth.get(parent, 0) + (new.size if new else 0) - (end - start)
+                    )
+        if edits:
+            rewrite(src, dst, target, moov, edits, growth, stop)

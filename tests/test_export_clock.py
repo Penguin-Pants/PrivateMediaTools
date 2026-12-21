@@ -49,3 +49,10 @@ class Clock(unittest.TestCase):
         target = self.path.with_name("assembled.mov")
         media.remux(clip, self.path, target, noop)
         self.assertEqual(quicktime.timeline(target, noop)[0], 600)
+
+    def test_full_export(self):
+        media.export(self.clip(), 32, noop, noop)
+        self.assertEqual(
+            media.payloads(self.path, noop),
+            media.payloads(self.path.parent / "pixelated" / self.path.name, noop),
+        )

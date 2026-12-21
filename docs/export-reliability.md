@@ -21,3 +21,5 @@ recording is never required for cloud tests.
 Phase 1. Inspect source clocks, tables and audio padding before encoding. Checked with test_inventory.
 
 Phase 2. Keep original movie timescale when assembling edited video. Checked with test_remux_clock.
+
+Phase 3. Restore matching copied sample timelines without replacing chunk offsets. Checked with 12 synthetic MOV combinations, test_full_export and test_size_and_tracks.
