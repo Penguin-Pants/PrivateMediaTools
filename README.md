@@ -77,3 +77,7 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 With the virtual environment active and both external tools on Path, run `python -m unittest discover -s tests -v`. The integration tests generate short synthetic videos using FFmpeg with libx264 and libx265. Check the test summary for skipped integration tests.
 
 The full-range sparse model in `models/` comes from the MediaPipe 0.10.21 distribution, under the accompanying Apache 2.0 license. The pinned package provides its CPU graph.
+
+## Development
+
+See the [Codex reliability implementation plan](docs/pixelator-reliability-plan.md) for planned tracking, export verification and large-file work.
