@@ -33,3 +33,34 @@ Phase 6. Save and restore edits locally for content-matched originals. Checked w
 Phase 7. Offer local redacted diagnostics after a failed export. Checked with 17 message tests and Chrome 159 download and recovery flow.
 
 Phase 8. Cover timing matrices, HLG, edits and corruption and compare padding per stream. Checked with 69-test suite plus expanded 12-test clock suite.
+
+## Release evidence and limits
+
+The Linux suite passed 73 tests. Chrome 159 exercised opening, drawing, follow
+and undo, cancellation, export, local restoration, deletion and a redacted JSON
+download. The Windows workflow runs the new recovery and clock tests against
+the extracted runtime including the bundled media tools.
+
+First review traced open, save, preflight, retry, verification and exclusive
+publication. The rehearsal uses a generated black picture. The retry keeps the
+newly encoded picture until verification succeeds. The existing final gates
+still reject missing masks and an intentional half-second audio shift.
+
+Second review checked multi-track interleaving and file identity. Per-stream
+padding comparison now tolerates changes in physical packet interleaving and
+rejects actual padding changes. Matching names alone cannot restore edits.
+No timing tolerance or check bypass was added.
+
+### Manual release checks still required
+
+On a Windows machine, back up the existing installation, overlay the update and
+open the same original after restarting the app. Check the restored edits,
+selected faces and block size. Export and review the first and last seconds and
+the points where faces enter or leave. Compare the output audio timing, rotation,
+color, tags and file dates against the original. Repeat using an iPhone recording
+with spatial audio, a Dolby Vision recording with an HDR base and a real movie
+over 4 GiB. Keep recordings and reports local. The sparse large-file test only
+exercises header handling. No private phone footage or Edge session was available
+for these checks. Do not claim compatibility with every iPhone recording.
+
+Phase 9. Build the Windows update and extend extracted runtime verification. Checked with cross-build, byte comparison against the full package and SHA-256.

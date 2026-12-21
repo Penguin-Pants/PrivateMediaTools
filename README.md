@@ -14,7 +14,7 @@ The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs
 
 ### Update an existing portable installation
 
-For a complete Windows x64 installation with the same runtime as the MOV export update, close the app and allow five minutes for idle shutdown. Back up the app folder. Extract all seven files from `downloads/Reliability-update.zip` beside **Local Video Pixelator.exe** and replace matching files. The launcher, model and runtime stay in place. To roll back, close the app and restore the backup. This patch cannot run on its own.
+For a complete Windows x64 installation with the same runtime as the MOV export update, close the app and allow five minutes for idle shutdown. Back up the app folder. Extract all eight files from `downloads/Reliability-update.zip` beside **Local Video Pixelator.exe** and replace matching files. The launcher, model and runtime stay in place. To roll back, close the app and restore the backup. This patch cannot run on its own.
 
 ### Package maintenance
 

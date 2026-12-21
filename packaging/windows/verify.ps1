@@ -26,6 +26,8 @@ Invoke-PortableTests 'test_pixelator.py'
 Invoke-PortableTests 'test_clip_selection.py'
 Invoke-PortableTests 'test_size_and_tracks.py'
 Invoke-PortableTests 'test_reliability.py'
+Invoke-PortableTests 'test_export_clock.py'
+Invoke-PortableTests 'test_recovery.py'
 
 $launcher = Start-Process '.\Local Video Pixelator.exe' -PassThru
 try {
