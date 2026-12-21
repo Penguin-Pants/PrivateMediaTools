@@ -1,6 +1,6 @@
 # Codex implementation plan for reliable video pixelation
 
-**Status** • Planned against [PR #7](https://github.com/Penguin-Pants/Local-Video-Pixelator/pull/7). All milestones below are pending. This document describes future work.
+**Status** • Planned against [PR #7](https://github.com/Penguin-Pants/Local-Video-Pixelator/pull/7). The checklist records the original targets. See the implementation record below for completed checks and remaining device validation.
 
 ## Start here
 
@@ -80,3 +80,28 @@ git diff --check
 Check `packaging/windows/build.py` for new runtime modules. Extend `packaging/windows/verify.ps1` beyond its two named suites to include applicable media and new regression tests. Verify the Portable Windows workflow runs them against the extracted build. Record suite names, counts, skips and reasons. Include synthetic screenshots for UI changes.
 
 For the implementation release, verify a cumulative update ZIP against the full build, list compatible base versions and files, test extraction over the previous version and document rollback from a backup. Include checksums, test evidence, residual privacy risks and unsupported cases in the release PR. Resolve review findings and rerun checks on its final commit. This plan alone authorizes no release.
+
+## Implementation record
+
+The runtime changes implement the review workflow, export checks and bounded movie-header repair. Open checkboxes above describe the original scope. The following evidence distinguishes tested cases from remaining field work.
+
+| Milestone | Evidence and limits |
+| --- | --- |
+| A | Linux baseline passed 22 tests with Python 3.12.14, PyAV 16.0.1, FFmpeg and FFprobe 7.1.5 and ExifTool 13.25. At the fourth crossing frame the original selected center went to 0.485 instead of 0.685. The old verifier accepted a 500 ms audio delay and a skipped render. |
+| B | Synthetic shuffled detections on six frames gave zero missed target interiors and zero assignments to the other center. The ambiguous version produced an alert by the crossing. Tied detections formerly created 20 tracks over 10 frames during development. The regression now keeps two. Chrome 159 and Edge 159 on Linux passed keyboard navigation, correction through frame 15, undo, export and report inspection with synthetic input and scripted detections. See [review screenshot](coverage-review.png). These samples cannot establish accuracy for real identities. |
+| C | The delay and omitted edits now fail. Injected shifted and wrong-size edits fail on overlapping 8/10-bit regions at four rotations. Additional 160×96 synthetic controls with H.264, 10-bit HLG HEVC, AV1 and VP9 passed with the mosaic and failed when given the original as output. Small or flat luma differences can be inconclusive. The thresholds are heuristics. |
+| D | A 512 MiB and 5 GiB sparse pair exercised 64-bit box sizes and verified restored bytes at the original offsets. Python peak allocation growth stayed below the 16 MiB limit. Tests cover seven stage cancellations, simulated disk exhaustion, stale input, concurrent destination creation and retry. The full scan still retains timestamps and track coordinates, which grow with duration. |
+| E | Automated cases include 24 through 240 fps, dual AAC, timed metadata, HDR10, rotation, VFR and the 1,977-frame MOV edit. Run the four portable test suites on the extracted Windows build. The sparse case is Linux-only. The update builder compares each overlaid file with the full package. |
+
+### Resource observations
+
+One-second synthetic H.264 test patterns at 30 fps used a manual region on each frame and bypassed detector inference. A local sampler recorded aggregate resident memory of the process tree and file sizes in the output directory every 20 ms. Times measure cancellation immediately after an encode progress callback. These are sample observations and exclude system temporary files. They are unsuitable as estimates for all machines.
+
+| Size | Baseline peak RSS | Revised peak RSS | Baseline / revised output directory peak | Baseline / revised cancellation |
+| --- | ---: | ---: | ---: | ---: |
+| 320×240 | 123 MiB | 123 MiB | 150 / 75 KiB | 0.45 / 0.61 ms |
+| 3840×2160 | 1,713 MiB | 1,746 MiB | 15.7 / 15.7 MiB | 11.2 / 8.4 ms |
+
+### Remaining validation
+
+Real APAC, Dolby Vision, device-specific slow-motion edits, difficult face profiles and sustained multi-hour recordings need separate validation. The app preserves identifying metadata. Review the complete output before sharing. The Windows workflow checks launch and extracted suites. A physical Windows desktop upgrade, locked-file recovery, long paths and five-minute idle exit still require separate confirmation. The update is for an existing compatible installation only. See [installation and rollback](../README.md#update-an-existing-portable-installation).

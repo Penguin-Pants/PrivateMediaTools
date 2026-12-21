@@ -506,6 +506,14 @@
             <h2>Face tracks</h2>
             <span class="badge" id="faces">0</span>
           </div>
+          <div id="review" hidden>
+            <p id="problem" role="status"></p>
+            <button id="jump">Jump to next problem</button>
+          </div>
+          <label id="limit" hidden>Track through frame
+            <input id="endFrame" type="number" step="1" style="width:7em">
+          </label>
+          <button id="undoTrack" hidden>Undo tracked box</button>
           <div id="tracks">
             <p>
               Detected faces will appear here. Turn off a track to leave that
@@ -529,7 +537,10 @@
       <h2>Metadata differences · before → after</h2>
       <button onclick="this.closest('dialog').close()">Close</button>
     </div>
+    <p>Generated sizes and paths can change. Review location and device tags before sharing.</p>
     <pre id="diff"></pre>
+    <button id="older">Previous 100</button>
+    <button id="more">Next 100</button>
   </dialog>
   <script>
     const $ = (id) => document.getElementById(id),
@@ -595,6 +606,7 @@
           index,
           frame,
           block: +$("block").value,
+          revision: ["open","info","cancel","activity","status"].includes(action) ? undefined : info?.revision,
           ...data,
         }),
       });
@@ -640,8 +652,18 @@
       $("follow").hidden =
         $("undo").disabled || frame === info.times.length - 1;
       $("follow").disabled = loaded !== frame;
+      $("limit").hidden = $("follow").hidden;
+      $("undoTrack").hidden = !editable || !info.canUndoTrack;
+      $("review").hidden = busy || !info?.issues.length;
+      if (!$("limit").hidden && $("endFrame").dataset.key !== info.revision + frame) {
+        const input = $("endFrame");
+        input.dataset.key = info.revision + frame;
+        input.min = frame + 2;
+        input.max = input.value = info.times.length;
+      }
       $("export").disabled =
         busy ||
+        !info ||
         !files.some((f) => ["Ready", "Export failed"].includes(f.status));
       $("pick").disabled = $("start").disabled = $("block").disabled = busy;
       $("cancel").hidden = $("progress").hidden = !busy;
@@ -698,7 +720,7 @@
       pause();
       clearTimeout(seekTimer);
       drawMode(false);
-      serial++;
+      const selection = ++serial;
       index = i;
       info = null;
       loaded = -1;
@@ -720,7 +742,7 @@
         return;
       }
       const data = await api("info");
-      if (index !== i || busy) return;
+      if (index !== i || busy || selection !== serial) return;
       info = data;
       $("seek").max = info.times.length - 1;
       $("report").textContent = info.changes + " metadata differences";
@@ -754,6 +776,23 @@
           $("marks").append(bar);
         }
       });
+      let cursor = 0;
+      const issues = info.issues;
+      $("problem").textContent = issues.length + " intervals need review. Amber marks show uncertain frames.";
+      $("jump").onclick = () => {
+        pause();
+        const r = issues[cursor];
+        $("problem").textContent = (cursor+1) + "/" + issues.length + " · Face " + (r.track+1) +
+          " · " + r.reason + " (" + r.evidence + ") · Frames " + (r.start+1) + "–" + (r.end+1);
+        cursor = (cursor+1) % issues.length;
+        show(r.start);
+      };
+      for (const r of issues) {
+        const mark = item("i","");
+        mark.style.cssText = "background:#e69618;height:6px;min-width:3px;left:" +
+          100*r.start/info.times.length + "%;width:" + 100*(r.end-r.start+1)/info.times.length + "%";
+        $("marks").append(mark);
+      }
       if (!info.tracks.length)
         $("tracks").append(
           item(
@@ -769,8 +808,12 @@
     }
     async function edit(action, data) {
       pause();
-      await api(action, data);
-      await select(index, true);
+      serial++;
+      try {
+        await api(action, data);
+      } finally {
+        await select(index, true);
+      }
     }
     async function poll(keepFrame = false) {
       let s = await api("status");
@@ -796,10 +839,11 @@
       if (files.length)
         await select(Math.min(index, files.length - 1), keepFrame);
     }
-    async function start(action) {
+    async function start(action, data = {}) {
       if (
         action === "export" &&
         !confirm(
+          (info?.issues.length ? info.issues.length + " uncertain intervals remain. " : "") +
           "Export this video? Frames without active boxes will remain visible. Review missed faces before sharing.",
         )
       )
@@ -815,25 +859,46 @@
       pause();
       serial++;
       drawMode(false);
+      const revision = info?.revision;
       info = null;
-      await api(action);
-      poll(action === "follow");
+      busy = true;
+      controls();
+      try {
+        await api(action, { ...data, revision: action === "open" ? undefined : revision });
+      } finally {
+        await poll(action === "follow");
+      }
     }
-    $("follow").onclick = () => start("follow");
+    $("follow").onclick = () => {
+      const field = $("endFrame");
+      if (field.value && field.reportValidity()) start("follow", {end: +field.value - 1});
+    };
+    $("undoTrack").onclick = () => edit("undoTrack", {});
     $("start").onclick = $("pick").onclick = () => start("open");
     $("export").onclick = () => start("export");
     $("cancel").onclick = () => api("cancel");
-    $("report").onclick = async () => {
-      let data = await api("report");
-      $("diff").textContent =
-        Object.entries(data)
-          .map(
-            ([k, [a, b]]) =>
-              k + "\n" + JSON.stringify(a) + " → " + JSON.stringify(b),
-          )
-          .join("\n\n") || "No differences";
+    async function report(offset) {
+      const data = await api("report", {offset});
+      const groups = new Map();
+      for (const [k,[a,b]] of Object.entries(data)) {
+        const name = k.split(":")[0];
+        const group = name === "Review" ? "Review" :
+          /^(System|File)$/.test(name) ? "Filesystem and generated fields" :
+          /^Track/.test(name) ? "Stream " + name :
+          /^(QuickTime|Keys|ItemList|UserData)$/.test(name) ? "QuickTime" : "Global and other tags";
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(k + "\n" + JSON.stringify(a) + " → " + JSON.stringify(b));
+      }
+      $("diff").textContent = [...groups].map(([group,lines]) =>
+        group + "\n\n" + lines.join("\n\n")).join("\n\n") || "No differences";
+      $("older").hidden = !offset;
+      $("more").hidden = offset + 100 >= info.changes;
+      $("older").onclick = () => report(offset - 100);
+      $("more").onclick = () => report(offset + 100);
       $("dialog").showModal();
-    };
+      $("dialog").scrollTop = 0;
+    }
+    $("report").onclick = () => report(0);
     $("block").oninput = () => {
       $("size").textContent = $("block").value + " px";
       pause();
