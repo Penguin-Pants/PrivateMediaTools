@@ -433,12 +433,15 @@ def verify(clip, target, stop, reencoded):
         "height",
         "pix_fmt",
         "time_base",
-        "avg_frame_rate",
         "sample_aspect_ratio",
         "color_range",
         "color_space",
         "color_transfer",
         "color_primaries",
+        # MOV derives avg_frame_rate from decode-order sample durations. A source with B-frames
+        # can differ by one tick from the B-frame-free copy, although every frame time is equal.
+        # So a re-encode compares the stream duration here and each frame time below.
+        "duration_ts" if reencoded else "avg_frame_rate",
     ):
         if a.get(k) != b.get(k):
             raise ValueError(f"Changed {k}: {a.get(k)} → {b.get(k)}")

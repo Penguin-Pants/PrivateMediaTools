@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 import av
@@ -122,6 +123,33 @@ class BitrateMatch(unittest.TestCase):
             media.encode(clip, out, 16, noop, noop)
             ratio = os.path.getsize(out) / os.path.getsize(src)
             self.assertLess(abs(ratio - 1), 0.15, ratio)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+class BFrameSourceTiming(unittest.TestCase):
+    def test_vfr_source_with_b_frames_exports(self):
+        """iPhone HEVC: decode-order durations give a different avg_frame_rate than frame times."""
+        root = Path(tempfile.mkdtemp())
+        try:
+            src = root / "src.mov"
+            ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=4", "-vf", "settb=1/600,setpts=N*20-floor(N/7)",
+                   "-fps_mode", "passthrough", "-enc_time_base", "1/600", "-c:v", "libx265", "-x265-params",
+                   "log-level=error", "-tag:v", "hvc1", "-video_track_timescale", "600", src)
+            clip = media.Clip(src)
+            clip.info = media.probe(src, noop)
+            v = media.video(clip.info)
+            # The fixture must show the mismatch: frame rate from decode deltas, not from the duration.
+            frames = int(v["nb_frames"])
+            self.assertNotEqual(Fraction(v["avg_frame_rate"]), Fraction(frames * 600, int(v["duration_ts"])))
+            with av.open(str(src)) as c:
+                clip.pts = [f.pts for f in c.decode(video=0)]
+            clip.manual = {i: [(0.3, 0.3, 0.2, 0.2)] for i in range(len(clip.pts))}
+            encoded, target = root / "enc.mp4", root / "out.mov"
+            media.encode(clip, encoded, 16, noop, noop)
+            media.remux(clip, encoded, target, noop)
+            media.verify(clip, target, noop, True)  # checks each frame time and the duration
+            self.assertEqual(media.video(media.probe(target, noop))["duration_ts"], v["duration_ts"])
         finally:
             shutil.rmtree(root, ignore_errors=True)
 
