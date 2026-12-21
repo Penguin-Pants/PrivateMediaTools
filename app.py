@@ -358,6 +358,20 @@ def command(action: str, e: Edit):
                 "That video is no longer open. Choose Open video to select it again.",
             )
         c = clips[e.index]
+        if action == "diagnostic":
+            # Never include file names, metadata, exception text or media.
+            return {
+                "result": c.status,
+                "movie_clock": c.timeline[0] if c.timeline else None,
+                "frames": len(c.pts),
+                "timing": c.diagnostic,
+                "packet_fields": [
+                    "presentation_seconds",
+                    "decode_seconds",
+                    "duration_seconds",
+                    "padding_marker",
+                ],
+            }
         if action == "report":
             return c.report.page(e.offset)
         if c.status not in ("Ready", "Export failed", "Exported"):

@@ -491,6 +491,7 @@
           </div>
           <div id="files"><p>No video loaded</p></div>
           <p id="error" role="alert" hidden></p>
+          <button id="diagnostic" hidden>Save diagnostic report</button>
           <small id="recovery" role="status"></small>
           <button id="forget" hidden>Delete saved edits</button>
           <button id="report" hidden>View export report</button>
@@ -702,6 +703,7 @@
         !files.some((f) => ["Ready", "Export failed"].includes(f.status));
       $("pick").disabled = $("start").disabled = $("block").disabled = busy;
       $("cancel").hidden = $("progress").hidden = !busy;
+      $("diagnostic").hidden = busy || files[index]?.status !== "Export failed";
       $("forget").hidden = busy || !(info?.saved || info?.saveError);
       $("report").hidden = busy || files[index]?.status !== "Exported";
     }
@@ -975,6 +977,14 @@
       $("dialog").showModal();
       $("dialog").scrollTop = 0;
     }
+    $("diagnostic").onclick = async () => {
+      const data = await api("diagnostic");
+      const link = document.createElement("a");
+      link.download = "pixelator-diagnostic.json";
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    };
     $("forget").onclick = async () => {
       if (!confirm("Delete saved edits for this video? Current edits stay open. Editing or exporting will save them again.")) return;
       await edit("forget", {});

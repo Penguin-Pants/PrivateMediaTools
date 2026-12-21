@@ -102,3 +102,11 @@ project. These local files contain sensitive tracking positions. They stay until
 you choose **Delete saved edits** or remove the Projects directory with the app
 closed. Deleting a snapshot keeps the current session open. The next edit or
 export saves a new snapshot. A failed save leaves the in-memory edits available.
+
+Complex exports first test the copied tracks with a blank picture. Pixelator
+preserves the source movie clock and restores compatible timing tables only for
+matching samples. If a copied track still fails verification, Pixelator can
+retry assembly once without repeating pixelation. After a failure, **Save
+diagnostic report** downloads a local JSON file. It can include frame counts,
+timing values and differences. It excludes names, paths, tags, images and sound.
+Review it before sharing.

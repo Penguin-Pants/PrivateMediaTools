@@ -128,6 +128,14 @@ def exercise(page, url, path):
     with patch.object(app, "export", side_effect=PermissionError("private")):
         page.click("#export")
         text("#error", "Access was denied")
+    with page.expect_download() as downloaded:
+        page.click("#diagnostic")
+    report = downloaded.value.path().read_text()
+    assert (
+        "Export failed" in report
+        and "private" not in report
+        and path.name not in report
+    )
     assert "unchanged copy" in dialogs[-1]
     page.locator("#tracks input").check()
     page.wait_for_selector("#jump")

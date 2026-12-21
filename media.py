@@ -209,8 +209,6 @@ class Clip:
                 "Select a file with one primary video stream",
                 "Choose a video with one main picture. This file may contain multiple camera views.",
             )
-        # No writes on open. Defer rehearsal until an edited export is requested.
-        self.timeline = quicktime.timeline(self.path, stop)
         tracker = Tracker()
         self.pts.clear()
         with open_video(self.path) as src:
@@ -235,6 +233,7 @@ class Clip:
                 "No video frames",
                 "No frames could be read. Check that the video plays, then try another copy.",
             )
+        self.timeline = quicktime.timeline(self.path, stop)
         self.tracks = tracker.finish(len(self.pts))
         self.issues = tracker.issues
         self.changed()
@@ -918,6 +917,9 @@ def verify_copied(clip, target, stop):
     for index, (count, content, timing) in original.items():
         other = copied.get(index)
         if not other or other[:2] != (count, content):
+            clip.diagnostic.update(
+                expected_packets=count, copied_packets=other[0] if other else 0
+            )
             raise TrackMismatch(
                 f"Track {index} packet count or payload changed (expected {count} packets)",
                 "Some audio, captions or other data changed during export. Try a fresh copy of the original.",
@@ -1167,6 +1169,7 @@ def assemble(clip, encoded, target, stop, progress, physical):
 
 
 def export(clip, block, stop, progress):
+    clip.diagnostic = {}
     if clip.signature() != clip.stamp:
         raise Notice(
             "Original changed. Scan again.",
@@ -1190,7 +1193,6 @@ def export(clip, block, stop, progress):
     revision = clip.revision
     stat = clip.path.stat()
     with tempfile.TemporaryDirectory(dir=folder) as temp:
-        clip.diagnostic = {}
         target = Path(temp) / final.name
         reencoded = clip.has_edits()
         if reencoded:
