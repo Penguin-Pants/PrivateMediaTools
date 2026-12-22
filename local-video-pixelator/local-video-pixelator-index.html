@@ -762,7 +762,7 @@
         ><progress id="progress" max="1" hidden></progress
         ><button id="cancel" hidden>Cancel</button>
       </div>
-      <span>Originals stay unchanged · Copies go to <b>pixelated/</b></span>
+      <span>Originals stay unchanged · Copies go to <b id="outName">pixelated/</b></span>
     </footer>
   </main>
   <dialog id="dialog" aria-labelledby="dialogTitle">
@@ -1378,6 +1378,7 @@
       message(s.message);
       $("progress").value = s.progress;
       files = s.files;
+      $("outName").textContent = files[index]?.job ? "covered/" : "pixelated/";
       list();
       controls();
       if (busy) {
