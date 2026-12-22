@@ -460,18 +460,18 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         }
         return "";
       };
+      const number = (name) => { const [n, d = 1] = value(name).split("/"); return n ? n / d : NaN; };   // "4.5" or "9/2"
       const degrees = (name) => {   // "52,22.212N" or "52,22,12.7N"
         const m = /^(\d+),(\d+(?:\.\d+)?)(?:,(\d+(?:\.\d+)?))?([NSEW])$/.exec(value(name));
         return m ? (Number(m[1]) + m[2] / 60 + (m[3] || 0) / 3600) * (/[SW]/.test(m[4]) ? -1 : 1) : NaN;
       };
       const location = () => {
-        const lat = degrees("GPSLatitude"), lon = degrees("GPSLongitude"), [n, d = 1] = value("GPSAltitude").split("/");
+        const lat = degrees("GPSLatitude"), lon = degrees("GPSLongitude"), height = number("GPSAltitude");
         if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return null;
-        const alt = n && isFinite(n / d) ? n / d * (value("GPSAltitudeRef") === "1" ? -1 : 1) : null;
-        return { lat, lon, alt };
+        return { lat, lon, alt: isFinite(height) ? height * (value("GPSAltitudeRef") === "1" ? -1 : 1) : null };
       };
       const captured = () => ["DateTimeOriginal", "DateCreated", "CreateDate", "DateTimeDigitized"].map((name) => parseDate(value(name))).find(Boolean) || null;
-      return { value, location, captured };
+      return { value, number, location, captured };
     }
 
     function describe(file, movie) {
@@ -488,14 +488,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return {
         ...movie, fileName: file.name, fileModified: new Date(file.lastModified).toISOString(),
         captured: parseDate(value("creationdate", "\u00a9day", "date") || movie.created || value("creation_time")) || parseDate(movie.created) || xmp.captured(),
-        changed: parseDate(movie.modified),
+        changed: parseDate(movie.modified) || parseDate(xmp.value("ModifyDate")),
         make: value("make", "\u00a9mak", "manufacturer") || xmp.value("Make"), model: value("model", "\u00a9mod") || xmp.value("Model"),
         software: value("software", "\u00a9swr") || xmp.value("Software", "CreatorTool"), lens: value("camera.lens_model") || xmp.value("LensModel", "Lens"),
         focal35: parseInt(value("camera.focal_length.35mm_equivalent") || xmp.value("FocalLengthIn35mmFilm")) || 0,
         title: value("description", "\u00a9des", "title", "\u00a9nam", "comment", "\u00a9cmt") || xmp.value("description", "title"),
         artist: value("artist", "\u00a9art", "author", "\u00a9aut") || xmp.value("creator", "Artist"),
         copyright: value("copyright", "\u00a9cpy", "cprt") || xmp.value("rights", "Copyright"),
-        location: parseLocation(location) || xmp.location(), accuracy: parseFloat(value("location.accuracy.horizontal"))
+        location: parseLocation(location) || xmp.location(), accuracy: parseFloat(value("location.accuracy.horizontal") || xmp.number("GPSHPositioningError"))
       };
     }
 

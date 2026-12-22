@@ -284,11 +284,11 @@ async function main() {
       exiftool("-q", "-q", "-overwrite_original", "-XMP-xmp:CreateDate=2024:05:03 00:00:00Z", "-XMP-photoshop:DateCreated=2024:05:01 12:34:56+02:00",
         "-XMP-tiff:Make=Canon", "-XMP-exif:FocalLengthIn35mmFormat=50", "-XMP-tiff:Model=EOS R5", "-XMP-exifEX:LensModel=RF 50mm", "-XMP-xmp:CreatorTool=Editor 1", "-XMP-dc:Title=Tïtle",
         "-XMP-dc:Creator=Jane", "-XMP-dc:Creator=Joe", "-XMP-dc:Rights=Free", "-XMP-exif:GPSLatitude=-33.8568", "-XMP-exif:GPSLongitude=151.2153",
-        "-XMP-exif:GPSAltitude=12.5", "-XMP-exif:GPSAltitudeRef=Below Sea Level", file);
+        "-XMP-exif:GPSAltitude=12.5", "-XMP-exif:GPSHPositioningError=4.5", "-XMP-xmp:ModifyDate=2024:05:03 01:02:03Z", "-XMP-exif:GPSAltitudeRef=Below Sea Level", file);
       const { tags } = await extract(page, file, "jpeg");
       assert.deepEqual(tags.map((tag) => tag["ExifIFD:DateTimeOriginal"] + "." + String(tag["ExifIFD:SubSecTimeOriginal"]).padStart(3, "0") + tag["ExifIFD:OffsetTimeOriginal"]),
         ["2024:05:01 12:34:56.000+02:00", "2024:05:01 12:34:56.700+02:00"]);
-      const expected = { "IFD0:Make": "Canon", "ExifIFD:FocalLengthIn35mmFormat": 50, "IFD0:Model": "EOS R5", "ExifIFD:LensModel": "RF 50mm", "IFD0:Software": "Editor 1", "IFD0:ImageDescription": "Tïtle",
+      const expected = { "IFD0:Make": "Canon", "IFD0:ModifyDate": "2024:05:03 01:02:03", "ExifIFD:OffsetTime": "+00:00", "GPS:GPSHPositioningError": 4.5, "ExifIFD:FocalLengthIn35mmFormat": 50, "IFD0:Model": "EOS R5", "ExifIFD:LensModel": "RF 50mm", "IFD0:Software": "Editor 1", "IFD0:ImageDescription": "Tïtle",
         "IFD0:Artist": "Jane; Joe", "IFD0:Copyright": "Free", "GPS:GPSLatitudeRef": "S", "GPS:GPSLongitudeRef": "E", "GPS:GPSAltitude": 12.5, "GPS:GPSAltitudeRef": 1 };
       for (const [name, value] of Object.entries(expected)) assert.equal(tags[0][name], value, name);
       assert.ok(Math.abs(tags[0]["GPS:GPSLatitude"] - 33.8568) < 1e-5 && Math.abs(tags[0]["GPS:GPSLongitude"] - 151.2153) < 1e-5);
