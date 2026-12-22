@@ -1,6 +1,7 @@
 import { normalizeColor } from "./shared.mjs";
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const IMAGE_LOAD_TIMEOUT_MS = 60_000;
 
 const params = new URLSearchParams(location.search);
 const bgParam = params.get("bg");
@@ -41,7 +42,7 @@ async function process(source, name) {
   try {
     let image = source;
     if (typeof source === "string") {
-      const response = await fetch(source);
+      const response = await fetch(source, { signal: AbortSignal.timeout(IMAGE_LOAD_TIMEOUT_MS) });
       if (!response.ok) throw new Error(`could not load the image (HTTP ${response.status})`);
       image = await response.blob();
     }
