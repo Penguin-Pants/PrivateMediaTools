@@ -19,10 +19,11 @@ const NAMES = ["IMG_2.jpg", "IMG_10.JPG", "phone.HEIC", "rotated_phone.jpeg", "s
 const results = [];
 const check = (ok, msg) => { results.push({ ok: !!ok, msg }); console.log(`${ok ? "PASS" : "FAIL"} ${msg}`); };
 
-function startServer(folder) {
+function startServer(folder, home) {
   return new Promise((resolve, reject) => {
     const proc = spawn(PY, ["-u", "pixelator_server.py", "--no-browser", "--port", "0", "--pick", folder,
-      "--idle-exit", "600", "--save-delay", "0.8"], { cwd: ROOT });
+      "--idle-exit", "600", "--save-delay", "0.8", "--boxes-dir", home],
+      { cwd: ROOT, env: { ...process.env, PRIVATE_MEDIA_JOB: "" } });
     let err = "";
     proc.stdout.on("data", (buf) => {
       const m = /(http:\/\/127\.0\.0\.1:\d+\/#t=[0-9a-f]+)/.exec(buf.toString());
@@ -51,7 +52,8 @@ async function main() {
   const copies = () => JSON.stringify(outNames().map((n) => [n, sha(out(n)), fs.statSync(out(n)).mtimeMs]));
   const original = hashes();
 
-  const { proc, url } = await startServer(folder);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "pix-home-"));
+  const { proc, url } = await startServer(folder, home);
   const origin = new URL(url).origin + "/";
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
@@ -96,9 +98,9 @@ async function main() {
     const weakest = await page.evaluate(async () => {
       const light = (d) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => {
         const v = d[i] / 255; return sum + part * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
-      const real = S.bitmap, name = current().name, levels = [0, 64, 128, 192, 255];
+      const real = S.bitmap, name = current().id, levels = [0, 64, 128, 192, 255];
       const box = (x) => ({ x, y: 100, w: 200, h: 200, n: 12, shape: "rect" });
-      S.boxesByName.set(name, [box(50), box(350)]);   // the second box is the current one
+      S.boxesById.set(name, [box(50), box(350)]);   // the second box is the current one
       let least = 21;
       for (const r of levels) for (const g of levels) for (const b of levels) {
         const photo = new OffscreenCanvas(real.width, real.height), c = photo.getContext("2d");
@@ -115,7 +117,7 @@ async function main() {
           least = Math.min(least, best);
         }
       }
-      S.bitmap = real; S.boxesByName.delete(name); render(); updateStatus();
+      S.bitmap = real; S.boxesById.delete(name); render(); updateStatus();
       return least;
     });
     check(weakest >= 3, `box outlines have a contrast of 3:1 or more on 125 photo colors (least ${weakest.toFixed(2)})`);
@@ -255,7 +257,7 @@ async function main() {
     const done = copies();
     await page.click("#againBtn");
     await ready("1 / 6");
-    check(await page.isVisible("#savedBadge") && (await text("#info")).startsWith("0 boxes"), "new session marks an earlier copy as saved");
+    check(await page.isVisible("#savedBadge") && (await text("#info")).startsWith("1 box"), "new session marks an earlier copy as saved and shows its boxes");
     await page.keyboard.press("ArrowRight");
     await ready("2 / 6");
     check(copies() === done, "new session does not rewrite an earlier copy without boxes");
@@ -313,6 +315,7 @@ async function main() {
     await browser.close();
     proc.kill();
     fs.rmSync(folder, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
   }
   const failed = results.filter((x) => !x.ok).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);

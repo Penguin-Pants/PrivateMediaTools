@@ -32,11 +32,33 @@ Double-click `bulk-speed-pixelator.pyw`. Your browser opens the tool. Click **Op
 | Right Arrow | Save a copy (if boxes) and next |
 | Left Arrow | Previous photo (nothing is written) |
 
+## Stop and continue
+The tool saves your boxes after each change. Close the browser at any time. When you open the same folder again, the tool continues at the first photo that is not finished, with your boxes.
+
+Saved boxes show where faces are, so they stay on this computer and never go next to your photos:
+
+| You opened | Boxes are in |
+| --- | --- |
+| A folder | `%LOCALAPPDATA%\PrivateMediaTools\photo-boxes` on Windows, `~/.local/share/PrivateMediaTools/photo-boxes` on other systems |
+| A job | `job.json` in the job folder |
+
+The files hold the folder path, the file names, the box positions and which photos are finished. They hold no picture data. Delete the `photo-boxes` folder to remove them. If you move or rename the photo folder, or change a photo, the tool does not find its old boxes.
+
+## Work on a job
+Start the tool from a job in the launcher (`../launcher`). It opens the photos of the job at once. Copies go to the `covered` folder of the job, and `job.json` records the result:
+
+- Right Arrow with boxes: the photo is **covered**.
+- Right Arrow without boxes: the photo is **clear**. You checked it and no face needs a cover.
+- You change the boxes after a save: the photo is **new** until you press Right Arrow again.
+- The copy could not be made: the photo stays **new**, and the last screen names it.
+
+If you choose a job folder with **Open folder**, the tool opens it as a job too.
+
 ## Rules
-- Going back preserves edits, including cleared suggestions. If a copy already exists when you open the folder, the app skips suggestions for that photo to avoid overwriting the earlier copy.
+- Going back preserves edits, including cleared suggestions. If a copy without saved boxes already exists when you open the folder, the app skips suggestions for that photo to avoid overwriting the earlier copy.
 - If the detector is unavailable, you can still draw boxes manually.
 - The tool lists `.jpg`, `.jpeg`, `.png`, `.heic` and `.heif` files in the folder. Subfolders are ignored.
-- Edited photos go to a `pixelated` subfolder with the same file name and format. Originals are never changed. Skipped photos are not copied.
+- Edited photos go to a `pixelated` subfolder (`covered` in a job) with the same file name and format. Originals are never changed. Skipped photos are not copied.
 - JPEG copies re-encode only the 8x8 blocks under a box, with the original quality settings. PNG copies are lossless.
 - On supported HEIC grids the tool re-encodes only tiles touched by a box. Untouched tiles keep their original compressed bytes. Pixels elsewhere in an edited tile can change slightly. For single-image HEICs and unsupported layouts the tool re-encodes the full image. It aims for a similar file size. Exact sizes vary.
 - Copies keep EXIF including Date taken and GPS location. Anyone who gets a copy can see where it was taken. HEIC orientation is normalized for upright display.
@@ -56,5 +78,6 @@ python -m unittest tests.test_pixelator_server
 ```
 ```bash
 node tests/pixelator.e2e.cjs
+node tests/resume.e2e.cjs
 ```
-The end-to-end test needs Node and Playwright with Chromium. It uses `.venv/bin/python`; set `PYTHON` to use another Python with the packages installed.
+The end-to-end tests need Node and Playwright with Chromium. They use `.venv/bin/python`; set `PYTHON` to use another Python with the packages installed.
