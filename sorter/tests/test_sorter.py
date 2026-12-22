@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
@@ -92,6 +93,19 @@ class Groups(Case):
         self.assertTrue(source.files["b.jpg"]["error"])
         self.assertIsNone(source.files["a.jpg"]["error"])
 
+    def test_groups_arrive_before_a_long_session_is_ready(self):
+        for n in range(20):
+            save(self.photos / f"{n:02}.jpg", scene(n, size=(200, 150)), f"{DAY}{n * 2:02}")
+        first, look, late = threading.Event(), analysis.look, []
+
+        def slow(path):
+            if path.name == "19.jpg" and not first.wait(5):
+                late.append(path)
+            return look(path)
+        with mock.patch.object(analysis, "look", slow):
+            analysis.analyze(list(FolderFiles(self.photos, self.store).files.values()), lambda group: first.set())
+        self.assertEqual(late, [], "the first group waited for the last photo")
+
     def test_formats_and_rotation(self):
         save(self.photos / "a.heic", scene(1), DAY + "00", format="HEIF")
         scene(1).convert("RGBA").save(self.photos / "b.png")
@@ -171,6 +185,29 @@ class Choices(Case):
         self.assertEqual(tree(self.photos), before, "nothing is written next to the photos")
         save(self.photos / "2.jpg", scene(9, size=(90, 60)))
         self.assertEqual([f["choice"] for f in FolderFiles(self.photos, self.store).files.values()], ["keep", "reject", None])
+
+    def test_two_open_tools_keep_all_choices_of_a_folder(self):
+        names = [f"{n}.jpg" for n in range(12)]
+        for name in names:
+            save(self.photos / name, scene(1, size=(80, 60)))
+        tools = [FolderFiles(self.photos, self.store) for _ in names]
+        threads = [threading.Thread(target=tool.choose, args=({name: "keep"},)) for tool, name in zip(tools, names)]
+        for step in ("start", "join"):
+            for thread in threads:
+                getattr(thread, step)()
+        self.assertEqual([f["choice"] for f in FolderFiles(self.photos, self.store).files.values()], ["keep"] * 12)
+
+    def test_a_different_file_with_the_same_size_and_date_is_not_a_copy(self):
+        source, other = self.photos / "a.jpg", self.photos / "kept" / "a.jpg"
+        other.parent.mkdir()
+        for path, data in ((source, b"\xff\xd8 one"), (other, b"\xff\xd8 two")):
+            path.write_bytes(data)
+            os.utime(path, (1.6e9, 1.6e9))
+        files, task = FolderFiles(self.photos, self.store), {}
+        files.files["a.jpg"]["choice"] = "keep"
+        files.copy_kept(task)
+        self.assertEqual((task["copied"], (self.photos / "kept/a (2).jpg").read_bytes()), (1, source.read_bytes()))
+        self.assertEqual(other.read_bytes(), b"\xff\xd8 two")
 
     def test_copy_of_the_kept_files(self):
         for n in range(3):

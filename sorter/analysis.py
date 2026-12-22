@@ -164,19 +164,24 @@ def chains(files):
 
 
 def split(chain):
-    """Return the groups of one chain. The sharpest photo is first."""
-    groups = []
+    """Yield the groups of one chain, each as soon as it is complete. The sharpest photo is first."""
+    group = []
     for file in chain:
-        if groups:
-            before = groups[-1][-1]
+        if group:
+            before = group[-1]
             gap = file["date"] - before["date"]
             same = "look" in file and "look" in before and similar(before["look"]["tiny"], file["look"]["tiny"])
             # A file date can be the date of a download, so it is not a sign of a burst.
-            if (file["dated"] and gap <= BURST_GAP) or (same and file["date"] - groups[-1][0]["date"] <= SIMILAR_SPAN):
-                groups[-1].append(file)
+            if (file["dated"] and gap <= BURST_GAP) or (same and file["date"] - group[0]["date"] <= SIMILAR_SPAN):
+                group.append(file)
                 continue
-        groups.append([file])
-    return [sorted(g, key=lambda f: -f["look"]["score"] if "look" in f else 1) for g in groups]
+            yield sharpest_first(group)
+        group = [file]
+    yield sharpest_first(group)
+
+
+def sharpest_first(group):
+    return sorted(group, key=lambda f: -f["look"]["score"] if "look" in f else 1)
 
 
 def dated(file):
@@ -199,14 +204,17 @@ def analyze(files, add, stopped=lambda: False):
             except Exception:  # noqa: BLE001 - the page shows the file as not readable
                 file["error"] = "The photo could not be read."
 
+    def ready(chain, work):
+        for file, job in zip(chain, work):
+            job.result()
+            yield file
+
     with ThreadPoolExecutor(WORKERS) as pool:
         list(pool.map(dated, files))
         order = chains(files)
         work = [[pool.submit(study, file) for file in chain] for chain in order]
         for chain, jobs_of_chain in zip(order, work):
-            for job in jobs_of_chain:
-                job.result()
-            if stopped():
-                return
-            for group in split(chain):
+            for group in split(ready(chain, jobs_of_chain)):
+                if stopped():
+                    return
                 add(group)

@@ -27,7 +27,8 @@ async function main() {
     server = spawn(PYTHON, ["-u", "sorter_server.py", "--no-browser", "--pick", source, "--choices-dir", path.join(dir, "store")],
       { cwd: ROOT, env, stdio: ["ignore", "pipe", "inherit"] });
     const url = await new Promise((resolve, reject) => {
-      server.stdout.on("data", (data) => resolve(/http:\S+/.exec(data)[0]));
+      let text = "";   // the line can arrive in more than one part
+      server.stdout.on("data", (data) => { text += data; const line = /(http:\S+)\s/.exec(text); if (line) resolve(line[1]); });
       server.on("exit", (code) => reject(new Error(`server stopped: ${code}`)));
     });
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 })).newPage();
@@ -120,12 +121,23 @@ async function main() {
     await page.getByText("The choice was not saved. The job file could not be read.").waitFor();
     await at(page, "IMG_1.jpg");
     assert.equal(await page.locator("#choice").textContent(), "Reject");
+    // The same for a choice and its undo that both fail: the page shows the saved choice.
+    await page.evaluate(() => { decide("keep"); undo(); return S.queue; });
+    assert.equal(await page.locator("#choice").textContent(), "Reject");
     fs.renameSync(path.join(job, "away.json"), path.join(job, "job.json"));
 
     // ---------- A folder without a job ----------
     page = await open();
     await page.getByRole("button", { name: "Open folder" }).click();
     await at(page, "IMG_2.jpg");
+    // Two status requests at the same time must not add the same files again.
+    const twice = await page.evaluate(async () => {
+      S.files = []; S.groups = 0; S.index = -1; $("strip").replaceChildren();
+      await Promise.all([poll(), poll()]);
+      show(0);
+      return [S.files.length, S.groups, document.querySelectorAll(".tile").length];
+    });
+    assert.deepEqual(twice, [7, 5, 7]);
     await page.keyboard.press("o");
     await at(page, "IMG_4.jpg");
     await page.getByRole("button", { name: "Stop and see the result" }).click();

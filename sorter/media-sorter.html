@@ -189,10 +189,11 @@ async function pick() {
 let timer;
 async function poll() {
   clearTimeout(timer);
-  const session = S.session;
+  const session = S.session, first = S.groups;
   try {
-    const res = await call("status", { first: S.groups });
-    if (session !== S.session) return;
+    const res = await call("status", { first });
+    // Another request can add these groups first.
+    if (session !== S.session || first !== S.groups) return;
     for (const group of res.groups) addGroup(group);
     S.groups += res.groups.length;
     S.ready = res.ready;
@@ -203,6 +204,7 @@ async function poll() {
   } catch (err) {
     if (session === S.session) showError(err.message);
   }
+  clearTimeout(timer);
   if (session === S.session) timer = setTimeout(poll, !S.ready || S.copy?.state === "running" ? 500 : 20000);
 }
 
@@ -210,6 +212,7 @@ function addGroup(group) {
   const box = make("div", undefined, { className: "group" + (group.length > 1 ? " burst" : "") });
   group.forEach((file, place) => {
     file.group = group;
+    file.saved = file.choice;   // the last choice that the server has
     const tile = make("button", undefined, { type: "button", className: "tile", tabIndex: -1, title: file.name });
     const pic = make("span", undefined, { className: "pic" });
     if (file.thumb) pic.append(make("img", undefined, { src: address("thumb", file), alt: "", loading: "lazy" }));
@@ -382,9 +385,10 @@ function choose(choices, undo) {
   S.queue = S.queue.then(async () => {
     try {
       await call("choose", { session, choices: Object.fromEntries([...choices].map(([f, c]) => [f.id, c])) });
+      for (const [file, choice] of choices) file.saved = choice;
     } catch (err) {
       if (session !== S.session) return;
-      for (const [file, choice] of choices) if (file.choice === choice) { file.choice = before.get(file); mark(file); }
+      for (const [file, choice] of choices) if (file.choice === choice) { file.choice = file.saved; mark(file); }
       S.undo = [];
       show(S.files.indexOf([...choices.keys()][0]));
       showError(`The choice was not saved. ${err.message}`);

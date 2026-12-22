@@ -1,9 +1,9 @@
 """The files that are open, with the choices of the user. A choice is "keep", "reject" or None."""
+import filecmp
 import hashlib
 import json
 import os
 import re
-import threading
 from pathlib import Path
 
 import jobfile
@@ -72,7 +72,6 @@ class FolderFiles:
         self.folder, self.title = folder, str(folder)
         key = os.path.normcase(os.path.realpath(folder))
         self.file = store / f"{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:32]}.json"
-        self.lock = threading.Lock()
         saved, self.files, self.stamps = self.read(), {}, {}
         for path in sorted(folder.iterdir(), key=jobs.natural):
             kind = jobs.KINDS.get(path.suffix.lower())
@@ -92,12 +91,12 @@ class FolderFiles:
             return {}
 
     def choose(self, choices):
-        with self.lock:
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        with jobfile.locked(self.file.parent) as check:  # the tool can be open two times
             saved = self.read()
             for name, choice in choices.items():
                 saved[name] = {"file": self.stamps[name], "choice": choice}
-            self.file.parent.mkdir(parents=True, exist_ok=True)
-            jobfile.write_json(self.file, {"version": 1, "folder": self.title, "files": saved})
+            jobfile.write_json(self.file, {"version": 1, "folder": self.title, "files": saved}, check)
 
     def copy_kept(self, task):
         """Copy the kept files to the folder "kept". Each copy is compared with its source and keeps its dates."""
@@ -120,15 +119,14 @@ class FolderFiles:
 
     @staticmethod
     def has_copy(target, file):
-        """Return True if an earlier copy has the same name, size and modified date."""
+        """Return True if an earlier copy has the same name, modified date and content."""
         source = file["path"].stat()
         stem, ext = os.path.splitext(file["name"])
         name = re.compile(re.escape(stem) + r"( \(\d+\))?" + re.escape(ext), re.IGNORECASE)
         for path in target.iterdir():
             if name.fullmatch(path.name):
-                st = path.stat()
                 # Some drives store dates in steps of 2 seconds.
-                if st.st_size == source.st_size and abs(st.st_mtime - source.st_mtime) <= 2:
+                if abs(path.stat().st_mtime - source.st_mtime) <= 2 and filecmp.cmp(file["path"], path, shallow=False):
                     return True
         return False
 
