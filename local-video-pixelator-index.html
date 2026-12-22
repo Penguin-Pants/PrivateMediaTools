@@ -32,7 +32,7 @@
     header {
       height: 46px;
       background: white;
-      border-bottom: 1px solid #e1e4ed;
+      border-bottom: 1px solid #dfe2eb;
       padding: 0 max(16px, calc(50vw - 740px));
       justify-content: space-between;
     }
@@ -107,7 +107,7 @@
       justify-content: space-between;
     }
     button {
-      border: 1px solid #dfe1ea;
+      border: 1px solid #dfe2eb;
       background: white;
       color: inherit;
       font-size: 13px;
@@ -270,7 +270,7 @@
       border: 0;
     }
     input {
-      accent-color: #6246e6;
+      accent-color: #6146e8;
       cursor: pointer;
       margin: 0;
     }
@@ -551,8 +551,8 @@
     output {
       padding: 4px 8px;
       border-radius: 6px;
-      color: #563ad2;
-      background: #efecff;
+      color: #5235cc;
+      background: #eeeaff;
       font-weight: 600;
       font-size: 12px;
     }
@@ -577,7 +577,7 @@
       font-weight: 400;
     }
     .selected {
-      background: #f0edff;
+      background: #eeeaff;
       color: #5235cc;
     }
     #status, #heading, #problem { overflow-wrap: anywhere; }
@@ -647,11 +647,26 @@
       <rect x="3" y="4" width="18" height="16" rx="3" />
       <path d="m10 9 5 3-5 3Z" />
     </symbol>
+    <symbol id="undoIcon" viewBox="0 0 24 24">
+      <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
+    </symbol>
+    <symbol id="playIcon" viewBox="0 0 24 24">
+      <path d="M7 4v16l13-8Z" />
+    </symbol>
+    <symbol id="pauseIcon" viewBox="0 0 24 24">
+      <path d="M8 5v14M16 5v14" />
+    </symbol>
+    <symbol id="prevIcon" viewBox="0 0 24 24">
+      <path d="M6 5v14M18 5v14L8 12Z" />
+    </symbol>
+    <symbol id="nextIcon" viewBox="0 0 24 24">
+      <path d="M18 5v14M6 5v14l10-7Z" />
+    </symbol>
   </svg>
   <header>
     <div class="brand">
       <svg viewBox="0 0 36 36" stroke="none" style="stroke: none">
-        <rect width="36" height="36" rx="10" fill="#6246e8" />
+        <rect width="36" height="36" rx="10" fill="#6146e8" />
         <path
           fill="white"
           d="M8 8h6v6H8zM16 8h6v6h-6zM8 16h6v6H8zM16 16h6v6h-6zM8 24h6v5H8z"
@@ -698,7 +713,9 @@
               <input id="endFrame" type="number" step="1" style="width:7em">
             </label>
             <button id="follow" class="primary" hidden>Track forward</button>
-            <button id="undo" disabled>↶ Undo box</button>
+            <button id="undo" disabled>
+              <svg><use href="#undoIcon" /></svg>Undo box
+            </button>
             <button id="draw" disabled>
               <svg viewBox="0 0 24 24">
                 <rect
@@ -715,7 +732,12 @@
           </div>
         </div>
         <div class="stage">
-          <canvas id="screen" hidden></canvas>
+          <canvas
+            id="screen"
+            role="img"
+            aria-label="Video frame. Choose Add box, then drag around a face."
+            hidden
+          ></canvas>
           <div id="empty">
             <canvas
               id="portrait"
@@ -752,9 +774,12 @@
           <div id="manual"></div>
           <div class="row between">
             <div class="row">
-              <button id="prev" aria-label="Previous frame" disabled>❙◀</button
-              ><button id="play" aria-label="Play or pause" disabled>▶</button
-              ><button id="next" aria-label="Next frame" disabled>▶❙</button>
+              <button id="prev" aria-label="Previous frame" disabled>
+                <svg><use href="#prevIcon" /></svg></button
+              ><button id="play" aria-label="Play or pause" disabled>
+                <svg><use href="#playIcon" /></svg></button
+              ><button id="next" aria-label="Next frame" disabled>
+                <svg><use href="#nextIcon" /></svg></button>
               <time id="clock">00:00.000 / 00:00.000</time>
             </div>
             <small id="position">Frame 0 / 0</small>
@@ -937,7 +962,7 @@
     }
     function pause() {
       playing = false;
-      $("play").textContent = "▶";
+      $("play").querySelector("use").setAttribute("href", "#playIcon");
     }
     function drawMode(v) {
       drawing = v;
@@ -1600,7 +1625,7 @@
       if (!info) return;
       drawMode(false);
       playing = true;
-      $("play").textContent = "Ⅱ";
+      $("play").querySelector("use").setAttribute("href", "#pauseIcon");
       if (frame === info.times.length - 1) await show(0);
       while (playing && info && frame < info.times.length - 1) {
         const [a, b] = info.base.split("/");
