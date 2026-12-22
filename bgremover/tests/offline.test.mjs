@@ -15,6 +15,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
 import { copyMetadata } from "../lib/metadata.mjs";
 import { MODEL_ID } from "../lib/model.mjs";
@@ -203,6 +204,31 @@ test("an uncompressed preview does not show the background", async () => {
   const { png } = await copyMetadata(source, cutout);
   assert.ok((await sharp(png).metadata()).exif, "the EXIF data must stay");
   assert.ok(!png.includes("STRIP"), "the preview pixels must go");
+});
+
+test("a PNG profile loses its preview, and XMP can give the capture date", async () => {
+  const cutout = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#fff" } }).png().toBuffer();
+  const caption = "3842494d04040000000000061c0278000141";
+  const hex = `3842494d040c00000000000401020304${caption}`;
+  const profile = Buffer.from(`\niptc\n      ${hex.length / 2}\n${hex}\n`);
+  const chunk = (type, ...parts) => {
+    const body = Buffer.concat([Buffer.from(type), ...parts]);
+    const [size, check] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(body.length - 4);
+    check.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, check]);
+  };
+  const xmp = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description exif:DateTimeOriginal="2024-05-06T07:08:09+02:00"/></rdf:RDF>';
+  const title = Buffer.from("Raw profile type iptc\0");
+  for (const added of [chunk("tEXt", title, profile), chunk("zTXt", title, Buffer.from([0]), deflateSync(profile))]) {
+    const source = Buffer.concat([
+      cutout.subarray(0, 33), chunk("iTXt", Buffer.from("XML:com.adobe.xmp\0\0\0\0\0"), Buffer.from(xmp)), added, cutout.subarray(33),
+    ]);
+    const { png, taken } = await copyMetadata(source, cutout);
+    const profiles = (await sharp(png).metadata()).comments.filter(({ keyword }) => keyword === "Raw profile type iptc");
+    assert.deepEqual(profiles.map(({ text }) => text.trim().split("\n").slice(2).join("")), [caption]);
+    assert.equal(taken, Date.parse("2024-05-06T07:08:09+02:00"));
+  }
 });
 
 async function assertMetadata(png, { note, noteAt }) {

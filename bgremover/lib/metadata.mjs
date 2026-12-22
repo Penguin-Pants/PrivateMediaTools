@@ -2,7 +2,7 @@
 // names also survive. Only the fields that describe the old pixels change: rotation, size and previews.
 
 import sharp from "sharp";
-import { crc32, deflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 const PNG_START = 8;
 const PHOTOSHOP = Buffer.from("Photoshop 3.0\0", "latin1");
@@ -94,6 +94,16 @@ function cleanXmp(xmp, width, height) {
   return Buffer.from(text.replace(/<((?:[\w.-]+:)?Thumbnails)\b[^>]*\/>|<((?:[\w.-]+:)?Thumbnails)\b[^>]*>.*?<\/\2\s*>/gs, ""));
 }
 
+// Returns the capture time in ms, or null.
+function xmpDate(xmp) {
+  for (const name of ["exif:DateTimeOriginal", "photoshop:DateCreated"]) {
+    const value = new RegExp(`${name}(?:\\s*=\\s*["']|\\s*>)\\s*(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(?::\\d\\d(?:\\.\\d+)?)?(?:Z|[+-]\\d\\d:\\d\\d)?)\\s*["'<]`).exec(xmp.toString("utf8"));
+    const time = value ? Date.parse(value[1]) : NaN;
+    if (!Number.isNaN(time)) return time;
+  }
+  return null;
+}
+
 function cleanPhotoshop(data) {
   let at = data.subarray(0, PHOTOSHOP.length).equals(PHOTOSHOP) ? PHOTOSHOP.length : 0;
   const kept = [];
@@ -127,6 +137,20 @@ function chunk(type, ...parts) {
   return Buffer.concat([size, body, check]);
 }
 
+// PNG has no field for IPTC. ExifTool and ImageMagick read and write this form.
+const IPTC_PROFILE = "Raw profile type iptc\0";
+
+function iptcChunk(resources) {
+  const profile = `\niptc\n${String(resources.length).padStart(8)}\n${resources.toString("hex").replace(/.{72}/g, "$&\n")}\n`;
+  return chunk("zTXt", Buffer.from(`${IPTC_PROFILE}\0`), deflateSync(profile));
+}
+
+function readIptcChunk(type, data) {
+  const value = data.subarray(IPTC_PROFILE.length);
+  const text = type === "zTXt" ? inflateSync(value.subarray(1), { maxOutputLength: 4 * 1024 * 1024 }) : value;
+  return Buffer.from(text.toString("latin1").trim().split("\n").slice(2).join("").replace(/\s/g, ""), "hex");
+}
+
 function jpegComments(jpeg) {
   const found = [];
   for (let at = 2; at + 4 <= jpeg.length && jpeg[at] === 0xff && jpeg[at + 1] !== 0xda; at += 2 + jpeg.readUInt16BE(at + 2)) {
@@ -151,18 +175,22 @@ export async function copyMetadata(source, png) {
       added.length = 0;
     }
   }
+  if (xmp) taken ??= xmpDate(xmp);
   if (xmp) added.push(chunk("iTXt", Buffer.from("XML:com.adobe.xmp\0\0\0\0\0"), cleanXmp(xmp, width, height)));
-  const resources = iptc ? cleanPhotoshop(iptc) : Buffer.alloc(0);
-  if (resources.length) {
-    // PNG has no field for IPTC. ExifTool and ImageMagick read and write this form.
-    const profile = `\niptc\n${String(resources.length).padStart(8)}\n${resources.toString("hex").replace(/.{72}/g, "$&\n")}\n`;
-    added.push(chunk("zTXt", Buffer.from("Raw profile type iptc\0\0"), deflateSync(profile)));
-  }
+  const resources = iptc && format !== "png" ? cleanPhotoshop(iptc) : Buffer.alloc(0);
+  if (resources.length) added.push(iptcChunk(resources));
   if (format === "jpeg") for (const text of jpegComments(source)) added.push(chunk("tEXt", Buffer.from("Comment\0"), text));
   if (format === "png") {
     for (const { type, data, raw } of chunks(source)) {
       const old = /^(XML:com\.adobe\.xmp|Raw profile type (exif|APP1|xmp|icc|icm))\0/i.test(data.toString("latin1", 0, 40));
-      if (["tIME", "pHYs"].includes(type) || (["tEXt", "zTXt", "iTXt"].includes(type) && !old)) added.push(raw);
+      if (["tEXt", "zTXt"].includes(type) && data.toString("latin1", 0, IPTC_PROFILE.length).toLowerCase() === IPTC_PROFILE.toLowerCase()) {
+        try {
+          const block = cleanPhotoshop(readIptcChunk(type, data));
+          if (block.length) added.push(iptcChunk(block));
+        } catch {
+          console.error("The IPTC data of the photo is damaged. The cutout does not have it.");
+        }
+      } else if (["tIME", "pHYs"].includes(type) || (["tEXt", "zTXt", "iTXt"].includes(type) && !old)) added.push(raw);
     }
   }
   const [header, ...rest] = chunks(png);
