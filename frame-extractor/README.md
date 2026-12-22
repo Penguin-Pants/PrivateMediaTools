@@ -44,13 +44,33 @@ The container (`.mp4`, `.mov`, `.webm`, …) barely matters — the **codec insi
 
 When a file won't decode, the tool **parses the file and tells you the exact codec** (e.g. "Detected codec: HEVC / H.265 (hvc1)") instead of failing silently, and offers the universal decoder.
 
+## Metadata
+Each saved frame gets all metadata of the movie. JPEG, PNG and WebP work the same way.
+
+| In the movie | In the frame |
+|---|---|
+| Capture date and time zone, camera make and model, lens, software, GPS position, altitude and accuracy, title, author, copyright | Standard EXIF fields, where photo programs look |
+| XMP | The same XMP fields |
+| Every tag that can be read, by its original name | XMP list `movie:Tags` |
+| Movie file name, file date, creation date, modification date, time of the frame | XMP fields `movie:FileName`, `movie:FileModifyDate`, `movie:CreateDate`, `movie:ModifyDate`, `movie:FrameTime` |
+| Timed metadata tracks (for example the per-frame data of an iPhone) | The entry that applies at the time of the frame, as exact bytes in `movie:TimedMetadata` |
+| All movie, track, codec, color and HDR descriptions, also tags with no known meaning | Exact bytes of the movie header in `movie:Header` (gzip, base64) |
+
+- All frames have the capture date of the movie. The time of the frame in the movie is in its file name and in `movie:FrameTime`.
+- If the movie has only a UTC date, the frame has that UTC date with the time zone `+00:00`.
+- The frame has no rotation tag, because the picture is already upright.
+- The sample index of the movie (the positions of the pictures and sound in the file) is not copied. It has no meaning in an image.
+- The frame name starts with the movie name. Files in the ZIP have the file date of the movie. A single download gets the date of the download, because a web page cannot set a file date.
+- WebM, MKV and AVI tags are read with the included decoder. Files that are attached inside an MKV are not copied.
+- If metadata cannot be copied, the page shows a message.
+
 ## Universal decoder (opt-in)
 If your browser can't decode a file, click **Enable universal decoder**. This loads [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (a WebAssembly build of ffmpeg, 16 MB) from the `decoder` folder and uses it to transcode the video to browser-safe H.264 **entirely on your machine**, with no network connection. This handles HEVC, ProRes, AVI, and most other formats. See [decoder/README.md](decoder/README.md) for its license and source.
 
 Trade-offs: transcoding is slower than native decoding, and the converted video is held in memory.
 
 ## Tests
-`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium and FFmpeg. It fails if the app makes a network request.
+`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and ExifTool. `node tests/app.cjs "metadata"` runs only the tests with that text in the name. It fails if the app makes a network request.
 
 ## Limitations
 - If the browser cannot complete a seek in 30 seconds, extraction stops with an error. The frames before it stay available. The tool never saves a frame from an incomplete seek.

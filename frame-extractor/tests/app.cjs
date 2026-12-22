@@ -1,16 +1,23 @@
 // Browser tests. They open index.html from disk (file://), as a user does.
-// Needs: Node.js, Playwright with Chromium, and FFmpeg.
+// Needs: Node.js, Playwright with Chromium, FFmpeg and ExifTool.
+// Set EXIFTOOL to the path of the ExifTool script if it is not on the PATH.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { gunzipSync } = require("node:zlib");
 const { chromium } = require("playwright");
 
 const PAGE = pathToFileURL(path.join(__dirname, "..", "index.html")).href;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "frame-extractor-"));
 const ffmpeg = (...args) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
+
+const exiftool = (...args) => process.env.EXIFTOOL
+  ? execFileSync("perl", [process.env.EXIFTOOL, ...args], { maxBuffer: 1 << 28 })
+  : execFileSync("exiftool", args, { maxBuffer: 1 << 28 });
 
 // Each frame shows its own number as black and white columns, so a test can
 // read which frame was saved. All frames depend on the first, so seeks are slow.
@@ -22,17 +29,47 @@ function numberedVideo(name, size, seconds, codec) {
   return file;
 }
 
+// A movie with iPhone tags, XMP, an old-style tag, a timed track and a large text.
+function taggedMovie(video) {
+  const file = path.join(tmp, "IMG 1234 é.mp4"), text = path.join(tmp, "timed.srt"), tags = path.join(tmp, "tags.txt");
+  const large = randomBytes(90000).toString("hex");
+  fs.writeFileSync(text, "1\n00:00:00,000 --> 00:00:00,500\nfirst\n\n2\n00:00:00,500 --> 00:00:01,000\nsecond\n");
+  fs.writeFileSync(tags, `;FFMETADATA1\nvendor.unknown.tag=kept as is\nvendor.large=${large}\n`);
+  ffmpeg("-i", video, "-i", text, "-i", tags, "-map", "0:v", "-map", "1:s", "-map_metadata", "2",
+    "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-c:s", "mov_text",
+    "-movflags", "use_metadata_tags", "-f", "mp4", file);
+  exiftool("-q", "-q", "-overwrite_original", "-Keys:CreationDate=2024:05:01 12:34:56+02:00", "-Keys:Make=Apple", "-Keys:Model=iPhone 15 Pro",
+    "-Keys:Software=17.4.1", "-Keys:GPSCoordinates=52.3702, -4.8952, 12.345", "-Keys:LocationAccuracyHorizontal=4.5",
+    "-UserData:Title=Tïtle", "-XMP-dc:Creator=Jane", "-XMP:Rating=4",
+    "-QuickTime:CreateDate=2024:05:01 10:34:56", "-QuickTime:ModifyDate=2024:05:02 10:35:00", file);
+  fs.utimesSync(file, new Date("2024-05-03T08:09:10Z"), new Date("2024-05-03T08:09:10Z"));
+  return { file, large };
+}
+
+function metadataBoxes(buffer, found = []) {   // the exact bytes of every tag box in an MP4 file
+  for (let at = 0; at + 8 <= buffer.length;) {
+    const size = buffer.readUInt32BE(at), type = buffer.toString("latin1", at + 4, at + 8);
+    if (size < 8) break;
+    if (/^(moov|trak|mdia|minf)$/.test(type)) metadataBoxes(buffer.subarray(at + 8, at + size), found);
+    if (/^(udta|meta|uuid|mvhd|tkhd|mdhd|hdlr|stsd)$/.test(type)) found.push(buffer.subarray(at, at + size));
+    at += size;
+  }
+  return found;
+}
+
 async function main() {
   const slow = numberedVideo("slow.webm", "2560:1440", 5,
     ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-threads", "4", "-auto-alt-ref", "0", "-b:v", "4M"]);
   const small = numberedVideo("small.webm", "320:192", 1, ["-c:v", "libvpx", "-deadline", "realtime"]);
   const hevc = numberedVideo("hevc.mov", "320:192", 1, ["-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hvc1"]);
   const longHevc = numberedVideo("long.mov", "1280:720", 10, ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-tag:v", "hvc1"]);
+  const tagged = taggedMovie(small);
   const broken = path.join(tmp, "broken.mov");
   fs.writeFileSync(broken, "not a video");
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ env: { ...process.env, LC_ALL: "C.UTF-8" } });   // for "é" in a file name
   const test = async (name, options, run) => {
+    if (process.argv[2] && !name.includes(process.argv[2])) return;   // node app.cjs "part of a test name"
     const context = await browser.newContext();
     const page = await context.newPage();
     const requests = [], errors = [];
@@ -75,9 +112,10 @@ async function main() {
     await test("Cancel stops during a slow seek and saves no wrong frame", {}, async (page) => {
       await load(page, slow);
       await page.evaluate(() => {   // a seek that never completes
-        Object.defineProperty(__fe.video, "currentTime", { set() {}, configurable: true });
+        Object.defineProperty(__fe.video, "currentTime", { set() { window.asked = true; }, configurable: true });
       });
       await page.click("#extractBtn");
+      await page.waitForFunction(() => window.asked);
       await page.waitForTimeout(600);   // longer than the old 200 ms limit
       assert.equal(await page.locator("#grid img").count(), 0);
       await page.click("#extractBtn");
@@ -171,13 +209,77 @@ async function main() {
       assert.ok(await page.locator("#notice").isHidden());
     });
 
+    const extract = async (page, file, format) => {
+      await load(page, file);
+      await page.fill("#interval", "0.7");
+      await page.selectOption("#format", "image/" + format);
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 60000 });
+      const download = page.waitForEvent("download");
+      await page.click("#downloadZipBtn");
+      const folder = fs.mkdtempSync(path.join(tmp, "out-"));
+      await (await download).saveAs(path.join(folder, "frames.zip"));
+      execFileSync("unzip", ["-q", "frames.zip"], { cwd: folder });
+      const files = fs.readdirSync(folder).filter((name) => name !== "frames.zip").sort().map((name) => path.join(folder, name));
+      return { files, tags: JSON.parse(exiftool("-j", "-b", "-n", "-q", "-G1", "-s", "-struct", "-a", "-All", "-Validate", "-Warning", ...files)) };
+    };
+
+    for (const format of ["jpeg", "png", "webp"]) {
+      await test(`${format} frames have all metadata of the movie`, {}, async (page) => {
+        const { files, tags } = await extract(page, tagged.file, format);
+        assert.ok(await page.locator("#notice").isHidden());
+        assert.equal(files.length, 2);
+        assert.match(path.basename(files[0]), /^IMG 1234 é_frame_1_0\.00s\./);
+        for (const [index, tag] of tags.entries()) {
+          assert.equal(tag["ExifTool:Warning"], undefined);
+          const expected = {
+            "ExifIFD:DateTimeOriginal": "2024:05:01 12:34:56", "ExifIFD:OffsetTimeOriginal": "+02:00",
+            "ExifIFD:CreateDate": "2024:05:01 12:34:56", "IFD0:ModifyDate": "2024:05:02 10:35:00", "ExifIFD:OffsetTime": "+00:00",
+            "IFD0:Make": "Apple", "IFD0:Model": "iPhone 15 Pro", "IFD0:ImageDescription": "Tïtle", "GPS:GPSAltitude": 12.345,
+            "GPS:GPSLatitudeRef": "N", "GPS:GPSLongitudeRef": "W", "GPS:GPSHPositioningError": 4.5, "XMP-xmp:Rating": 4,
+            "XMP-movie:FileName": path.basename(tagged.file), "XMP-movie:FileModifyDate": "2024:05:03 08:09:10.000Z",
+            "XMP-movie:CreateDate": "2024:05:01 10:34:56Z", "XMP-movie:FrameTime": index * 0.7
+          };
+          for (const [name, value] of Object.entries(expected)) assert.equal(tag[name], value, name);
+          assert.equal(String(tag["IFD0:Software"]), "17.4.1");
+          assert.deepEqual([tag["XMP-dc:Creator"]].flat(), ["Jane"]);
+          assert.ok(Math.abs(tag["GPS:GPSLatitude"] - 52.3702) < 1e-6 && Math.abs(tag["GPS:GPSLongitude"] - 4.8952) < 1e-6);
+          assert.ok(tag["XMP-movie:Tags"].includes("vendor.unknown.tag=kept as is"));
+          assert.ok(tag["XMP-movie:Tags"].includes("vendor.large=" + tagged.large));
+          const [, sample] = /^track 2 sbtl\/tx3g: base64:(.*)$/.exec([tag["XMP-movie:TimedMetadata"]].flat()[0]);
+          assert.equal(Buffer.from(sample, "base64").subarray(2).toString(), ["first", "second"][index]);
+          const header = gunzipSync(Buffer.from(tag["XMP-movie:Header"], "base64"));
+          const source = metadataBoxes(fs.readFileSync(tagged.file));
+          assert.ok(source.length > 8);
+          for (const bytes of source) assert.ok(header.includes(bytes), "missing box " + bytes.toString("latin1", 4, 8));
+          const seconds = fs.statSync(files[index]).mtimeMs / 1000;
+          assert.equal(seconds, Date.parse("2024-05-03T08:09:10Z") / 1000, "file date in the ZIP");
+        }
+        ffmpeg("-i", files[1], "-f", "null", "-");   // the picture is still readable
+      });
+    }
+
+    await test("WebM tags go into the frames", {}, async (page) => {
+      const webm = path.join(tmp, "tagged.webm");
+      ffmpeg("-i", small, "-c", "copy", "-metadata", "title=Wëbm", "-metadata", "creation_time=2024-05-01T10:34:56Z", "-metadata", "odd=1=2", webm);
+      const { tags: [tag] } = await extract(page, webm, "jpeg");
+      assert.equal(tag["ExifIFD:DateTimeOriginal"], "2024:05:01 10:34:56");
+      assert.equal(tag["ExifIFD:OffsetTimeOriginal"], "+00:00");
+      assert.equal(tag["IFD0:ImageDescription"], "Wëbm");
+      assert.ok(tag["XMP-movie:Tags"].some((text) => /^odd=1=2$/i.test(text)));
+      assert.equal(JSON.parse(tag["XMP-movie:Technical"]).streams[0].codec_name, "vp8");
+    });
+
     const alone = path.join(tmp, "index.html");
     fs.copyFileSync(path.join(__dirname, "..", "index.html"), alone);
     await test("a missing decoder folder gives a clear error", { page: pathToFileURL(alone).href }, async (page) => {
       await page.click("#universalBtn");
       await notice(page, /Could not load the universal decoder: .*Keep the “decoder” folder/);
       assert.ok(await page.locator("#universalBtn").isEnabled());
-      await load(page, small);   // the rest of the app still works
+      await load(page, small);   // the rest of the app still works, and tells what is missing
+      await page.click("#extractBtn");
+      await notice(page, /frames do not have all metadata of the movie: cannot open decoder/);
+      assert.equal(await page.locator("#grid img").count(), 1);
     });
   } finally {
     await browser.close();
