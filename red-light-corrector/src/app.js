@@ -13,6 +13,9 @@
   let previewTimer;
   let correctedURL;
   let lastExport = null;
+  // The launcher can save files with their dates. A page that was opened from disk cannot.
+  const launcherFolder = location.protocol === 'file:' ? Promise.resolve(null)
+    : fetch('api/output').then((response) => (response.ok ? response.json() : null)).then((result) => result?.folder ?? null).catch(() => null);
 
   function objectURL(blob) {
     const url = URL.createObjectURL(blob);
@@ -327,6 +330,15 @@
     }
   }
 
+  async function saveWithDate(name, blob, date, signal) {
+    const response = await fetch('api/save?' + new URLSearchParams({ name, date }), {
+      method: 'POST', headers: { 'X-RLC-Video': '1' }, body: blob, signal,
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    return result.path;
+  }
+
   async function handoff(volume, part, signal) {
     if (!volume.central.length) return;
     signal.throwIfAborted();
@@ -376,7 +388,9 @@
     let staged = [];
     let volume = new RlcZip.Volume();
     try {
-      if (chooseFolder) {
+      const folder = await launcherFolder;
+      if (chooseFolder && !folder) {
+        if (!window.showDirectoryPicker) throw new Error('Folder saving is unavailable in this context. Use Export ZIP.');
         const root = await window.showDirectoryPicker({ mode: 'readwrite' });
         signal.throwIfAborted();
         plan.destination = await createDestination(root);
@@ -386,15 +400,19 @@
         logExport(job, 'Rendering');
         say('Preparing output ' + (index + 1) + ' of ' + jobs.length + '.');
         try {
-          const { blob, warnings } = await runWorker({
+          const { blob, warnings, taken } = await runWorker({
             action: 'export', file: job.photo.file, fingerprint: job.photo.fingerprint,
             recipe: job.recipe, manual: job.manual, type: job.type, size: job.size,
           }, signal);
           signal.throwIfAborted();
           job.notes = warnings.join(' ');
-          if (plan.destination) {
+          const date = taken ?? job.photo.file.lastModified;
+          if (plan.direct && folder) {
+            const path = await saveWithDate(job.name, blob, date, signal);
+            logExport(job, 'saved', [path, job.notes].filter(Boolean).join(' · '));
+          } else if (plan.destination) {
             await saveFile(plan.destination, job.name, blob);
-            logExport(job, 'saved', job.notes);
+            logExport(job, 'saved', ('The file date is the export date. ' + job.notes).trim());
           } else {
             if (!volume.fits(job.name, blob) && staged.length) {
               await handoff(volume, plan.part++, signal);
@@ -402,7 +420,7 @@
               staged = [];
               volume = new RlcZip.Volume();
             }
-            await volume.add(job.name, blob);
+            await volume.add(job.name, blob, date);
             signal.throwIfAborted();
             staged.push(job);
             logExport(job, 'staged', job.notes);
@@ -428,10 +446,6 @@
 
   function startExport(direct) {
     if (state.busy) return;
-    if (direct && !window.showDirectoryPicker) {
-      say('Folder saving is unavailable in this context. Use Export ZIP.');
-      return;
-    }
     const jobs = planExport();
     if (!jobs.length) {
       say('Select at least one ready photo and one output mode.');

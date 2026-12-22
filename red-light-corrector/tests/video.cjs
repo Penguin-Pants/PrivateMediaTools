@@ -3,13 +3,14 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { request } = require('node:http');
-const { mkdir, mkdtemp, readFile, readdir, rm, writeFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 const { promisify } = require('node:util');
 const { chromium } = require('playwright');
+const { phoneExif, withExif } = require('./fixtures.cjs');
 const exec = promisify(execFile);
 
 // ExifTool is only a test dependency. It reads the result independently of the code under test.
@@ -61,23 +62,30 @@ async function test() {
   const source = join(root, 'red.mp4');
   const pcm = join(root, 'red.mov');
   const hdr = join(root, 'hdr.mp4');
+  const outputFolder = join(root, 'saved');
   let server;
   let browser;
   try {
     await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xa83922:s=160x96:r=12',
       '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000', '-t', '2', '-threads', '2',
-      '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p', source]);
-    await exec('ffmpeg', ['-v', 'error', '-i', source, '-c:v', 'copy', '-c:a', 'pcm_s16le', pcm]);
+      '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p',
+      '-metadata', 'creation_time=2024-05-06T05:08:09Z', source]);
+    await exec('ffmpeg', ['-v', 'error', '-i', source, '-c:v', 'copy', '-c:a', 'pcm_s16le', '-map_metadata', '-1', pcm]);
+    await utimes(pcm, 1600000000, 1600000000);
     await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xa83922:s=160x96:r=12',
       '-t', '1', '-threads', '2', '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1',
       '-x265-params', 'pools=none:frame-threads=1:log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc',
       '-movflags', '+write_colr', hdr]);
-    server = await startVideoServer({ assetsRoot, tempRoot: work });
+    server = await startVideoServer({ assetsRoot, tempRoot: work, outputFolder });
     const { origin } = server;
     const headers = { Origin: origin, 'X-RLC-Video': '1' };
     const body = await readFile(source);
     const rejected = await fetch(origin + '/api/export', { method: 'POST', body });
     assert.equal(rejected.status, 403);
+    assert.equal((await fetch(origin + '/api/save?name=a.jpg&date=1', { method: 'POST', body })).status, 403);
+    for (const query of ['name=..%2Fa.jpg&date=1', 'name=a.exe&date=1', 'name=a.jpg', 'name=a.jpg&date=x']) {
+      assert.equal((await fetch(origin + '/api/save?' + query, { method: 'POST', headers, body: 'x' })).status, 400, query);
+    }
     const bad = await fetch(origin + '/api/export', { method: 'POST', headers, body: Buffer.from('not a video') });
     assert.equal(bad.status, 422);
 
@@ -250,33 +258,43 @@ async function test() {
     await page.getByRole('link', { name: 'Download red_corrected.mp4', exact: true }).click();
     assert.equal((await received).suggestedFilename(), 'red_corrected.mp4');
 
-    await page.evaluate(() => {
-      window.folderWrites = [];
-      window.showDirectoryPicker = async () => ({
-        getDirectoryHandle: async () => ({
-          async *keys() {},
-          getFileHandle: async (name) => ({
-            getFile: async () => new Blob([]),
-            createWritable: async () => {
-              let total = 0;
-              return new WritableStream({
-                write(chunk) { total += chunk.byteLength; },
-                close() { window.folderWrites.push([name, total]); },
-              });
-            },
-          }),
-        }),
-      });
-    });
+    // The second clip has no capture date and came from memory, so its file date is the date of the drop.
+    await page.locator('#videos input').nth(1).uncheck();
+    await page.locator('#video-files').setInputFiles(pcm);
     await page.locator('#video-destination').selectOption('folder');
     await page.getByRole('button', { name: 'Export checked' }).click();
     await page.getByText('2 videos saved, 0 failed.', { exact: true }).waitFor();
-    const folderWrites = await page.evaluate(() => window.folderWrites);
-    assert.equal(folderWrites.length, 2);
-    assert.ok(folderWrites.every(([, bytes]) => bytes > 0));
+    assert.deepEqual((await readdir(outputFolder)).sort(), ['red_corrected_3.mp4', 'red_corrected_4.mp4']);
+    const dates = async (name) => Math.round((await stat(join(outputFolder, name))).mtimeMs);
+    assert.equal(await dates('red_corrected_3.mp4'), Date.parse('2024-05-06T05:08:09Z'));
+    assert.equal(await dates('red_corrected_4.mp4'), 1600000000000);
     await page.getByRole('button', { name: 'Clear videos' }).click();
     await page.getByText('Videos cleared.', { exact: true }).waitFor();
     assert.equal(await page.locator('#videos li').count(), 0);
+
+    await page.goto(origin);
+    const pixels = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 56;
+      canvas.getContext('2d').fillStyle = '#bc482c';
+      canvas.getContext('2d').fillRect(0, 0, 96, 56);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    const phone = phoneExif(Buffer.concat([Buffer.from([255, 216]), Buffer.from('OLD PREVIEW')]));
+    const photo = join(root, 'IMG_1.jpg');
+    await writeFile(photo, withExif(Buffer.from(pixels, 'base64'), phone.tiff));
+    await page.locator('#files').setInputFiles(photo);
+    await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'));
+    for (const name of ['IMG_1_natural.jpg', 'IMG_1_natural (2).jpg']) {
+      await page.getByRole('button', { name: 'Save to folder' }).click();
+      await page.locator('#export-log').filter({ hasText: name }).waitFor();
+      await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      const saved = await readFile(join(outputFolder, name));
+      assert.ok(saved.includes(phone.note), 'The maker note must stay.');
+      assert.equal(saved.includes('OLD PREVIEW'), false);
+      assert.equal(await dates(name), Date.parse('2024-05-06T07:08:09.123+02:00'));
+    }
     assert.deepEqual(await readFile(source), body);
     assert.deepEqual(requests, []);
   } finally {

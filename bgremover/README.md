@@ -10,7 +10,7 @@ BGremover has two parts:
 
 ## Setup
 
-Requires [Node.js](https://nodejs.org) 20 or later. Setup is the only step that needs a network connection. It downloads a model file of about 224 MB.
+Requires [Node.js](https://nodejs.org) 20.15 or later. Setup is the only step that needs a network connection. It downloads a model file of about 224 MB.
 
 **Windows:** double-click `Start BGremover.cmd`. The first start does the setup. Later starts only open the app.
 
@@ -41,7 +41,9 @@ Opening `web/index.html` directly from disk (a `file://` URL) does not work. The
 1. Start the app.
 2. Drop an image on the page, or click the drop zone to choose a file.
 3. Wait for the status line to show the result size and time.
-4. Click **Download PNG**.
+4. Click **Save**. BGremover saves `<name>-no-bg.png` in the `BGremover` folder of your user folder, with the date of the photo. It never replaces a file. To use a different folder, set the `BGREMOVER_OUTPUT_DIR` environment variable.
+
+**Download PNG** gives the same image, but the browser sets the file date to the time of the download.
 
 **Automated use**
 
@@ -54,7 +56,8 @@ Example: `http://localhost:3000/index.html?src=https://example.com/photo.jpg&bg=
 The page exposes a fixed set of elements and behaviour for automation:
 - The cutout renders into `canvas#cv`.
 - `#status` reads `WxH · Ns` when the cutout is done, or starts with `failed` if it could not process the image.
-- Read the result with `document.querySelector('#cv').toDataURL('image/png')`, or click `#dl` to download `<name>-no-bg.png`.
+- Click `#save` to save the result with its dates, or `#dl` to download `<name>-no-bg.png`. After a save, `#status` starts with `Saved:`.
+- `document.querySelector('#cv').toDataURL('image/png')` gives only the pixels, with no metadata.
 - The local server runs the model on your CPU. The first image after a start takes longer, because the model must load.
 
 ## CLI tool
@@ -72,6 +75,17 @@ node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 
 Processing runs on the CPU. Expect several seconds to tens of seconds for each image, depending on your computer.
 
+## Metadata and dates
+
+A cutout keeps the EXIF data (with GPS position and maker notes), XMP, IPTC and comments of the photo. **A cutout that you share can show where and when the photo was taken.**
+
+These items change, because they describe the old pixels:
+- Rotation, size and color space agree with the cutout.
+- Preview images are removed, because they still show the background.
+- Extended XMP, depth maps, gain maps and content credentials (C2PA) are not copied.
+
+The file date is the date when the photo was taken. If the photo has no such date, it is the modified date of the photo. On Windows, "Date created" gets the same treatment.
+
 ## How it works
 
 Both parts use the `background-removal` pipeline from [`@huggingface/transformers`](https://www.npmjs.com/package/@huggingface/transformers) with the [`onnx-community/BiRefNet_lite-ONNX`](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) model. Both run the full-precision (fp32) model in Node on the CPU and share the code in `lib/`. They use [`sharp`](https://sharp.pixelplumbing.com/) to read and write images.
@@ -86,4 +100,4 @@ The browser app and the CLI do not download code or model files. Only `npm ci` a
 npm test
 ```
 
-The tests block the network, then make a cutout with the CLI and with the browser app. They use a stub model. To use the installed model, set `BGREMOVER_REAL_MODEL=1`. The browser test needs [Playwright](https://playwright.dev) on `NODE_PATH`.
+`tests/save.test.mjs` checks the file dates. The other tests block the network, then make a cutout with the CLI and with the browser app. They use a stub model. To use the installed model, set `BGREMOVER_REAL_MODEL=1`. The browser test needs [Playwright](https://playwright.dev) on `NODE_PATH`.

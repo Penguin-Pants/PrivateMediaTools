@@ -19,8 +19,10 @@ try {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Set RLC_VIDEO_PORT to a port from 1024 to 65535.');
   const app = await startVideoServer({
     assetsRoot, port, ffmpeg: process.env.RLC_FFMPEG_PATH || 'ffmpeg', ffprobe: process.env.RLC_FFPROBE_PATH || 'ffprobe',
+    outputFolder: process.env.RLC_OUTPUT_DIR || undefined,
   });
   console.log('Open ' + app.origin + '/video.html in Chrome. Press Ctrl+C to close.');
+  console.log('Saved files go to ' + app.outputFolder);
   const stop = async () => {
     try {
       await app.stop();

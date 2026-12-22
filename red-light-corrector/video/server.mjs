@@ -2,13 +2,15 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve as resolvePath } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { readMetadata, restoreMetadata } from './metadata.mjs';
 import { checkTools, encode, outputNotes, probe, settings } from './transcode.mjs';
+import { saveNew } from './save.mjs';
 
 const maxInput = 8 * 1024 ** 3;
+const maxPhoto = 512 * 1024 ** 2;
 const maxStored = 32 * 1024 ** 3;
 const assets = new Map([
   ['/', 'index.html'],
@@ -67,8 +69,10 @@ async function serveFile(req, res, path, type, { ranges = false, attachment = fa
 
 export async function startVideoServer({
   assetsRoot, ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', tempRoot = tmpdir(), port = 0,
+  outputFolder = join(homedir(), 'Red Light Corrector'),
 }) {
   await checkTools(ffmpeg, ffprobe);
+  const folder = resolvePath(outputFolder);
   const workspace = await mkdtemp(join(tempRoot, 'red-light-video-'));
   const results = new Map();
   let stored = 0;
@@ -134,7 +138,7 @@ export async function startVideoServer({
       }
       signal.throwIfAborted();
       const base = '/api/media/' + id + '/';
-      results.set(id, { directory, bytes, preview });
+      results.set(id, { directory, bytes, preview, taken: info.taken });
       stored += bytes;
       retained = true;
       status = 200;
@@ -162,6 +166,26 @@ export async function startVideoServer({
     }
   }
 
+  // `taken` is the capture time from the file. The date in the address is the file date of the source.
+  async function save(req, res, source, taken = null) {
+    const query = new URL(req.url, origin).searchParams;
+    const name = query.get('name') || '';
+    const date = taken ?? Number(query.get('date') || NaN);
+    if (!/^[^<>:"/\\|?*\u0000-\u001f]{1,200}\.(jpg|png|mp4)$/.test(name) || Number.isNaN(new Date(date).getTime())) {
+      return json(res, 400, { error: 'The file name or date is not valid.' });
+    }
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once('close', cancel);
+    try {
+      const path = await saveNew(folder, name, source(), date, controller.signal);
+      res.removeListener('close', cancel);
+      json(res, 200, { path });
+    } catch (error) {
+      if (!res.destroyed) json(res, 500, { error: 'Could not save the file in ' + folder + (error.code ? ' (' + error.code + ')' : '') + '.' });
+    }
+  }
+
   const server = createServer({ requestTimeout: 0 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -182,7 +206,14 @@ export async function startVideoServer({
         await processVideo(req, res, path.endsWith('preview'));
         return;
       }
-      const media = /^\/api\/media\/([0-9a-f-]{36})(?:\/(original|corrected|download))?$/.exec(path);
+      if (req.method === 'GET' && path === '/api/output') return json(res, 200, { folder });
+      if (req.method === 'POST' && path === '/api/save') {
+        const size = Number(req.headers['content-length']);
+        if (!(size > 0 && size <= maxPhoto)) return json(res, 413, { error: 'The photo is too large to save.' });
+        await save(req, res, () => req);
+        return;
+      }
+      const media = /^\/api\/media\/([0-9a-f-]{36})(?:\/(original|corrected|download|save))?$/.exec(path);
       if (media) {
         const result = results.get(media[1]);
         if (!result) return json(res, 404, { error: 'This result is no longer available.' });
@@ -191,7 +222,11 @@ export async function startVideoServer({
           if (results.delete(media[1])) stored -= result.bytes;
           return json(res, 200, { removed: true });
         }
-        if ((req.method === 'GET' || req.method === 'HEAD') && media[2]
+        if (req.method === 'POST' && media[2] === 'save' && !result.preview) {
+          await save(req, res, () => createReadStream(join(result.directory, 'corrected.mp4')), result.taken);
+          return;
+        }
+        if ((req.method === 'GET' || req.method === 'HEAD') && media[2] && media[2] !== 'save'
             && (result.preview || media[2] !== 'original') && (!result.preview || media[2] !== 'download')) {
           const name = media[2] === 'original' ? 'original.mp4' : 'corrected.mp4';
           await serveFile(req, res, join(result.directory, name), 'video/mp4', { ranges: true, attachment: media[2] === 'download' });
@@ -223,6 +258,7 @@ export async function startVideoServer({
   origin = 'http://' + host;
   return {
     origin,
+    outputFolder: folder,
     stop() {
       closing ||= (async () => {
         const job = active;

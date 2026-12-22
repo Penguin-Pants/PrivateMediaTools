@@ -106,6 +106,56 @@ class MebxRepair(unittest.TestCase):
         self.assertEqual(tags(out), tags(src))
 
 
+class RestoreTags(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_exact_tags_and_dates(self):
+        plain = self.root / "plain.mov"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=160x120:r=30:d=0.3", "-f", "lavfi", "-i", "sine=d=0.3",
+               "-c:v", "libx264", "-c:a", "aac", "-fflags", "+bitexact", plain)
+        data = plain.read_bytes()
+        moov, traks = quicktime.tracks(data)
+        for tag in [b for b in moov.children if b.kind in quicktime.TAGS]:
+            data = quicktime._replace(data, [moov], tag.start, tag.end, b"")
+            moov, traks = quicktime.tracks(data)
+        preview = box(b"CNTH", b"\xff\xd8\xff face")
+        private = box(b"priv", b"private tag")
+        cover = box(b"meta", b"\xff\xd8\xff cover")
+        track_tag = box(b"udta", box(b"tnam", b"track tag"))
+        data = quicktime._replace(data, [moov], moov.end, moov.end, box(b"udta", private + preview + cover))
+        moov, traks = quicktime.tracks(data)
+        data = quicktime._replace(data, [moov, traks[-1]], traks[-1].end, traks[-1].end, track_tag)
+        moov, traks = quicktime.tracks(data)
+        data = bytearray(data)
+        for number, header in enumerate([moov.child(b"mvhd"), traks[0].child(b"tkhd"), traks[1].child(b"mdia").child(b"mdhd")]):
+            struct.pack_into(">II", data, header.start + 12, 3_800_000_000 + number, 0)
+        xmp = box(b"uuid", quicktime.XMP + b"<xmp/>")
+        src = self.root / "src.mov"
+        src.write_bytes(bytes(data) + xmp + box(b"uuid", b"other box 16 byt" + b"x"))
+
+        out = self.root / "out.mov"
+        ffmpeg("-i", src, "-map", "0", "-c", "copy", "-metadata", "title=Added", "-metadata", "creation_time=2020-01-01",
+               "-movflags", "use_metadata_tags", out)
+        quicktime.restore_tags(src, out)
+        result = out.read_bytes()
+        self.assertTrue(result.endswith(xmp))
+        moov, traks = quicktime.tracks(result, editable=False)
+        kept = [result[b.start:b.end] for b in moov.children if b.kind in quicktime.TAGS]
+        self.assertEqual(kept, [box(b"udta", private + cover)])
+        self.assertEqual([result[b.start:b.end] for b in traks[1].children if b.kind in quicktime.TAGS], [track_tag])
+        self.assertEqual([b for b in traks[0].children if b.kind in quicktime.TAGS], [])
+        for a, b in zip(quicktime.tracks(data)[1], traks):
+            for x, y in [(a.child(b"tkhd"), b.child(b"tkhd")),
+                         (a.child(b"mdia").child(b"mdhd"), b.child(b"mdia").child(b"mdhd"))]:
+                self.assertEqual(data[x.start + 12:x.start + 20], result[y.start + 12:y.start + 20])
+        self.assertEqual(struct.unpack_from(">II", result, moov.child(b"mvhd").start + 12), (3_800_000_000, 0))
+        ffmpeg("-i", out, "-map", "0", "-f", "null", "-")
+
+
 class BitrateMatch(unittest.TestCase):
     def test_copy_size_close_to_original(self):
         root = Path(tempfile.mkdtemp())

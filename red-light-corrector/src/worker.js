@@ -243,7 +243,7 @@ async function load(file, bytes) {
   const source = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try {
     checkSize(source.width, source.height);
-    return { source, metadata: RlcMetadata.inspect(bytes) };
+    return { source, metadata: await RlcMetadata.inspect(bytes) };
   } catch (error) {
     source.close();
     throw error;
@@ -307,7 +307,11 @@ async function processJob({ action, file, fingerprint, recipe, manual, type, siz
       target.context.fillRect(0, 0, width, height);
     }
     const output = await encode(target.canvas, type);
-    return RlcMetadata.attach(output, metadata, width, height);
+    const [smallWidth, smallHeight] = fit(width, height, 160);
+    const small = canvasFor(smallWidth, smallHeight);
+    small.context.drawImage(target.canvas, 0, 0, smallWidth, smallHeight);
+    const bytes = new Uint8Array(await (await encode(small.canvas, 'image/jpeg')).arrayBuffer());
+    return RlcMetadata.attach(output, metadata, width, height, { bytes, width: smallWidth, height: smallHeight });
   } finally {
     if (source.close) source.close();
     else source.width = 0;
