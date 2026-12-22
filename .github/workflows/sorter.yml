@@ -35,6 +35,7 @@ jobs:
         env:
           PYTHON: python
         run: |
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
           npm install --prefix "$RUNNER_TEMP/page" --no-audit --no-fund --no-package-lock playwright@1.62.1
           "$RUNNER_TEMP/page/node_modules/.bin/playwright" install --with-deps chromium
