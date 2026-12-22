@@ -23,10 +23,9 @@ globalThis.RlcMetadata = (() => {
 
   // Returns the resources without previews, or null if the block is damaged.
   function photoshopResources(data, start, end) {
-    if (text(data, start, photoshop.length) !== photoshop) return null;
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const kept = [];
-    for (let offset = start + photoshop.length; offset < end;) {
+    for (let offset = start; offset < end;) {
       if (offset + 12 > end || text(data, offset, 4) !== '8BIM') return null;
       const nameLength = data[offset + 6] + 1;
       const sizeStart = offset + 6 + nameLength + nameLength % 2;
@@ -40,8 +39,31 @@ globalThis.RlcMetadata = (() => {
     return Uint8Array.from(kept);
   }
 
+  // A "Raw profile type iptc" text field holds the same resources as hex text. zTXt is the compressed form.
+  async function pngPhotoshop(kind, body) {
+    let value = body.subarray(body.indexOf(0) + 1);
+    if (kind === 'zTXt') {
+      const reader = new Blob([value.subarray(1)]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+      const parts = [];
+      for (let size = 0; ;) {
+        const { done, value: part } = await reader.read();
+        if (done) break;
+        size += part.length;
+        if (size > 4 * 1024 * 1024) throw new Error('Oversized profile');
+        parts.push(part);
+      }
+      value = joined(...parts);
+    }
+    const hex = decoder.decode(value).trim().split('\n').slice(2).join('').replace(/\s/g, '');
+    if (!hex || hex.length % 2 || /[^0-9a-f]/i.test(hex)) throw new Error('Invalid profile');
+    const data = Uint8Array.from({ length: hex.length / 2 }, (_, index) => parseInt(hex.substr(index * 2, 2), 16));
+    const block = photoshopResources(data, 0, data.length);
+    if (!block) throw new Error('Invalid profile');
+    return block;
+  }
+
   // `comments` holds text bytes. `chunks` holds full PNG chunks.
-  function inspect(data) {
+  async function inspect(data) {
     const result = { exif: null, xmp: null, extendedXmp: [], photoshop: [], comments: [], chunks: [], warnings: [] };
     const add = (message) => {
       if (!result.warnings.includes(message)) result.warnings.push(message);
@@ -62,7 +84,8 @@ globalThis.RlcMetadata = (() => {
         } else if (marker === 225 && text(data, start, xmpExtension.length) === xmpExtension) {
           result.extendedXmp.push(data.subarray(start + xmpExtension.length, end));
         } else if (marker === 237) {
-          const block = photoshopResources(data, start, end);
+          const block = text(data, start, photoshop.length) === photoshop
+            ? photoshopResources(data, start + photoshop.length, end) : null;
           if (block?.length) result.photoshop.push(block);
           else if (!block) add('An unreadable Photoshop/IPTC block was omitted.');
         } else if (marker === 254) {
@@ -97,6 +120,13 @@ globalThis.RlcMetadata = (() => {
           // These old forms of EXIF, XMP and ICC would describe the source pixels.
           if (/^Raw profile type (exif|app1|xmp|icc|icm)\0/i.test(text(data, offset + 8, Math.min(length, 40)))) {
             add('An old-style PNG metadata profile was omitted.');
+          } else if (/^Raw profile type iptc\0/i.test(text(data, offset + 8, Math.min(length, 40)))) {
+            try {
+              const block = await pngPhotoshop(kind, data.subarray(offset + 8, end - 4));
+              if (block.length) result.photoshop.push(block);
+            } catch {
+              add('An unreadable Photoshop/IPTC block was omitted.');
+            }
           } else result.chunks.push(data.subarray(offset, end));
         } else if (['tIME', 'pHYs'].includes(kind)) result.chunks.push(data.subarray(offset, end));
         else if (['cICP', 'mDCV', 'cLLI'].includes(kind)) add('Source HDR signaling is not copied to the SDR export.');
@@ -269,6 +299,17 @@ globalThis.RlcMetadata = (() => {
     }
   }
 
+  // Returns the capture time in ms, or null.
+  function xmpDate(bytes) {
+    const xml = new TextDecoder().decode(bytes);
+    for (const name of ['exif:DateTimeOriginal', 'photoshop:DateCreated']) {
+      const value = new RegExp(name + '(?:\\s*=\\s*["\']|\\s*>)\\s*(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d(?::\\d\\d(?:\\.\\d+)?)?(?:Z|[+-]\\d\\d:\\d\\d)?)\\s*["\'<]').exec(xml);
+      const time = value ? Date.parse(value[1]) : NaN;
+      if (!Number.isNaN(time)) return time;
+    }
+    return null;
+  }
+
   function jpegSegment(markerCode, prefix, data) {
     const marker = new Uint8Array(4);
     marker.set([255, markerCode]);
@@ -298,6 +339,7 @@ globalThis.RlcMetadata = (() => {
       && !extendedXmp.some((part) => /GDepth|GImage|GainMap|DepthMap|Thumbnail/.test(new TextDecoder('latin1').decode(part)));
     if (extendedXmp.length && !keepExtended) warnings.push('Extended XMP was omitted.');
     const xmp = xmpPacket(metadata.xmp, width, height, keepExtended, warnings);
+    if (xmp) taken ??= xmpDate(xmp);
     const parts = [];
     if (isJpeg) {
       const add = (marker, prefix, data, name) => {

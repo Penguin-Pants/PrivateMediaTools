@@ -243,7 +243,7 @@ async function load(file, bytes) {
   const source = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try {
     checkSize(source.width, source.height);
-    return { source, metadata: RlcMetadata.inspect(bytes) };
+    return { source, metadata: await RlcMetadata.inspect(bytes) };
   } catch (error) {
     source.close();
     throw error;

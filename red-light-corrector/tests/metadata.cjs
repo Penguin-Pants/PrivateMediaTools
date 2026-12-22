@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { deflateSync } = require('node:zlib');
 const { phoneExif } = require('./fixtures.cjs');
 require('../src/metadata.js');
 require('../src/zip.js');
@@ -20,7 +21,7 @@ require('../src/presets.js');
   const safeXmp = new TextEncoder().encode('<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description/></rdf:RDF>');
   const iptc = Uint8Array.from(Buffer.from('3842494d04040000000000061c0219000141', 'hex'));
   const tagged = await attach(jpeg, { exif, xmp: safeXmp, photoshop: [iptc], warnings: [] }, 200, 300);
-  const parsed = inspect(new Uint8Array(await tagged.blob.arrayBuffer()));
+  const parsed = await inspect(new Uint8Array(await tagged.blob.arrayBuffer()));
   assert.deepEqual(parsed.exif, written.output);
   assert.deepEqual(parsed.xmp, safeXmp);
   assert.deepEqual(parsed.photoshop, [iptc]);
@@ -62,13 +63,13 @@ require('../src/presets.js');
   // XMP with a rotation or a capture date stays, with the fields of the new pixels.
   const phoneXmp = encoder.encode('<rdf:RDF><rdf:Description tiff:Orientation="6" exif:DateTimeOriginal="2024-05-06T07:08:09" hdrgm:Version="1.0" xmpNote:HasExtendedXMP="AB">'
     + '<exif:PixelXDimension>999</exif:PixelXDimension><xmp:Thumbnails><rdf:Alt>OLD</rdf:Alt></xmp:Thumbnails></rdf:Description></rdf:RDF>');
-  const kept = inspect(await bytesOf(attach(jpeg, { xmp: phoneXmp, warnings: [] }, 200, 300)));
+  const kept = await inspect(await bytesOf(attach(jpeg, { xmp: phoneXmp, warnings: [] }, 200, 300)));
   assert.equal(new TextDecoder().decode(kept.xmp), '<rdf:RDF><rdf:Description tiff:Orientation="1" exif:DateTimeOriginal="2024-05-06T07:08:09">'
     + '<exif:PixelXDimension>200</exif:PixelXDimension></rdf:Description></rdf:RDF>');
   const entity = encoder.encode('<!DOCTYPE x><rdf:RDF></rdf:RDF>');
   assert.match(attach(jpeg, { xmp: entity, warnings: [] }, 200, 300).warnings[0], /Malformed/);
   const extended = attach(jpeg, { xmp: phoneXmp, extendedXmp: [encoder.encode('AB more')], warnings: [] }, 200, 300);
-  const extendedBack = inspect(await bytesOf(extended));
+  const extendedBack = await inspect(await bytesOf(extended));
   assert.deepEqual(extendedBack.extendedXmp, [encoder.encode('AB more')]);
   assert.match(new TextDecoder().decode(extendedBack.xmp), /HasExtendedXMP/);
   const depth = attach(jpeg, { xmp: phoneXmp, extendedXmp: [encoder.encode('AB GDepth:Data')], warnings: [] }, 200, 300);
@@ -77,22 +78,43 @@ require('../src/presets.js');
   // Comments, IPTC and PNG text go to both formats.
   const png = new Blob([Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b550000000049454e44ae426082', 'hex')], { type: 'image/png' });
   const comment = encoder.encode('A comment');
-  const asPng = inspect(await bytesOf(attach(png, { photoshop: [iptc], comments: [comment], warnings: [] }, 1, 1)));
-  const fields = asPng.chunks.map((chunk) => Buffer.from(chunk.subarray(8, -4)).toString('latin1'));
-  assert.equal(fields[0], 'Raw profile type iptc\0\niptc\n      18\n' + Buffer.from(iptc).toString('hex') + '\n');
-  assert.equal(fields[1], 'Comment\0A comment');
-  const pngAgain = inspect(await bytesOf(attach(png, asPng, 1, 1)));
-  assert.deepEqual(pngAgain.chunks, asPng.chunks);
-  const asJpeg = attach(jpeg, asPng, 1, 1);
-  assert.deepEqual(inspect(await bytesOf(asJpeg)).comments, [comment]);
+  const pngBytes = await bytesOf(attach(png, { photoshop: [iptc], comments: [comment], warnings: [] }, 1, 1));
+  const profile = 'Raw profile type iptc\0\niptc\n      18\n' + Buffer.from(iptc).toString('hex') + '\n';
+  assert.ok(Buffer.from(pngBytes).includes(profile));
+  const asPng = await inspect(pngBytes);
+  assert.deepEqual(asPng.photoshop, [iptc]);
+  assert.equal(asPng.chunks.length, 1);
+  const pngAgain = await inspect(await bytesOf(attach(png, asPng, 1, 1)));
+  assert.deepEqual([pngAgain.photoshop, pngAgain.chunks], [asPng.photoshop, asPng.chunks]);
+  const asJpeg = attach(jpeg, { ...asPng, chunks: [...asPng.chunks, Buffer.from('....tIME1234567....')] }, 1, 1);
+  assert.deepEqual((await inspect(await bytesOf(asJpeg))).comments, [comment]);
+  assert.deepEqual((await inspect(await bytesOf(asJpeg))).photoshop, [iptc]);
   assert.match(asJpeg.warnings[0], /no JPEG form/);
+
+  // A PNG profile can hold a preview, also in compressed form.
+  const withPreview = Buffer.concat([Buffer.from('3842494d040c00000000000401020304', 'hex'), iptc]);
+  const hexProfile = Buffer.from('\niptc\n      ' + withPreview.length + '\n' + withPreview.toString('hex') + '\n');
+  for (const [kind, body] of [['tEXt', hexProfile], ['zTXt', Buffer.concat([Buffer.from([0]), deflateSync(hexProfile)])]]) {
+    const payload = Buffer.concat([Buffer.from(kind + 'Raw profile type iptc\0'), body]);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(payload.length - 4);
+    const start = Buffer.from(await png.arrayBuffer());
+    const source = Buffer.concat([start.subarray(0, 33), size, payload, Buffer.alloc(4), start.subarray(33)]);
+    const read = await inspect(new Uint8Array(source));
+    assert.deepEqual([read.photoshop, read.chunks], [[iptc], []], kind);
+  }
+  assert.equal(attach(jpeg, { xmp: encoder.encode('<rdf:RDF exif:DateTimeOriginal="2024-05-06T07:08:09+02:00"/>'), warnings: [] }, 1, 1).taken,
+    Date.parse('2024-05-06T07:08:09+02:00'));
+  assert.equal(attach(jpeg, { xmp: encoder.encode('<rdf:RDF ><photoshop:DateCreated>2024-05-06T07:08:09Z</photoshop:DateCreated></rdf:RDF>'), warnings: [] }, 1, 1).taken,
+    Date.parse('2024-05-06T07:08:09Z'));
+  assert.equal(attach(jpeg, { xmp: encoder.encode('<rdf:RDF photoshop:DateCreated="2024-05"/>'), warnings: [] }, 1, 1).taken, null);
   const latin = Buffer.from('....tEXtDescripci\xf3n\0caf\xe9....', 'latin1');
-  const accented = inspect(await bytesOf(attach(jpeg, { chunks: [latin], comments: [], warnings: [] }, 1, 1)));
+  const accented = await inspect(await bytesOf(attach(jpeg, { chunks: [latin], comments: [], warnings: [] }, 1, 1)));
   assert.equal(Buffer.from(accented.comments[0]).toString('latin1'), 'Descripci\xf3n: caf\xe9');
   const oldPreview = Buffer.from('3842494d040c00000000000401020304', 'hex');
   const segment = Buffer.concat([Buffer.from([255, 216, 255, 237, 0, 0]), Buffer.from('Photoshop 3.0\0'), oldPreview, iptc, Buffer.from([255, 217])]);
   segment.writeUInt16BE(2 + 14 + oldPreview.length + iptc.length, 4);
-  assert.deepEqual(inspect(new Uint8Array(segment)).photoshop, [iptc]);
+  assert.deepEqual((await inspect(new Uint8Array(segment))).photoshop, [iptc]);
 
   const used = new Set();
   const name = RlcZip.filename('CON.jpg', 'Natural', 'image/jpeg', used);
