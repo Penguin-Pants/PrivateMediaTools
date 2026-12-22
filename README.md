@@ -7,6 +7,7 @@ Media tools that run on your own computer. Your photos and videos are not upload
 | Folder | Purpose | Start |
 | --- | --- | --- |
 | [local-video-pixelator](local-video-pixelator/README.md) | Find, review and pixelate faces in MP4 and MOV videos | Windows app or `python app.py` |
+| [bulk-speed-pixelator](bulk-speed-pixelator/README.md) | Pixelate faces in a folder of photos | Open `bulk-speed-pixelator.pyw` |
 | [frame-extractor](frame-extractor/README.md) | Extract still frames from a video | Open `index.html` |
 | [bgremover](bgremover/README.md) | Remove the background from an image | Open `bgremover-standalone.html` or use the CLI |
 | [red-light-corrector](red-light-corrector/README.md) | Correct photos and videos taken under red light | Build, then open the packaged `index.html` |
@@ -26,6 +27,7 @@ The tools came from separate repositories, with their full commit history. Pull 
 | Folder | Source |
 | --- | --- |
 | `local-video-pixelator` | [Local-Video-Pixelator](https://github.com/Penguin-Pants/Local-Video-Pixelator) |
+| `bulk-speed-pixelator` | [bulk-speed-pixelator](https://github.com/Penguin-Pants/bulk-speed-pixelator) |
 | `frame-extractor` | [Single_HTML_Frame_Extractor](https://github.com/Penguin-Pants/Single_HTML_Frame_Extractor) |
 | `bgremover` | [BGremover](https://github.com/Penguin-Pants/BGremover) |
 | `red-light-corrector` | [Red-Light-Corrector](https://github.com/Penguin-Pants/Red-Light-Corrector) |
