@@ -1,13 +1,11 @@
 # Project context
 
-- Name: TODO
-- Purpose and users: TODO
-- Tier and rationale: TODO
-- Status and current focus: TODO
-- Scope / non-goals: TODO
-- Stack and runtime versions: TODO
-- Install, run, test, lint, typecheck, build commands: TODO (verify each)
-- Key paths and source precedence: TODO
-- Environment variable names (never values): TODO
-- Reference implementations and known gotchas: TODO
-- Privacy, security, accessibility and platform constraints: TODO
+- Name: Private Media Tools
+- Purpose and users: local media tools for the owner, in one repository
+- Tier and rationale: unassigned
+- Status and current focus: the tools are moving here from separate repositories. Bulk Speed Pixelator is not moved yet.
+- Scope / non-goals: each tool keeps its own folder and works independently. The move does not merge the tools into one app.
+- Stack and commands: different for each tool. See the README.md in the tool folder. Run commands from that folder.
+- Key paths: `local-video-pixelator/`, `frame-extractor/`, `bgremover/`, `red-light-corrector/`
+- Shared checks: `python3 scripts/validate-skills.py` and `python3 -m unittest discover -s tests -p 'test_shared_skills.py' -v`
+- Constraints: process media on the user's computer. Never commit personal photos, videos or location data.

@@ -1,22 +1,33 @@
-# Project repository template
+# Private Media Tools
 
-A technology-neutral starting point for solo and AI-assisted development.
+Media tools that run on your own computer. Your photos and videos are not uploaded.
 
-## Start a new project
-1. Use GitHub's **Use this template** option after the owner enables Template repository in Settings > General.
-2. Complete AGENTS.md and docs/project-context.md; assign a tier with the owner.
-3. Select the relevant documentation skeletons under docs/templates and copy them into docs when needed.
-4. Configure the actual stack, validation commands and CI. Do not install tooling or select a license by default.
-5. Apply the ruleset using the instructions in .github/rulesets/README.md.
+## Tools
 
-## Standards
-AGENTS.md is the common instruction entry point; CLAUDE.md imports it. Universal instructions live in .agents/shared/instructions.md; the project-owned AGENTS.md directs both agents to that file. Detailed conventions and project tiers are under .agents. The tier definitions are proposed until confirmed. The template does not automatically modify repository settings or synchronize existing repositories.
+| Folder | Purpose | Start |
+| --- | --- | --- |
+| [local-video-pixelator](local-video-pixelator/README.md) | Find, review and pixelate faces in MP4 and MOV videos | Windows app or `python app.py` |
+| [frame-extractor](frame-extractor/README.md) | Extract still frames from a video | Open `index.html` |
+| [bgremover](bgremover/README.md) | Remove the background from an image | Open `bgremover-standalone.html` or use the CLI |
+| [red-light-corrector](red-light-corrector/README.md) | Correct photos and videos taken under red light | Build, then open the packaged `index.html` |
 
-## Maintenance
-Update shared standards in this repository first, then propose changes in downstream repositories. Preserve project-specific content. Never publish private configuration or credentials.
+Each tool is independent. Run its commands from its own folder. The README in each folder gives the setup, use and network details.
 
-## Agent skills
+## Repository layout
 
-23 shared skills are installed for Codex and Claude Code. Edit canonical files under `.agents/skills/`, run `python scripts/sync-skills.py`, then `python scripts/validate-skills.py`. See `.agents/skills/README.md` and `docs/skill-evaluations.md`. Behavioral evaluations are defined but not yet executed.
+- One folder for each tool. The folder holds the code, tests and documents of that tool.
+- `.github/workflows/`: one workflow for each tool that has CI. It runs when files of that tool change.
+- `.agents/`, `.claude/`, `scripts/` and `docs/`: shared agent standards, skills and templates.
 
-The canonical ownership manifest lists registered shared files, including the skill evaluation definitions. Other files are project-owned. The historical docs/skill-evaluations.json is retained; it is no longer the shared validator input.
+## History
+
+The tools came from separate repositories, with their full commit history. Pull request numbers in older commit messages refer to the source repositories.
+
+| Folder | Source |
+| --- | --- |
+| `local-video-pixelator` | [Local-Video-Pixelator](https://github.com/Penguin-Pants/Local-Video-Pixelator) |
+| `frame-extractor` | [Single_HTML_Frame_Extractor](https://github.com/Penguin-Pants/Single_HTML_Frame_Extractor) |
+| `bgremover` | [BGremover](https://github.com/Penguin-Pants/BGremover) |
+| `red-light-corrector` | [Red-Light-Corrector](https://github.com/Penguin-Pants/Red-Light-Corrector) |
+
+To see history from before the move, use the source commit in the import commit. For example, run `git log <source commit> -- app.py`.

@@ -4,13 +4,13 @@ A local FastAPI application for reviewing and pixelating faces in MP4 and MOV fi
 
 ## Portable Windows app (recommended)
 
-1. Download **Local-Video-Pixelator-Windows-x64.zip** from [GitHub Releases](https://github.com/Penguin-Pants/Local-Video-Pixelator/releases) when available. Choose the Windows asset instead of GitHub’s source archive.
+1. Download **Local-Video-Pixelator-Windows-x64.zip** from [GitHub Releases](https://github.com/Penguin-Pants/PrivateMediaTools/releases) when available. Choose the Windows asset instead of GitHub’s source archive.
 2. Use **Extract All** to a short path such as `C:\Apps`. Keep the entire folder together.
 3. Double-click **Local Video Pixelator.exe**. The startup indicator closes when the local server is ready. Chrome or Edge opens automatically. Create a desktop shortcut to the EXE if desired.
 
 Requires 64-bit Windows 10 or 11 on Intel or AMD and Chrome or Edge. The ZIP includes Python, its libraries, FFmpeg, FFprobe, ExifTool and the detector. It needs no installer, admin rights, internet or update service. The executable is unsigned. Verify the SHA-256 against the release checksum and follow your Windows security policy. To remove the app, wait for idle shutdown and delete the extracted folder.
 
-The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs and published releases. For a test build, download the **windows-x64** artifact from a successful [Portable Windows run](https://github.com/Penguin-Pants/Local-Video-Pixelator/actions/workflows/portable-windows.yml), unpack the artifact, then extract the ZIP inside. Release assets are attached after Windows verification.
+The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs and published releases with a tag that starts with `local-video-pixelator-`. For a test build, download the **windows-x64** artifact from a successful [Local Video Pixelator for Windows run](https://github.com/Penguin-Pants/PrivateMediaTools/actions/workflows/local-video-pixelator.yml), unpack the artifact, then extract the ZIP inside. Release assets are attached after Windows verification.
 
 ### Update an existing portable installation
 
