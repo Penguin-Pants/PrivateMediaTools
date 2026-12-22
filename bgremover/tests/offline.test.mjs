@@ -232,6 +232,15 @@ test("a PNG profile loses its preview, and XMP can give the capture date", async
   }
 });
 
+test("XMP with renamed fields is left out", async () => {
+  const cutout = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#fff" } }).png().toBuffer();
+  const xmp = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:im="http://ns.google.com/photos/1.0/image/" im:Data="OLD"/></rdf:RDF>';
+  const source = await sharp(cutout).jpeg().withXmp(xmp).toBuffer();
+  assert.ok((await sharp(source).metadata()).xmp);
+  const { png } = await copyMetadata(source, cutout);
+  assert.equal((await sharp(png).metadata()).xmp, undefined);
+});
+
 async function assertMetadata(png, { note, noteAt }) {
   const { exif, xmp, comments, orientation, width, height } = await sharp(png).metadata();
   assert.ok(exif, "the cutout must have EXIF data");

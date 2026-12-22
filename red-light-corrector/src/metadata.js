@@ -275,12 +275,29 @@ globalThis.RlcMetadata = (() => {
     return new Blob(parts, { type: 'image/png' });
   }
 
+  // The edits below find XMP fields by these prefixes.
+  const xmpPrefixes = {
+    'http://ns.adobe.com/tiff/1.0/': 'tiff',
+    'http://ns.adobe.com/exif/1.0/': 'exif',
+    'http://ns.adobe.com/photoshop/1.0/': 'photoshop',
+    'http://ns.adobe.com/xmp/note/': 'xmpNote',
+    'http://ns.adobe.com/hdr-gain-map/1.0/': 'hdrgm',
+    'http://ns.google.com/photos/1.0/image/': 'GImage',
+    'http://ns.google.com/photos/1.0/depthmap/': 'GDepth',
+  };
+  const renamesFields = (xml) => [...xml.matchAll(/\sxmlns(?::([\w.-]+))?\s*=\s*["']([^"']*)["']/g)]
+    .some(([, prefix, space]) => Object.hasOwn(xmpPrefixes, space) && xmpPrefixes[space] !== prefix);
+
   function xmpPacket(bytes, width, height, keepExtended, warnings) {
     if (!bytes) return null;
     try {
       if (bytes.length > 1024 * 1024) throw new Error('Oversized XMP');
       let xml = decoder.decode(bytes);
       if (!/<(?:[\w.-]+:)?RDF[\s>]/i.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('Invalid XMP');
+      if (renamesFields(xml)) {
+        warnings.push('XMP with unusual field names was omitted.');
+        return null;
+      }
       const values = { Orientation: 1, ImageWidth: width, ImageLength: height,
         PixelXDimension: width, PixelYDimension: height, ColorSpace: 65535 };
       for (const [name, value] of Object.entries(values)) {
@@ -342,7 +359,7 @@ globalThis.RlcMetadata = (() => {
     // Each part starts with 40 bytes of header.
     const extendedText = new TextDecoder('latin1').decode(joined(...extendedXmp.map((part) => part.subarray(40))));
     const keepExtended = isJpeg && extendedXmp.length > 0
-      && !/GDepth|GImage|GainMap|DepthMap|Thumbnail|(?:tiff|exif):(?:Orientation|ImageWidth|ImageLength|Pixel[XY]Dimension|ColorSpace)\b/.test(extendedText);
+      && !/GDepth|GImage|GainMap|DepthMap|Thumbnail|ns\.google\.com\/photos\/1\.0\/(?:image|depthmap)|[\w.-]+:(?:Orientation|ImageWidth|ImageLength|Pixel[XY]Dimension|ColorSpace)\b/.test(extendedText);
     if (extendedXmp.length && !keepExtended) warnings.push('Extended XMP was omitted.');
     const xmp = xmpPacket(metadata.xmp, width, height, keepExtended, warnings);
     if (xmp) taken ??= xmpDate(xmp);

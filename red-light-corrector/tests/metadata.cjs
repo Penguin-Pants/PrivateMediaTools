@@ -72,6 +72,15 @@ require('../src/presets.js');
   assert.equal(new TextDecoder().decode((await inspect(await bytesOf(noImages))).xmp),
     '<rdf:RDF><rdf:Description dc:format="x" ><dc:title>T</dc:title></rdf:Description></rdf:RDF>');
   assert.deepEqual(noImages.warnings, ['Extra images in XMP were omitted.']);
+  // The fields are found by their usual prefixes. A packet that renames them is not safe to keep.
+  for (const [space, field] of [['xmlns:camera="http://ns.adobe.com/tiff/1.0/"', 'camera:Orientation="6"'],
+    ["xmlns:im='http://ns.google.com/photos/1.0/image/'", 'im:Data="OLD"']]) {
+    const renamed = attach(jpeg, { xmp: encoder.encode('<rdf:RDF ' + space + '><rdf:Description ' + field + '/></rdf:RDF>'), warnings: [] }, 200, 300);
+    assert.equal((await inspect(await bytesOf(renamed))).xmp, null);
+    assert.deepEqual(renamed.warnings, ['XMP with unusual field names was omitted.']);
+  }
+  const usual = '<rdf:RDF xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:mine="http://example.com/"/>';
+  assert.deepEqual(attach(jpeg, { xmp: encoder.encode(usual), warnings: [] }, 200, 300).warnings, []);
   const entity = encoder.encode('<!DOCTYPE x><rdf:RDF></rdf:RDF>');
   assert.match(attach(jpeg, { xmp: entity, warnings: [] }, 200, 300).warnings[0], /Malformed/);
   const extended = attach(jpeg, { xmp: phoneXmp, extendedXmp: [encoder.encode('AB more')], warnings: [] }, 200, 300);
@@ -79,7 +88,7 @@ require('../src/presets.js');
   assert.deepEqual(extendedBack.extendedXmp, [encoder.encode('AB more')]);
   assert.match(new TextDecoder().decode(extendedBack.xmp), /HasExtendedXMP/);
   // Each part starts with 40 bytes of header. A field name can continue in the next part.
-  for (const words of [['<x GDepth:Data="1"/>'], ['<x tiff:Orien', 'tation="6"/>'], ['<exif:PixelXDimension>4000']]) {
+  for (const words of [['<x GDepth:Data="1"/>'], ['<x tiff:Orien', 'tation="6"/>'], ['<exif:PixelXDimension>4000'], ['<x camera:Orientation="6"/>']]) {
     const omitted = attach(jpeg, { xmp: phoneXmp, extendedXmp: words.map((word) => encoder.encode('-'.repeat(40) + word)), warnings: [] }, 200, 300);
     assert.deepEqual(omitted.warnings, ['Extended XMP was omitted.'], words[0]);
   }
