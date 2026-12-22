@@ -7,7 +7,8 @@ import { join, resolve as resolvePath } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { readMetadata, restoreMetadata } from './metadata.mjs';
 import { checkTools, encode, outputNotes, probe, settings } from './transcode.mjs';
-import { saveNew } from './save.mjs';
+import { correctionSource, JobError, OpenJobs } from './jobfile.mjs';
+import { saveInJob, saveNew } from './save.mjs';
 
 const maxInput = 8 * 1024 ** 3;
 const maxPhoto = 512 * 1024 ** 2;
@@ -67,11 +68,27 @@ async function serveFile(req, res, path, type, { ranges = false, attachment = fa
   await pipeline(createReadStream(path, { start, end }), res);
 }
 
+// The launcher sends {"folder": "<job folder>"}.
+async function readFolder(req) {
+  let text = '';
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 100000) break;
+  }
+  try {
+    return JSON.parse(text).folder;
+  } catch {
+    throw new JobError('The job folder is not valid.');
+  }
+}
+
 export async function startVideoServer({
   assetsRoot, ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', tempRoot = tmpdir(), port = 0,
   outputFolder = join(homedir(), 'Red Light Corrector'),
 }) {
-  await checkTools(ffmpeg, ffprobe);
+  // Photos do not need FFmpeg.
+  let videoTools = await checkTools(ffmpeg, ffprobe).then(() => true, () => false);
+  const jobs = new OpenJobs();
   const folder = resolvePath(outputFolder);
   const workspace = await mkdtemp(join(tempRoot, 'red-light-video-'));
   const results = new Map();
@@ -82,9 +99,19 @@ export async function startVideoServer({
   let closing;
 
   async function processVideo(req, res, preview) {
-    if (active) return json(res, 409, { error: 'One video is already running. Wait for it or cancel it.' });
+    if (!videoTools) {
+      try {
+        await checkTools(ffmpeg, ffprobe);
+        videoTools = true;
+      } catch (error) {
+        return json(res, 503, { error: error.message });
+      }
+    }
+    const query = new URL(req.url, origin).searchParams;
+    // A video of a job stays in its place. Other videos come from the page.
+    const inJob = query.has('job') ? (await jobs.item(query.get('job'), query.get('item'), correctionSource)).path : null;
     const size = Number(req.headers['content-length']);
-    if (!Number.isSafeInteger(size) || size < 1 || size > maxInput) {
+    if (!inJob && (!Number.isSafeInteger(size) || size < 1 || size > maxInput)) {
       return json(res, 413, { error: 'Choose a video file between 1 byte and 8 GiB.' });
     }
     let correction;
@@ -94,11 +121,12 @@ export async function startVideoServer({
       return json(res, 400, { error: 'Invalid correction settings.' });
     }
     if (stored >= maxStored) return json(res, 507, { error: 'Clear the prepared exports before continuing.' });
+    if (active) return json(res, 409, { error: 'One video is already running. Wait for it or cancel it.' });
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 60 * 60 * 1000)]);
     const id = randomUUID();
     const directory = join(workspace, id);
-    const input = join(directory, 'source.mov');
+    const input = inJob ?? join(directory, 'source.mov');
     let response;
     let status;
     let retained = false;
@@ -111,7 +139,7 @@ export async function startVideoServer({
     res.once('close', cancel);
     try {
       await mkdir(directory);
-      await pipeline(req, createWriteStream(input, { flags: 'wx' }), { signal });
+      if (!inJob) await pipeline(req, createWriteStream(input, { flags: 'wx' }), { signal });
       const info = await probe(ffprobe, input, signal);
       const start = Math.min(correction.start, Math.max(0, info.duration - 0.05));
       const output = join(directory, 'corrected.mp4');
@@ -129,7 +157,7 @@ export async function startVideoServer({
         await rm(encoded);
         await probe(ffprobe, output, signal);
       }
-      await rm(input);
+      if (!inJob) await rm(input);
       const bytes = (await stat(output)).size + (preview ? (await stat(join(directory, 'original.mp4'))).size : 0);
       if (stored + bytes > maxStored) {
         status = 507;
@@ -174,15 +202,21 @@ export async function startVideoServer({
     if (!/^[^<>:"/\\|?*\u0000-\u001f]{1,200}\.(jpg|png|mp4)$/.test(name) || Number.isNaN(new Date(date).getTime())) {
       return json(res, 400, { error: 'The file name or date is not valid.' });
     }
+    const target = query.has('job') ? {
+      ...await jobs.item(query.get('job'), query.get('item'), correctionSource),
+      current: query.get('current') ?? '', extra: query.has('extra'), keepBoxes: query.has('boxes'),
+    } : null;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     res.once('close', cancel);
     try {
-      const path = await saveNew(folder, name, source(), date, controller.signal);
+      const saved = target ? await saveInJob(target, name, source(), date, controller.signal)
+        : { path: await saveNew(folder, name, source(), date, controller.signal) };
       res.removeListener('close', cancel);
-      json(res, 200, { path });
+      json(res, 200, saved);
     } catch (error) {
-      if (!res.destroyed) json(res, 500, { error: 'Could not save the file in ' + folder + (error.code ? ' (' + error.code + ')' : '') + '.' });
+      if (error instanceof JobError) throw error;
+      if (!res.destroyed) json(res, 500, { error: 'Could not save the file in ' + (target?.folder ?? folder) + (error.code ? ' (' + error.code + ')' : '') + '.' });
     }
   }
 
@@ -213,6 +247,18 @@ export async function startVideoServer({
         await save(req, res, () => req);
         return;
       }
+      if (req.method === 'POST' && path === '/api/job') {
+        return json(res, 200, { job: await jobs.open(await readFolder(req)) });
+      }
+      const query = new URL(req.url, origin).searchParams;
+      if (req.method === 'GET' && path === '/api/job/files') {
+        return json(res, 200, await jobs.list(query.get('job'), query.get('kind'), correctionSource));
+      }
+      if (req.method === 'GET' && path === '/api/job/file') {
+        const { path: file } = await jobs.item(query.get('job'), query.get('item'), correctionSource);
+        await serveFile(req, res, file, 'application/octet-stream');
+        return;
+      }
       const media = /^\/api\/media\/([0-9a-f-]{36})(?:\/(original|corrected|download|save))?$/.exec(path);
       if (media) {
         const result = results.get(media[1]);
@@ -239,8 +285,9 @@ export async function startVideoServer({
         return;
       }
       json(res, 404, { error: 'Page not found.' });
-    } catch {
-      if (!res.headersSent && !res.destroyed) json(res, 500, { error: 'The local operation failed.' });
+    } catch (error) {
+      if (error instanceof JobError && !res.headersSent && !res.destroyed) json(res, 409, { error: error.message });
+      else if (!res.headersSent && !res.destroyed) json(res, 500, { error: 'The local operation failed.' });
       else if (!res.destroyed) res.destroy();
     }
   });
@@ -259,6 +306,7 @@ export async function startVideoServer({
   return {
     origin,
     outputFolder: folder,
+    videoTools,
     stop() {
       closing ||= (async () => {
         const job = active;

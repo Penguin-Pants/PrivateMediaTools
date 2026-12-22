@@ -21,7 +21,7 @@
     <div><h1>Red Light Corrector</h1><p>Review and correct red-lit photos on this device.</p></div>
     <nav class="actions" aria-label="Media type">
       <a href="index.html" aria-current="page">Photos</a>
-      <a href="video.html">Video</a>
+      <a id="video-link" href="video.html">Video</a>
     </nav>
     <div class="actions">
       <label class="button primary">Import folder<input type="file" id="folder" webkitdirectory multiple></label>
@@ -29,6 +29,10 @@
       <button id="clear" class="quiet" type="button">Clear photos</button>
     </div>
   </header>
+  <div id="job" class="activity" hidden>
+    <p id="job-name"></p>
+    <button id="job-next" type="button" hidden>Next photos</button>
+  </div>
   <div class="activity">
     <p id="status" role="status" aria-live="polite">Drop photos anywhere on this page or use an import button.</p>
     <progress id="progress" aria-labelledby="status" max="1" value="0" hidden></progress>
@@ -100,6 +104,7 @@
         <button id="download" class="primary" type="button" hidden>Download ZIP</button>
         <button id="retry-export" type="button" hidden>Retry incomplete exports</button>
       </div>
+      <p id="job-help" hidden>Save to job makes the corrected photo the one that the next tool opens. The original does not change. With more than one mode, the first mode is that photo and the other modes are added to the job. Check only the photos that need a correction.</p>
       <p>Exports keep the metadata of the photo, including GPS. Items that could not be kept appear below. To save files with the date of the photo, open the app through the launcher or use Export ZIP.</p>
       <ul id="export-log" aria-label="Export results"></ul>
     </section>

@@ -295,6 +295,85 @@ async function test() {
       assert.equal(saved.includes('OLD PREVIEW'), false);
       assert.equal(await dates(name), Date.parse('2024-05-06T07:08:09.123+02:00'));
     }
+
+    // A job: the launcher sends the folder. The pages open its files and save the result in the job.
+    const job = join(root, 'Garden & party');
+    for (const name of ['originals', 'edited', 'covered']) await mkdir(join(job, name), { recursive: true });
+    const originals = { 'IMG_1.jpg': await readFile(photo), 'IMG_2.jpg': Buffer.from(pixels, 'base64'), 'red.mp4': body };
+    for (const [name, data] of Object.entries(originals)) await writeFile(join(job, 'originals', name), data);
+    await writeFile(join(job, 'covered/IMG_1.jpg'), 'old copy');
+    const item = (id, name, kind, extra) => ({ id, kind, current: 'originals/' + name, covered: null, selected: true, status: 'new', boxes: [], ...extra });
+    await writeFile(join(job, 'job.json'), JSON.stringify({ format: 'private-media-tools-job', version: 1, state: 'ready', items: [
+      item('one', 'IMG_1.jpg', 'photo', { covered: 'covered/IMG_1.jpg', status: 'covered' }), item('two', 'IMG_2.jpg', 'photo'), item('clip', 'red.mp4', 'video'),
+    ] }));
+    const readItems = async () => JSON.parse(await readFile(join(job, 'job.json'), 'utf8')).items;
+    const openJob = (from, folder = job) => fetch(origin + '/api/job', {
+      method: 'POST', headers: { ...headers, Origin: from }, body: JSON.stringify({ folder }),
+    });
+    assert.equal((await openJob('https://example.com')).status, 403);
+    assert.equal((await openJob(origin, root)).status, 409);
+    const { job: id } = await (await openJob(origin)).json();
+    await page.goto(origin + '/index.html?job=' + id);
+    await page.getByText('Job: Garden & party').waitFor();
+    await page.getByText('Analysis complete. 2 processed, 0 failed.').waitFor();
+    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg' }).check();
+    await page.getByRole('checkbox', { name: 'Balanced' }).check();
+    await page.getByRole('button', { name: 'Save to job' }).click();
+    await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+    let items = await readItems();
+    assert.partialDeepStrictEqual(items[0], { current: 'edited/IMG_1_natural.jpg', covered: null, status: 'new', boxes: [],
+      corrected: { from: 'originals/IMG_1.jpg', to: 'edited/IMG_1_natural.jpg' } });
+    assert.partialDeepStrictEqual(items[3], { kind: 'photo', made_from: 'one', current: 'edited/IMG_1_balanced.jpg', status: 'new' });
+    assert.equal(items[1].current, 'originals/IMG_2.jpg');
+    assert.deepEqual(await readdir(join(job, 'covered')), []);
+    assert.equal(Math.round((await stat(join(job, 'edited/IMG_1_natural.jpg'))).mtimeMs), Date.parse('2024-05-06T07:08:09.123+02:00'));
+
+    // A second correction after a new start uses the original again and replaces the first one.
+    await page.goto(origin + '/index.html?job=' + id);
+    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg' }).check();
+    await page.getByText('Analysis complete. 3 processed, 0 failed.').waitFor();
+    await page.getByRole('checkbox', { name: 'Natural' }).uncheck();
+    await page.getByRole('checkbox', { name: 'Aggressive' }).check();
+    await page.getByRole('button', { name: 'Save to job' }).click();
+    await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+    assert.deepEqual((await readdir(join(job, 'edited'))).sort(), ['IMG_1_aggressive.jpg', 'IMG_1_balanced.jpg']);
+
+    await page.getByRole('link', { name: 'Video' }).click();
+    await page.getByText('Job: Garden & party').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Export checked' }).isDisabled(), true);
+    await page.getByRole('checkbox', { name: 'Check red.mp4' }).check();
+    await page.getByRole('button', { name: 'Preview 8 seconds' }).click();
+    await page.getByText('Preview ready.', { exact: true }).waitFor();
+    for (let run = 0; run < 2; run += 1) {
+      await page.getByRole('button', { name: 'Export checked' }).click();
+      await page.getByText('1 videos saved, 0 failed.', { exact: true }).waitFor();
+      await page.locator('#video-output li').nth(run).filter({ hasText: 'Saved as' }).waitFor();
+    }
+    items = await readItems();
+    assert.partialDeepStrictEqual(items[2], { status: 'new', boxes: null, corrected: { from: 'originals/red.mp4' } });
+    assert.deepEqual((await readdir(join(job, 'edited'))).filter((name) => name.endsWith('.mp4')), [items[2].current.slice(7)]);
+    assert.equal(Math.round((await stat(join(job, items[2].current))).mtimeMs), Date.parse('2024-05-06T05:08:09Z'));
+
+    // Another tool changed the photo while this page was open.
+    const conflict = await fetch(origin + '/api/save?' + new URLSearchParams({ name: 'a.jpg', date: 1, job: id, item: 'one', current: 'originals/IMG_1.jpg' }), {
+      method: 'POST', headers, body: 'x',
+    });
+    assert.equal(conflict.status, 409);
+    assert.match((await conflict.json()).error, /Another tool changed/);
+    assert.equal((await fetch(origin + '/api/job/file?job=' + id + '&item=other')).status, 409);
+    for (const [name, data] of Object.entries(originals)) assert.deepEqual(await readFile(join(job, 'originals', name)), data);
+    assert.equal((await readdir(join(job, 'originals'))).length, 3);
+    await page.goto(origin + '/index.html?job=closed');
+    await page.getByText('This job is not open.').waitFor();
+
+    // Photos do not need FFmpeg.
+    const photosOnly = await startVideoServer({ assetsRoot, tempRoot: work, outputFolder, ffmpeg: 'no-ffmpeg' });
+    assert.equal(photosOnly.videoTools, false);
+    const noVideo = await fetch(photosOnly.origin + '/api/export', { method: 'POST', headers: { ...headers, Origin: photosOnly.origin }, body });
+    assert.equal(noVideo.status, 503);
+    assert.match((await noVideo.json()).error, /FFmpeg/);
+    await photosOnly.stop();
+
     assert.deepEqual(await readFile(source), body);
     assert.deepEqual(requests, []);
   } finally {

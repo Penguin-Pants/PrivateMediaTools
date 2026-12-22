@@ -17,6 +17,9 @@
   const launcherFolder = location.protocol === 'file:' ? Promise.resolve(null)
     : fetch('api/output').then((response) => (response.ok ? response.json() : null)).then((result) => result?.folder ?? null).catch(() => null);
 
+  const jobId = location.protocol === 'file:' ? null : new URLSearchParams(location.search).get('job');
+  const jobFiles = []; // photos of the job that are not imported yet
+
   function objectURL(blob) {
     const url = URL.createObjectURL(blob);
     urls.add(url);
@@ -193,14 +196,14 @@
     byId('progress').hidden = false;
     byId('progress').max = Math.max(1, count);
     byId('progress').value = 0;
-    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip', 'retry', 'retry-export']) byId(id).disabled = true;
+    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip', 'retry', 'retry-export', 'job-next']) byId(id).disabled = true;
     byId('cancel').disabled = false;
     return controller;
   }
 
   function end() {
     state.busy = null;
-    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip']) byId(id).disabled = false;
+    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip', 'job-next']) byId(id).disabled = false;
     byId('cancel').disabled = true;
     byId('retry').disabled = !state.photos.some((photo) => ['pending', 'failed', 'cancelled'].includes(photo.status));
     const retry = byId('retry-export');
@@ -330,12 +333,16 @@
     }
   }
 
-  async function saveWithDate(name, blob, date, signal) {
-    const response = await fetch('api/save?' + new URLSearchParams({ name, date }), {
+  // A photo of the job goes back to the job. Other photos go to the output folder.
+  async function saveWithDate(job, blob, date, signal) {
+    const { inJob } = job.photo.file;
+    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current, ...(job.extra && { extra: 1 }), ...(!job.size && { boxes: 1 }) } : {};
+    const response = await fetch('api/save?' + new URLSearchParams({ name: job.name, date, ...target }), {
       method: 'POST', headers: { 'X-RLC-Video': '1' }, body: blob, signal,
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
+    if (inJob) inJob.current = result.current;
     return result.path;
   }
 
@@ -376,8 +383,8 @@
     const type = byId('format').value;
     const size = Number(byId('size').value);
     const used = new Set();
-    return photos.flatMap((photo) => modes.map((mode) => ({
-      status: 'pending', photo, recipe: photo.recipes[mode], manual: { ...photo.manual }, type, size,
+    return photos.flatMap((photo) => modes.map((mode, index) => ({
+      extra: index > 0, status: 'pending', photo, recipe: photo.recipes[mode], manual: { ...photo.manual }, type, size,
       name: RlcZip.filename(photo.file.name, mode, type, used),
     })));
   }
@@ -408,7 +415,7 @@
           job.notes = warnings.join(' ');
           const date = taken ?? job.photo.file.lastModified;
           if (plan.direct && folder) {
-            const path = await saveWithDate(job.name, blob, date, signal);
+            const path = await saveWithDate(job, blob, date, signal);
             logExport(job, 'saved', [path, job.notes].filter(Boolean).join(' · '));
           } else if (plan.destination) {
             await saveFile(plan.destination, job.name, blob);
@@ -456,6 +463,55 @@
     void performExport(lastExport, jobs, direct);
   }
 
+  const jobBatch = 100; // the same limit as for an import
+
+  async function openJob() {
+    byId('job').hidden = byId('job-help').hidden = false;
+    byId('video-link').href = 'video.html?job=' + encodeURIComponent(jobId);
+    byId('save-folder').textContent = 'Save to job';
+    byId('export-scope').value = 'selected'; // most photos of a job do not need a correction
+    try {
+      const response = await fetch('api/job/files?' + new URLSearchParams({ job: jobId, kind: 'photo' }));
+      const job = await response.json();
+      if (!response.ok) throw new Error(job.error);
+      const missing = job.items.filter((item) => item.missing).length;
+      byId('job-name').textContent = 'Job: ' + job.name + (missing ? ' · ' + missing + ' files not found' : '');
+      jobFiles.push(...job.items.filter((item) => !item.missing));
+      await nextJobPhotos();
+    } catch (error) {
+      byId('job-name').textContent = error.message;
+    }
+  }
+
+  async function nextJobPhotos() {
+    const { signal } = begin(1);
+    const batch = jobFiles.splice(0, jobBatch);
+    const files = [];
+    let failed = 0;
+    for (const [index, { id, name, current, modified }] of batch.entries()) {
+      say('Opening ' + (index + 1) + ' of ' + batch.length + ' photos of the job.');
+      try {
+        const response = await fetch('api/job/file?' + new URLSearchParams({ job: jobId, item: id }), { signal });
+        if (!response.ok) throw new Error('The photo could not be opened.');
+        const file = new File([await response.blob()], name, { lastModified: modified });
+        file.inJob = { id, current };
+        files.push(file);
+      } catch {
+        if (signal.aborted) {
+          jobFiles.unshift(...batch.slice(index));
+          break;
+        }
+        failed += 1;
+      }
+    }
+    end();
+    byId('job-next').hidden = !jobFiles.length;
+    byId('job-next').textContent = 'Next ' + Math.min(jobFiles.length, jobBatch) + ' of ' + jobFiles.length + ' photos';
+    if (files.length && state.photos.length + files.length > jobBatch) byId('clear').click();
+    importFiles(files, false);
+    if (failed) byId('job-name').textContent += ' · ' + failed + ' photos could not be opened';
+  }
+
   function refreshPresets() {
     const select = byId('presets');
     select.replaceChildren();
@@ -484,6 +540,7 @@
     event.preventDefault();
     if (!state.busy) importFiles(event.dataTransfer.files, false);
   });
+  byId('job-next').onclick = nextJobPhotos;
   byId('clear').onclick = () => {
     if (state.busy) return;
     for (const photo of state.photos) {
@@ -584,4 +641,5 @@
   if (!prefs.available) byId('preset-status').textContent = 'Preferences are available for this session only.';
   refreshPresets();
   updateOutputs();
+  if (jobId) void openJob();
 })();
