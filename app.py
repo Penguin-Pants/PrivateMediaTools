@@ -298,6 +298,40 @@ def work(action, block, frame=0, end=None):
         job["busy"] = False
 
 
+@app.post("/crop")
+def crop(e: Edit):
+    """Return one small face image. Decode outside the lock so seeking stays fast."""
+    changed = "The video or edits changed. Refresh the page before trying again."
+    with lock:
+        if job["busy"]:
+            raise PublicHTTP(
+                409, "Wait for the current task to finish or choose Cancel."
+            )
+        if e.index >= len(clips):
+            raise PublicHTTP(
+                404,
+                "That video is no longer open. Choose Open video to select it again.",
+            )
+        c = clips[e.index]
+        if e.revision != c.revision:
+            raise PublicHTTP(409, changed)
+        if c.status not in ("Ready", "Export failed", "Exported") or e.track >= len(
+            c.tracks
+        ):
+            raise PublicHTTP(400, "This face image could not be shown.")
+        track = c.tracks[e.track]
+        frames = c.portrait_frames(e.track)
+    try:
+        data = c.portrait(frames)
+    except Exception as exc:
+        raise PublicHTTP(422, "This face image could not be shown.") from exc
+    with lock:
+        # Another video or an undo may have replaced this face in the meantime.
+        if not any(c is o for o in clips) or not any(track is t for t in c.tracks):
+            raise PublicHTTP(409, changed)
+    return Response(data, media_type="image/jpeg")
+
+
 @app.post("/{action}")
 def command(action: str, e: Edit):
     with lock:
@@ -380,6 +414,7 @@ def command(action: str, e: Edit):
             )
         if action == "info":
             return {
+                "video": c.identity,
                 "revision": c.revision,
                 "saved": c.saved,
                 "saveError": c.save_error,
@@ -400,6 +435,7 @@ def command(action: str, e: Edit):
                 "times": c.pts,
                 "base": video(c.info)["time_base"],
                 "tracks": [(min(t), max(t)) for t in c.tracks],
+                "trackRanges": c.coverage(),
                 "disabled": list(c.disabled),
                 "manual": {i: len(b) for i, b in c.manual.items() if b},
                 "changes": len(c.report),
