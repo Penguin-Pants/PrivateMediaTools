@@ -314,6 +314,37 @@ def timeline(path, stop):
         return scale, inventory
 
 
+def matching_sizes(src, sb, dst, db, stop):
+    """Compare sample boundaries, allowing fixed and explicit stsz entries."""
+    tables = []
+    for file, table in ((src, sb), (dst, db)):
+        box = table.child(b"stsz")
+        times = table.child(b"stts")
+        if not box or not times:
+            return False
+        flags, fixed, count = body(file, box, 0, ">III")
+        if (
+            flags
+            or box.size != box.header + 12 + (0 if fixed else 4 * count)
+            or count != entries(file, times, stop)
+        ):
+            raise MovieError("Invalid sample sizes")
+        tables.append((file, box, fixed, count))
+    (_, left, a, n), (_, right, b, m) = tables
+    if n != m:
+        return False
+    if a and b:
+        return a == b
+    if not a and not b:
+        return digest(src, left, stop) == digest(dst, right, stop)
+    file, box = (dst, right) if a else (src, left)
+    expected = struct.pack(">I", a or b)
+    return all(
+        data == expected * (len(data) // 4)
+        for data in chunks(file, box.start + box.header + 12, box.end, stop)
+    )
+
+
 def restore_timing(source, target, indices, stop):
     """Call only for verified matching samples. Never replace offsets or media."""
     with open(source, "rb") as src, open(target, "r+b") as dst:
@@ -321,22 +352,15 @@ def restore_timing(source, target, indices, stop):
         moov, output = movie(dst, stop, True)
         edits = []
         growth = {}
+        restored = set()
         for i in indices:
             before, after = original[i], output[i]
             sm, dm = before.child(b"mdia"), after.child(b"mdia")
             si, di = sm.child(b"minf"), dm.child(b"minf")
             sb, db = si.child(b"stbl"), di.child(b"stbl")
             sd, dd = sb.child(b"stsd"), db.child(b"stsd")
-            sizes = sb.child(b"stsz")
-            if sizes:
-                fixed, count = body(src, sizes, 4, ">II")
-                if sizes.size != sizes.header + 12 + (
-                    0 if fixed else 4 * count
-                ) or count != entries(src, sb.child(b"stts"), stop):
-                    raise MovieError("Invalid sample sizes")
             if (
-                not sizes
-                or digest(src, sizes, stop) != digest(dst, db.child(b"stsz"), stop)
+                not matching_sizes(src, sb, dst, db, stop)
                 or not sd
                 or not dd
                 or len(sd.children) != 1
@@ -346,6 +370,7 @@ def restore_timing(source, target, indices, stop):
                 or not sb.child(b"stts")
             ):
                 continue
+            restored.add(i)
             path = [moov, after]
             for a, b in [
                 (before.child(b"tkhd"), after.child(b"tkhd")),
@@ -381,3 +406,4 @@ def restore_timing(source, target, indices, stop):
                     )
         if edits:
             rewrite(src, dst, target, moov, edits, growth, stop)
+        return restored
