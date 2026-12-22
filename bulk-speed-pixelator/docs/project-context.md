@@ -12,6 +12,7 @@
   - Test: `python -m unittest tests.test_pixelator_server`.
   - Test: `node tests/pixelator.e2e.cjs [screenshot.png]` (needs Node and Playwright with Chromium; uses `.venv/bin/python` or `PYTHON`).
   - Test: `node tests/resume.e2e.cjs [screenshot folder]` (closed browser, job folder; same setup).
+  - GitHub runs all tests on Windows and Linux: `../.github/workflows/bulk-speed-pixelator.yml`. The start test needs a desktop, so it runs on Windows only.
   - Lint, typecheck, build: none.
 - Key paths and source precedence: `bulk-speed-pixelator.pyw` (start point), `pixelator_server.py` (server, pixelation, file writing), `photos.py` (open photos and their saved boxes, for a folder or a job), `jobfile.py` (copy of `../job-format/jobfile.py`, change the source only), `face_detection.py` (offline inference using the bundled model in `models/`), `bulk-speed-pixelator-index.html` (UI), `requirements.txt`, `tests/make_fixtures.py` (synthetic photos), `tests/inspect_output.py` (e2e helper), `tests/test_pixelator_server.py`, `tests/pixelator.e2e.cjs`, `tests/resume.e2e.cjs`. Decisions: `docs/decision-log.md`. Plan: `docs/plans/11-python-launcher.md`.
 - Environment variable names (never values): `PRIVATE_MEDIA_JOB` (job folder, set by the launcher), `PYTHON` (tests only).
