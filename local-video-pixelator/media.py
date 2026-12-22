@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -20,7 +21,17 @@ import cv2
 import numpy as np
 
 import quicktime
-from tracking import Tracker, detect, pixelate, raw_box, region, tracking_image, upright
+from tracking import (
+    SCAN_SIDE,
+    Tracker,
+    detect,
+    mosaic_grid,
+    pixelate,
+    raw_box,
+    region,
+    tracking_image,
+    upright,
+)
 
 
 class Notice(ValueError):
@@ -240,7 +251,14 @@ class Clip:
             )
         tracker = Tracker()
         self.pts.clear()
-        with open_video(self.path, whole=True) as src:
+        waiting = None
+
+        def track(i, faces, image, seconds):
+            tracker.add(i, faces.result(), image, seconds)
+            progress(min(0.99, (i + 1) / int(v.get("nb_frames", i + 2))))
+
+        # Detect faces in one frame while the next one is decoded.
+        with ThreadPoolExecutor(1) as worker, open_video(self.path, whole=True) as src:
             for i, f in enumerate(src.decode(video=0)):
                 stop()
                 if f.pts is None or (i and f.pts <= self.pts[-1]):
@@ -249,14 +267,13 @@ class Clip:
                         "The frames are out of order or missing timing information. Try a fresh copy of the video.",
                     )
                 self.pts.append(f.pts)
-                rgb = upright(f, self.turns)
-                tracker.add(
-                    i,
-                    detect(detector, rgb),
-                    tracking_image(rgb),
-                    float(f.pts * f.time_base),
-                )
-                progress(min(0.99, (i + 1) / int(v.get("nb_frames", i + 2))))
+                rgb = upright(f, self.turns, SCAN_SIDE)
+                faces = worker.submit(detect, detector, rgb)
+                if waiting:
+                    track(*waiting)
+                waiting = i, faces, tracking_image(rgb), float(f.pts * f.time_base)
+            if waiting:
+                track(*waiting)
         if not self.pts:
             raise Notice(
                 "No video frames",
@@ -617,8 +634,7 @@ def reference(frame, boxes, block, turns, luma_only=False):
                     "Empty mosaic region",
                     "A box covers no pixels. Redraw it inside the picture and export again.",
                 )
-            cols = max(1, round(frame.width * w / block))
-            rows = max(1, round(frame.height * h / block))
+            cols, rows = mosaic_grid(frame, w, h, block)
             small = cv2.resize(patch, (cols, rows), interpolation=cv2.INTER_AREA)
             # Match OpenCV's reciprocal scale at floating-point boundaries.
             iy = (np.arange(patch.shape[0]) * (1 / (patch.shape[0] / rows))).astype(int)

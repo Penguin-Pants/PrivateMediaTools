@@ -12,3 +12,4 @@
 *.pdf binary
 *.zip binary
 *.tflite binary
+*.onnx binary

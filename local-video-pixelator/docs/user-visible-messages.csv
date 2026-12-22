@@ -21,7 +21,7 @@ local-video-pixelator-index.html · clock,Time and length,{time} / {duration},Lo
 local-video-pixelator-index.html · position,Frame position,Frame {number} / {total},Low,Frame {number} / {total},VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · files,Video section,Current video,Low,Current video,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · files,No selection,No video loaded,Low,No video loaded,VERIFIED,Chrome and Edge · tests/browser_messages.py
-local-video-pixelator-index.html · block,Size control,Block size,Low,Block size,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · block,Size control,Smallest block,Low,Smallest block,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · size,Block setting,{size} px,Low,{size} px,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · block,Minimum end,Fine,Low,Fine,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · block,Maximum end,Coarse,Low,Coarse,VERIFIED,Chrome and Edge · tests/browser_messages.py

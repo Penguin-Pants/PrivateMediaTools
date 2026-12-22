@@ -242,6 +242,30 @@ class Samples(unittest.TestCase):
                     ):
                         media.render(frame, boxes, 13, turn, 1)
 
+    def test_blocks_grow_with_the_box(self):
+        def blocks(box, block, turn=0):
+            frame = av.VideoFrame(3840, 2160, "yuv420p")
+            for plane in media.samples(frame):
+                plane[:] = np.random.default_rng(1).integers(0, 255, plane.shape)
+            media.render(frame, [box], block, turn, 0)
+            luma = next(media.samples(frame))
+            x, y, w, h = media.raw_box(box, turn)
+            patch = luma[
+                int(y * 2160) + 1 : int((y + h) * 2160) - 1,
+                int(x * 3840) + 1 : int((x + w) * 3840) - 1,
+            ].astype(int)
+            return tuple(
+                1 + np.count_nonzero(np.abs(np.diff(patch, axis=k)).sum(1 - k))
+                for k in (1, 0)
+            )
+
+        large = (0.25, 0.1, 0.25, 0.75)  # 960 x 1620 px
+        self.assertEqual(blocks(large, 32), (7, 12))
+        self.assertEqual(blocks(large, 4), (7, 12))
+        self.assertLessEqual(max(blocks(large, 32, 1)), 12)
+        # A setting that is already coarser stays in force.
+        self.assertEqual(blocks((0.25, 0.25, 0.05, 0.1), 32), (6, 7))
+
     def test_timing_units_drift_and_missing(self):
         from fractions import Fraction
         from types import SimpleNamespace
