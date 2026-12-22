@@ -108,8 +108,8 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 | Corrects a file (red light, trim) | Write to `edited/`. Set `current` to it, `covered` to `null` and `status` to `new`. Set `boxes` to `null` if the picture size or rotation changed. |
 | Makes a new file (frame, cutout) | Write to `edited/`. Add an item with a new `id`, `original: null`, `made_from`, `current` and `status: "new"`. |
 | Covers faces | Write to `covered/`. Set `covered` and `status: "covered"`. |
-| Finds nothing to cover | Set `covered` to `null` and `status: "clear"`. |
-| Saves boxes | Set `boxes` only. |
+| Finds nothing to cover | Set `covered` to `null` and `status: "clear"`. Delete the item's old file in `covered/` if no other item names it. |
+| Saves boxes | Set `boxes`. If the item has a copy or was clear, also set `status: "new"`, because the copy does not have these boxes. Keep `covered`, so that the next copy replaces the same file. |
 
 ## Change job.json safely
 

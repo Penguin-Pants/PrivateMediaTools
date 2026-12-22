@@ -47,7 +47,7 @@
   <p class="fine">Detection may miss faces or suggest extra boxes. Only the next photo is prepared in advance.</p>
   <button id="openBtn" class="primary" type="button">Open folder</button>
   <p id="startMsg" role="alert"></p>
-  <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies go in the pixelated subfolder and retain GPS data. HEIC compression can affect nearby pixels.<br>HDR and depth data and hidden previews are not copied, because they show faces.</p>
+  <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies go in the pixelated subfolder and retain GPS data. HEIC compression can affect nearby pixels.<br>HDR and depth data and hidden previews are not copied, because they show faces.<br>Your boxes are saved as you work, so you can stop and continue later. They stay on this computer<span id="boxesDir"></span>.</p>
 </main>
 
 <div id="viewer" hidden>
@@ -59,6 +59,7 @@
     <span id="busy" hidden>Saving…</span>
     <span id="info"></span>
   </header>
+  <div id="resumed" class="banner note" role="status" hidden></div>
   <div id="warn" class="banner note warning" role="status" hidden></div>
   <div id="error" class="banner note danger" role="alert" hidden>
     <span id="errorText"></span>
@@ -83,7 +84,8 @@
 <main id="done" class="screen" hidden>
   <h1>Done</h1>
   <p>Saved: <strong id="savedCount">0</strong> · Skipped: <strong id="skippedCount">0</strong></p>
-  <button id="openOutBtn" class="primary" type="button">Open pixelated folder</button>
+  <p id="leftText" class="note warning" hidden></p>
+  <button id="openOutBtn" class="primary" type="button">Open <span id="outName">pixelated</span> folder</button>
   <button id="againBtn" type="button">Open another folder</button>
   <p class="fine">Press Left Arrow to go back to the last photo.</p>
 </main>
@@ -95,7 +97,6 @@ const DEFAULT_BLOCKS = 12;          // blocks across the longest box side
 const MIN_BLOCKS = 3, MAX_BLOCKS = 64;
 const MIN_BOX_PX = 4;               // smaller boxes (image pixels) count as a click
 const IMAGE_EXT = /\.(jpe?g|png|heic|heif)$/i;
-const OUT_DIR = "pixelated";        // edited copies go here; originals are never written
 
 const TOKEN = new URLSearchParams(location.hash.slice(1)).get("t");
 async function api(path, options = {}) {
@@ -109,7 +110,7 @@ async function api(path, options = {}) {
 }
 
 // The session id binds each request to the folder this tab opened.
-const photoUrl = (path, name) => `${path}?name=${encodeURIComponent(name)}&session=${encodeURIComponent(S.session)}`;
+const photoUrl = (path, id) => `${path}?id=${encodeURIComponent(id)}&session=${encodeURIComponent(S.session)}`;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("canvas");
@@ -119,28 +120,31 @@ const tctx = tmp.getContext("2d");
 
 const S = {
   view: "start",
-  folder: "",                // the folder the user picked
+  job: false,                // true if a job is open, not a plain folder
+  folder: "",                // the folder or job for the status bar
   session: "",               // server id of that folder selection
-  files: [],                 // { name, type: "jpeg" | "png" | "heif" }
+  out: "",                   // name of the folder for the copies; originals are never written
+  files: [],                 // { id, name, type: "jpeg" | "png" | "heif" }
   index: 0,
   bitmap: null,              // ImageBitmap of the current photo (oriented)
   loading: false,
   busy: false,               // true while a write is in progress
   token: 0,                  // guards against stale async loads
   detection: new Map(),
-  boxesByName: new Map(),    // name -> [{ x, y, w, h, n, shape }] in image pixels
+  boxesById: new Map(),      // id -> [{ x, y, w, h, n, shape }] in image pixels
   draft: null,
   blocks: DEFAULT_BLOCKS,
   shape: "rect",
-  saved: new Set(),          // names with a copy in the output folder
-  savedBoxes: new Map(),     // name -> JSON of the boxes in that copy (this session)
-  skipped: new Set(),
+  saved: new Set(),          // ids with a copy in the output folder
+  done: new Set(),           // ids that the user finished with the boxes they have now
+  failed: new Set(),         // ids whose copy could not be made: never report them as checked
+  pending: new Map(),        // id -> boxes that the server does not have yet
   cache: new Map(),          // index -> { promise, bitmap, dead }
 };
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const current = () => S.files[S.index];
-const boxes = () => S.boxesByName.get(current().name) || [];
+const boxes = () => S.boxesById.get(current().id) || [];
 
 /* ---------- Screens ---------- */
 
@@ -156,10 +160,24 @@ if (!TOKEN) {
   $("startMsg").textContent = "Start the tool by double-clicking bulk-speed-pixelator.pyw.";
 } else {
   setInterval(() => api("/api/ping", { method: "POST" }).catch(() => {}), 20000);
+  start();
+}
+
+async function start() {
+  try {
+    const res = await (await api("/api/start", { method: "POST" })).json();
+    $("boxesDir").textContent = `, in ${res.boxes}, or in the job folder for a job`;
+    if (res.opened) openPhotos(res.opened);
+    $("startMsg").textContent = res.error || $("startMsg").textContent;
+  } catch (err) {
+    $("startMsg").textContent = err.message;
+  }
 }
 
 async function openFolder() {
   $("startMsg").textContent = "";
+  await flush();
+  if (S.pending.size) { setView("viewer"); return; }   // the error is on this screen
   let res;
   try {
     res = await (await api("/api/pick", { method: "POST" })).json();
@@ -167,36 +185,84 @@ async function openFolder() {
     $("startMsg").textContent = `Could not open the folder: ${err.message}`;
     return;
   }
-  if (res.cancelled) return;
+  if (!res.cancelled) openPhotos(res);
+}
+
+function openPhotos(res) {
   const files = res.files.filter((f) => IMAGE_EXT.test(f.name));
   if (!files.length) {
     setView("start");
-    $("startMsg").textContent = "This folder has no .jpg, .jpeg, .png or .heic files.";
+    $("startMsg").textContent = `This ${res.job ? "job" : "folder"} has no .jpg, .jpeg, .png or .heic files.`;
     return;
   }
   files.sort((a, b) => collator.compare(a.name, b.name));
-  resetSession(files);
-  S.folder = res.folder;
-  S.saved = new Set(res.saved);
-  S.session = res.session;
-  setView("viewer");
-  show(0);
-}
-
-function resetSession(files) {
   for (const i of [...S.cache.keys()]) drop(i);
   if (S.bitmap) S.bitmap.close();
   Object.assign(S, {
     files, index: 0, bitmap: null, draft: null, busy: false, loading: false,
-    detection: new Map(), boxesByName: new Map(), saved: new Set(), savedBoxes: new Map(), skipped: new Set(),
+    job: res.job, folder: res.folder, out: res.out, session: res.session, detection: new Map(), failed: new Set(), pending: new Map(),
+    boxesById: new Map(files.filter((f) => f.boxes).map((f) => [f.id, f.boxes])),
+    saved: new Set(files.filter((f) => f.saved).map((f) => f.id)),
+    done: new Set(files.filter((f) => f.done).map((f) => f.id)),
   });
   hideError();
+  storeError = res.warning || "";
+  // Continue at the first photo that is not finished.
+  const first = Math.max(0, files.findIndex((f) => !f.done));
+  $("resumed").textContent = `Continued at photo ${first + 1} of ${files.length}. The photos before it are finished. Press Left Arrow to see them.`;
+  show(first);
+  $("resumed").hidden = !first;
+}
+
+/* ---------- Saved boxes ---------- */
+
+let flushTimer = 0, flushing = null, storeError = "";
+
+const postJson = (path, id, value) => api(photoUrl(path, id),
+  { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+
+// Call this after each change to the boxes of the current photo.
+function edited() {
+  const id = current().id;
+  S.done.delete(id);
+  S.pending.delete(id);   // a new entry goes last, so a flush that runs now still sends it
+  S.pending.set(id, boxes().map((b) => ({ ...b })));
+  clearTimeout(flushTimer);
+  flushTimer = setTimeout(flush, 300);
+  updateStatus();
+  scheduleRender();
+}
+
+// Send the changed boxes, one request at a time, so an older list never replaces a newer one.
+function flush() {
+  clearTimeout(flushTimer);
+  return flushing ||= sendPending().finally(() => { flushing = null; });
+}
+
+async function sendPending() {
+  let problem = "";
+  // The loop also gets the changes that arrive during a request.
+  for (const [id, list] of S.pending) {
+    try {
+      await postJson("/api/boxes", id, { boxes: list });
+      if (S.pending.get(id) === list) S.pending.delete(id);
+    } catch (err) {
+      problem = `Could not save the boxes: ${err.message}. Keep this tab open. The next change tries again.`;
+    }
+  }
+  if (problem) showError(problem);
+  else if (storeError) hideError();
+  storeError = problem;
 }
 
 function showDone() {
   S.token++;
-  $("savedCount").textContent = S.files.filter((f) => S.saved.has(f.name)).length;
-  $("skippedCount").textContent = [...S.skipped].filter((n) => !S.saved.has(n)).length;
+  $("savedCount").textContent = S.saved.size;
+  $("skippedCount").textContent = S.files.length - S.saved.size;
+  const left = S.files.filter((f) => !S.done.has(f.id));
+  $("leftText").hidden = !left.length && !storeError;
+  $("leftText").textContent = (storeError ? storeError + " " : "") + (!left.length ? "" : `Not finished: ${left.slice(0, 5).map((f) => f.name).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""}.`);
+  $("outName").textContent = S.out;
   setView("done");
 }
 
@@ -205,10 +271,10 @@ function showDone() {
 function load(i) {
   let entry = S.cache.get(i);
   if (!entry) {
-    const name = S.files[i].name;
-    const detect = $("autoFaces").checked && !S.saved.has(name) && !S.boxesByName.has(name);
+    const id = S.files[i].id;
+    const detect = $("autoFaces").checked && !S.done.has(id) && !S.boxesById.has(id);
     entry = { bitmap: null, dead: false, controller: new AbortController() };
-    entry.promise = api(photoUrl("/api/image", name) + (detect ? "&faces=1" : ""), { signal: entry.controller.signal })
+    entry.promise = api(photoUrl("/api/image", id) + (detect ? "&faces=1" : ""), { signal: entry.controller.signal })
       .then((r) => {
         if (detect) entry.faces = JSON.parse(r.headers.get("X-Face-Boxes"));
         return r.blob();
@@ -244,6 +310,7 @@ function setBitmap(bmp) {
 async function show(i) {
   const token = ++S.token;
   setView("viewer");
+  $("resumed").hidden = true;
   S.index = i;
   S.draft = null;
   S.loading = true;
@@ -269,16 +336,17 @@ async function show(i) {
   if (token !== S.token) return;
   // Only install suggestions when the photo becomes current. A cleared
   // list is a user decision, including after going back and reloading.
-  const name = current().name;
+  const id = current().id;
   const faces = S.cache.get(i).faces;
-  if (!S.boxesByName.has(name) && faces !== undefined) {
-    S.boxesByName.set(name, (faces || []).map(([x, y, w, h]) => ({ x, y, w, h, n: S.blocks, shape: "rect" })));
-    S.detection.set(name, faces === null ? "Detector unavailable. Draw manually." :
+  if (!S.boxesById.has(id) && faces !== undefined) {
+    S.boxesById.set(id, (faces || []).map(([x, y, w, h]) => ({ x, y, w, h, n: S.blocks, shape: "rect" })));
+    S.detection.set(id, faces === null ? "Detector unavailable. Draw manually." :
       faces.length ? "Review suggested boxes" : "No faces detected. Check for misses.");
   }
   setBitmap(bmp);
   S.loading = false;
-  hideError();
+  if (storeError) showError(storeError);
+  else hideError();
   $("stage").dataset.state = "ready";
   $("stageMsg").textContent = "";
   layout();
@@ -393,20 +461,22 @@ function updateStatus() {
   $("fname").title = f.name;
   $("pos").textContent = `${S.index + 1} / ${S.files.length}`;
   $("folder").textContent = S.folder;
-  $("savedBadge").hidden = !S.saved.has(f.name);
+  $("savedBadge").hidden = !S.saved.has(f.id);
   $("busy").hidden = !S.busy;
   const last = list[list.length - 1];
   const px = last ? `${blockSize(last)} px` : "auto";
   const shape = S.shape === "ellipse" ? "Ellipse" : "Rectangle";
   $("info").textContent =
     `${list.length} ${list.length === 1 ? "box" : "boxes"} · Next shape: ${shape} · Block: side ÷ ${S.blocks} (${px})`;
-  if (!S.loading && !S.saved.has(f.name) && S.detection.has(f.name))
-    $("info").textContent += " · " + S.detection.get(f.name);
+  if (!S.loading && !S.done.has(f.id) && S.detection.has(f.id))
+    $("info").textContent += " · " + S.detection.get(f.id);
   const warn = $("warn");
-  warn.hidden = !S.saved.has(f.name);
-  warn.textContent = S.savedBoxes.has(f.name)
-    ? `Saved to the ${OUT_DIR} folder. Change the boxes and press Right Arrow to replace the copy.`
-    : `A copy is already in the ${OUT_DIR} folder. Add boxes and press Right Arrow to replace it.`;
+  warn.hidden = !S.saved.has(f.id);
+  warn.textContent = !S.done.has(f.id)
+    ? `The photo or its boxes changed after the last save to the ${S.out} folder. Check the boxes and press Right Arrow to replace the copy.`
+    : S.boxesById.has(f.id)
+      ? `Saved to the ${S.out} folder. Change the boxes and press Right Arrow to replace the copy.`
+      : `A copy is already in the ${S.out} folder. Add boxes and press Right Arrow to replace it.`;
 }
 
 function showError(msg) {
@@ -449,8 +519,7 @@ canvas.addEventListener("contextmenu", (e) => {
   if (hit) {
     const list = boxes();
     list.splice(list.indexOf(hit.original), 1);
-    updateStatus();
-    scheduleRender();
+    edited();
   }
 });
 
@@ -491,11 +560,15 @@ canvas.addEventListener("pointerup", (e) => {
   updateDraft(toImage(e));
   S.draft = null;
   if (d.w >= MIN_BOX_PX && d.h >= MIN_BOX_PX) {
-    const name = current().name;
-    const list = S.boxesByName.get(name) || [];
-    if (d.original) list.splice(list.indexOf(d.original), 1);
+    const id = current().id;
+    const list = S.boxesById.get(id) || [];
+    const old = d.original;
+    const last = old === list[list.length - 1];
+    if (old) list.splice(list.indexOf(old), 1);
     list.push({ x: d.x, y: d.y, w: d.w, h: d.h, n: d.n, shape: d.shape });
-    S.boxesByName.set(name, list);
+    S.boxesById.set(id, list);
+    // A click on the current box changes nothing. On another box it changes the order, which shows where boxes overlap.
+    if (!old || !last || ["x", "y", "w", "h"].some((k) => old[k] !== d[k])) edited();
   }
   updateStatus();
   scheduleRender();
@@ -509,7 +582,10 @@ function changeBlocks(delta) {
   if (S.busy || S.draft || S.loading) return;   // the boxes being saved must not change
   S.blocks = Math.min(MAX_BLOCKS, Math.max(MIN_BLOCKS, S.blocks + delta));
   const list = boxes();
-  if (list.length) list[list.length - 1].n = S.blocks;
+  if (list.length && list[list.length - 1].n !== S.blocks) {
+    list[list.length - 1].n = S.blocks;
+    edited();
+  }
   updateStatus();
   scheduleRender();
 }
@@ -517,27 +593,40 @@ function changeBlocks(delta) {
 async function next() {
   if (S.busy || S.loading || S.draft) return;
   const f = current();
-  const list = boxes();
-  const snapshot = JSON.stringify(list);
-  if (list.length && S.bitmap && S.savedBoxes.get(f.name) !== snapshot) {
+  const list = boxes().map(({ x, y, w, h, n, shape }) => ({ x, y, w, h, n, shape }));
+  if (S.bitmap && !S.done.has(f.id)) {
     S.busy = true;
     updateStatus();
     try {
-      const boxes = list.map(({ x, y, w, h, n, shape }) => ({ x, y, w, h, n, shape }));
-      await api(photoUrl("/api/save", f.name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ boxes }) });
-      S.saved.add(f.name);
-      S.savedBoxes.set(f.name, snapshot);
-      S.skipped.delete(f.name);
+      await flush();
+      if (list.length) {
+        const { warning } = await (await postJson("/api/save", f.id, { boxes: list })).json();
+        S.saved.add(f.id);
+        S.failed.delete(f.id);
+        if (warning) storeError = warning;
+      } else if (!S.failed.has(f.id)) {
+        try {
+          await postJson("/api/boxes", f.id, { boxes: [], checked: true });
+        } catch (err) {
+          if (S.job) throw err;   // the status in the job must be correct
+          storeError = `Could not save that ${f.name} is finished: ${err.message}`;
+        }
+        S.boxesById.set(f.id, []);
+        if (S.job) S.saved.delete(f.id);   // the job deletes the copy
+      }
+      if (!S.failed.has(f.id)) {
+        S.pending.delete(f.id);
+        S.done.add(f.id);
+      }
       hideError();
     } catch (err) {
+      if (list.length) S.failed.add(f.id);
       showError(`Could not save ${f.name}: ${err.message}. The photo stays open. Press Right Arrow to try again.`);
       return;
     } finally {
       S.busy = false;
       updateStatus();
     }
-  } else if (!S.saved.has(f.name)) {
-    S.skipped.add(f.name);
   }
   if (S.index + 1 >= S.files.length) showDone();
   else show(S.index + 1);
@@ -558,9 +647,7 @@ window.addEventListener("keydown", (e) => {
   if (mod && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (S.draft || S.busy) return;
-    boxes().pop();
-    updateStatus();
-    scheduleRender();
+    if (boxes().pop()) edited();
     return;
   }
   if (mod || e.altKey) return;
@@ -575,7 +662,10 @@ window.addEventListener("keydown", (e) => {
       break;
     case "Escape":
       if (S.draft) S.draft = null;
-      else if (!S.busy) boxes().length = 0;
+      else if (!S.busy && !S.loading && boxes().length) {
+        boxes().length = 0;
+        edited();
+      }
       updateStatus();
       scheduleRender();
       break;
@@ -595,8 +685,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  const unsaved = [...S.boxesByName].some(([name, l]) => l.length && S.savedBoxes.get(name) !== JSON.stringify(l));
-  if (S.busy || unsaved) e.preventDefault();
+  if (S.busy || S.pending.size) { flush(); e.preventDefault(); }
 });
 
 $("openBtn").addEventListener("click", openFolder);

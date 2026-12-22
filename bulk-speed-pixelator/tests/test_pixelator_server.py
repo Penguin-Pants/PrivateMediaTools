@@ -32,6 +32,7 @@ from PIL import Image, ImageDraw, ImageOps  # noqa: E402
 
 import face_detection
 import heic_grid
+import jobfile
 import make_fixtures as fx  # noqa: E402
 import pixelator_server as ps  # noqa: E402
 
@@ -382,7 +383,7 @@ class ServerCoreTest(unittest.TestCase):
             numpy.testing.assert_array_equal(numpy.asarray(a)[512:], numpy.asarray(b)[512:])
         taken = ps.date_taken_ns(src)
         self.assertIsNotNone(taken)
-        self.assertEqual(self.calls[-1], (out, taken, taken, taken))
+        self.assertEqual(self.calls[-1][1:], (taken, taken, taken))
 
     def test_heic_box_crosses_grid_boundary(self):
         src = self.folder / "wide.heic"
@@ -533,16 +534,16 @@ class ServerCoreTest(unittest.TestCase):
         self.assertEqual((self.out / "IMG_2.jpg").stat().st_mtime_ns, src.stat().st_mtime_ns)
         self.save("IMG_2.jpg", box)
         st = src.stat()
-        self.assertEqual(self.calls[-1], (self.out / "IMG_2.jpg", ps.created_ns(st), st.st_atime_ns, st.st_mtime_ns))
+        self.assertEqual(self.calls[-1][1:], (ps.created_ns(st), st.st_atime_ns, st.st_mtime_ns))
 
     def test_dates_from_date_taken(self):
         box = [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]
         self.save("rotated_phone.jpeg", box)  # 2024:05:06 07:08:09 with offset +02:00
         taken = int(datetime.datetime(2024, 5, 6, 5, 8, 9, tzinfo=datetime.timezone.utc).timestamp()) * 10**9
-        self.assertEqual(self.calls[-1], (self.out / "rotated_phone.jpeg", taken, taken, taken))
+        self.assertEqual(self.calls[-1][1:], (taken, taken, taken))
         self.save("IMG_10.JPG", box)  # 2024:05:06 07:08:09 without offset: local time
         local = int(datetime.datetime(2024, 5, 6, 7, 8, 9).timestamp()) * 10**9
-        self.assertEqual(self.calls[-1], (self.out / "IMG_10.JPG", local, local, local))
+        self.assertEqual(self.calls[-1][1:], (local, local, local))
         self.save("phone.HEIC", box)
         self.assertEqual(self.calls[-1][1:], (taken, taken, taken))
 
@@ -579,15 +580,10 @@ class ServerCoreTest(unittest.TestCase):
         self.assertEqual(ps.to_filetime(1_000_000_000), 116_444_736_010_000_000)
 
 
-class HttpTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.folder = Path(self.tmp.name)
-        fx.make_fixtures(self.folder)
-        self.server = ps.make_server(pick=str(self.folder), port=0)
-        self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+PRIVATE = {"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}
 
+
+class ServerTest(unittest.TestCase):
     def tearDown(self):
         self.server.shutdown()
         self.server.server_close()
@@ -609,6 +605,27 @@ class HttpTest(unittest.TestCase):
 
     def token(self):
         return {"X-Pixelator-Token": self.server.token}
+
+    def open(self):
+        """Open the folder as a new start of the tool does. Returns the photos by name."""
+        reply = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])
+        self.session = reply["session"]
+        return {f["name"]: f for f in reply["files"]}
+
+    def post(self, path, photo, value):
+        status, _, body = self.request("POST", f"{path}?id={photo}&session={self.session}", body=json.dumps(value),
+                                       headers=self.token())
+        return status, json.loads(body)
+
+
+class HttpTest(ServerTest):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+        fx.make_fixtures(self.folder)
+        self.server = ps.make_server(pick=str(self.folder), port=0, boxes=self.folder / "app-data")
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def test_requires_token(self):
         self.assertEqual(self.request("POST", "/api/pick")[0], 401)
@@ -633,12 +650,12 @@ class HttpTest(unittest.TestCase):
         second = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])["session"]
         self.assertNotEqual(first, second)
         box = json.dumps({"boxes": [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]})
-        status, _, _ = self.request("POST", f"/api/save?name=IMG_2.jpg&session={first}", body=box,
+        status, _, _ = self.request("POST", f"/api/save?id=IMG_2.jpg&session={first}", body=box,
                                     headers={**self.token(), "Content-Type": "application/json"})
         self.assertEqual(status, 409)
         self.assertFalse((self.folder / "pixelated" / "IMG_2.jpg").exists())
-        self.assertEqual(self.request("GET", f"/api/image?name=IMG_2.jpg&session={first}", headers=self.token())[0], 409)
-        self.assertEqual(self.request("GET", f"/api/image?name=IMG_2.jpg&session={second}", headers=self.token())[0], 200)
+        self.assertEqual(self.request("GET", f"/api/image?id=IMG_2.jpg&session={first}", headers=self.token())[0], 409)
+        self.assertEqual(self.request("GET", f"/api/image?id=IMG_2.jpg&session={second}", headers=self.token())[0], 200)
 
     def test_save_keeps_folder_of_its_session(self):
         other = Path(self.tmp.name) / "other"
@@ -649,7 +666,7 @@ class HttpTest(unittest.TestCase):
         result = {}
 
         def save():
-            result["status"] = self.request("POST", f"/api/save?name=IMG_2.jpg&session={first}", body=box,
+            result["status"] = self.request("POST", f"/api/save?id=IMG_2.jpg&session={first}", body=box,
                                             headers={**self.token(), "Content-Type": "application/json"})[0]
         worker = threading.Thread(target=save)
         worker.start()
@@ -666,10 +683,191 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(json.loads(body)["files"]), 6)
         session = json.loads(body)["session"]
-        status, _, body = self.request("POST", f"/api/save?name=IMG_2.jpg&session={session}", body='{"boxes": "x"}',
+        status, _, body = self.request("POST", f"/api/save?id=IMG_2.jpg&session={session}", body='{"boxes": "x"}',
                                        headers={**self.token(), "Content-Type": "application/json"})
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(body), {"error": "bad boxes"})
+
+    def test_folder_boxes_survive_a_restart(self):
+        files = self.open()
+        self.assertEqual([(f["boxes"], f["done"]) for f in files.values()], [(None, False)] * 6)
+        self.assertEqual(self.post("/api/boxes", "IMG_2.jpg", {"boxes": [PRIVATE]})[0], 200)
+        self.assertEqual(self.post("/api/boxes", "IMG_10.JPG", {"boxes": [], "checked": True})[0], 200)
+        self.assertEqual(self.post("/api/save", "Zebra.PNG", {"boxes": [PRIVATE]}), (200, {"ok": True, "warning": None}))
+        files = self.open()
+        state = {n: (f["boxes"], f["done"], f["saved"]) for n, f in files.items()}
+        self.assertEqual(state["IMG_2.jpg"], ([PRIVATE], False, False))
+        self.assertEqual(state["IMG_10.JPG"], ([], True, False))
+        self.assertEqual(state["Zebra.PNG"], ([PRIVATE], True, True))
+        # A later change makes the copy out of date.
+        self.post("/api/boxes", "Zebra.PNG", {"boxes": [PRIVATE, PRIVATE]})
+        self.assertEqual((self.open()["Zebra.PNG"]["done"], self.open()["Zebra.PNG"]["saved"]), (False, True))
+        # Nothing about faces goes next to the photos.
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), sorted(
+            ["IMG_2.jpg", "IMG_10.JPG", "phone.HEIC", "rotated_phone.jpeg", "screenshot.png", "Zebra.PNG",
+             "notes.txt", "sub", "pixelated", "app-data"]))
+
+    def test_folder_boxes_of_another_photo_or_a_damaged_file_are_not_used(self):
+        self.open()
+        self.post("/api/boxes", "IMG_2.jpg", {"boxes": [PRIVATE]})
+        os.utime(self.folder / "IMG_2.jpg", (1, 1))
+        self.assertIsNone(self.open()["IMG_2.jpg"]["boxes"])
+        self.post("/api/save", "Zebra.PNG", {"boxes": [PRIVATE]})
+        os.utime(self.folder / "Zebra.PNG", (1, 1))
+        file = self.open()["Zebra.PNG"]
+        self.assertEqual((file["boxes"], file["done"], file["saved"]), (None, False, True))
+        store = next((self.folder / "app-data").iterdir())
+        store.write_text("{")
+        self.assertIsNone(self.open()["IMG_2.jpg"]["boxes"])
+        self.assertEqual(self.post("/api/boxes", "IMG_2.jpg", {"boxes": [PRIVATE]})[0], 200)
+
+    def test_folder_opens_if_the_boxes_cannot_be_read(self):
+        self.open()
+        self.post("/api/boxes", "Zebra.PNG", {"boxes": [PRIVATE]})
+        store = next((self.folder / "app-data").iterdir())
+        store.unlink()
+        store.mkdir()
+        reply = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])
+        self.assertIn("could not be read", reply["warning"])
+        self.session = reply["session"]
+        status, body = self.post("/api/save", "Zebra.PNG", {"boxes": [PRIVATE]})
+        self.assertEqual((status, "its boxes are not" in body["warning"]), (200, True))
+
+    def test_deleted_copy_is_not_finished(self):
+        self.open()
+        self.post("/api/save", "Zebra.PNG", {"boxes": [PRIVATE]})
+        (self.folder / "pixelated" / "Zebra.PNG").unlink()
+        self.assertFalse(self.open()["Zebra.PNG"]["done"])
+
+    def test_copy_is_kept_if_the_boxes_cannot_be_saved(self):
+        self.open()
+        (self.folder / "app-data").write_text("not a folder")
+        status, body = self.post("/api/save", "Zebra.PNG", {"boxes": [PRIVATE]})
+        self.assertEqual(status, 200)
+        self.assertIn("its boxes are not", body["warning"])
+        self.assertTrue((self.folder / "pixelated" / "Zebra.PNG").exists())
+
+
+class JobTest(ServerTest):
+    """The same server with a job folder. Items: a.jpg, a.jpg again from a red light tool, one video, one rejected."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name) / "Party"
+        for sub in ("originals", "edited", "covered", "share"):
+            (self.folder / sub).mkdir(parents=True)
+        fx.make_rotated_jpeg(self.folder / "originals" / "a.jpg")
+        fx.make_rotated_jpeg(self.folder / "edited" / "a.jpg")
+        fx.noise(320, 240, numpy.random.default_rng(1)).save(self.folder / "originals" / "b.png")
+
+        def item(key, current, kind="photo", **more):
+            return {**jobfile.new_item(kind, current), "id": key, "later": "keep", **more}
+        self.write([item("one", "originals/a.jpg"), item("two", "edited/a.jpg"), item("three", "originals/b.png"),
+                    item("movie", "originals/m.mp4", "video"), item("no", "originals/b.png", selected=False)])
+        self.before = {p.name: sha(p) for p in (self.folder / "originals").iterdir()}
+        with mock.patch.dict(os.environ, {jobfile.VARIABLE: str(self.folder)}):
+            self.server = ps.make_server(pick=str(self.folder), boxes=Path(self.tmp.name) / "app-data")
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.assertEqual({p.name: sha(p) for p in (self.folder / "originals").iterdir()}, self.before)
+        self.assertFalse((Path(self.tmp.name) / "app-data").exists())
+        super().tearDown()
+
+    def write(self, items, **more):
+        jobfile.write_json(self.folder / "job.json", {"format": jobfile.FORMAT, "version": 1, "name": "Party",
+                                                      "state": "ready", "extra": 1, "items": items, **more})
+
+    def job(self):
+        job = jobfile.read_job(self.folder)
+        self.assertEqual(job["extra"], 1)
+        return {i["id"]: i for i in job["items"]}
+
+    def start(self):
+        reply = json.loads(self.request("POST", "/api/start", headers=self.token())[2])
+        if "opened" in reply:
+            self.session = reply["opened"]["session"]
+        return reply
+
+    def test_start_opens_the_job(self):
+        opened = self.start()["opened"]
+        self.assertEqual((opened["job"], opened["folder"], opened["out"]), (True, "Job: Party", "covered"))
+        self.assertEqual([(f["id"], f["name"], f["done"]) for f in opened["files"]],
+                         [("one", "a.jpg", False), ("two", "a.jpg", False), ("three", "b.png", False)])
+
+    def test_save_covers_the_item(self):
+        self.start()
+        self.assertEqual(self.post("/api/save", "one", {"boxes": [FACE_BOX]})[0], 200)
+        self.assertEqual(self.post("/api/save", "two", {"boxes": [PRIVATE]})[0], 200)
+        items = self.job()
+        self.assertEqual([items["one"][k] for k in ("covered", "status", "boxes", "later")],
+                         ["covered/a.jpg", "covered", [FACE_BOX], "keep"])
+        self.assertEqual(items["two"]["covered"], "covered/a (2).jpg")
+        self.assertEqual(items["two"]["current"], "edited/a.jpg")
+        self.assertEqual(sorted(p.name for p in (self.folder / "covered").iterdir()), ["a (2).jpg", "a.jpg"])
+        copy, original = (self.folder / f / "a.jpg" for f in ("covered", "originals"))
+        self.assertNotEqual(sha(copy), sha(original))
+        self.assertEqual(copy.stat().st_mtime_ns, ps.date_taken_ns(original))
+        self.assertEqual(Image.open(copy).getexif().get_ifd(0x8825)[1], "N")
+        self.assertTrue(self.start()["opened"]["files"][0]["done"])
+
+    def test_change_and_clear(self):
+        self.start()
+        self.post("/api/save", "one", {"boxes": [FACE_BOX]})
+        old = sha(self.folder / "covered" / "a.jpg")
+        self.post("/api/boxes", "one", {"boxes": [PRIVATE]})
+        item = self.job()["one"]
+        self.assertEqual((item["status"], item["covered"], item["boxes"]), ("new", "covered/a.jpg", [PRIVATE]))
+        file = self.start()["opened"]["files"][0]
+        self.assertEqual((file["done"], file["saved"], file["boxes"]), (False, True, [PRIVATE]))
+        self.post("/api/save", "one", {"boxes": [PRIVATE]})
+        self.assertEqual(self.job()["one"]["covered"], "covered/a.jpg")  # the same file, not a (2)
+        self.assertNotEqual(sha(self.folder / "covered" / "a.jpg"), old)
+        self.post("/api/boxes", "one", {"boxes": [], "checked": True})
+        item = self.job()["one"]
+        self.assertEqual((item["status"], item["covered"], item["boxes"]), ("clear", None, []))
+        self.assertEqual(list((self.folder / "covered").iterdir()), [])
+
+    def test_boxes_never_count_as_clear(self):
+        self.start()
+        self.post("/api/boxes", "one", {"boxes": [PRIVATE], "checked": True})
+        self.assertEqual(self.job()["one"]["status"], "new")
+
+    def test_file_changed_by_another_tool(self):
+        self.start()
+        jobfile.change_item(self.folder, "one", None, lambda job, item, file: item.update(current="originals/b.png"))
+        for path in ("/api/save", "/api/boxes"):
+            status, body = self.post(path, "one", {"boxes": [FACE_BOX]})
+            self.assertEqual((status, "Another tool changed" in body["error"]), (500, True))
+        self.assertIsNone(self.job()["one"]["boxes"])
+        self.assertEqual(list((self.folder / "covered").iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "links need more rights on Windows")
+    def test_linked_covered_folder_never_deletes_an_original(self):
+        items = list(self.job().values())
+        items[0].update(covered="covered/a.jpg", status="covered")
+        self.write(items)
+        self.start()
+        (self.folder / "covered").rmdir()
+        (self.folder / "covered").symlink_to("originals")
+        self.assertEqual(self.post("/api/boxes", "one", {"boxes": [], "checked": True})[0], 500)
+        self.assertEqual(self.post("/api/save", "one", {"boxes": [FACE_BOX]})[0], 500)  # tearDown checks the originals
+
+    def test_unusable_jobs(self):
+        self.write([], state="importing")
+        self.assertIn("did not finish", self.start()["error"])
+        for bad in ("../secret.jpg", "/etc/x.jpg", "C:\\x.jpg", None):
+            self.write([{**jobfile.new_item("photo", bad), "id": "x"}])
+            self.assertIn("outside the job", self.start()["error"])
+
+    def test_picking_a_job_subfolder_opens_the_job(self):
+        self.server.pick_path = str(self.folder / "originals")
+        self.assertEqual(self.open()["b.png"]["id"], "three")
+        plain = Path(self.tmp.name) / "originals"  # not a job
+        plain.mkdir()
+        self.server.pick_path = str(plain)
+        self.assertEqual(self.open(), {})
 
 
 if __name__ == "__main__":
