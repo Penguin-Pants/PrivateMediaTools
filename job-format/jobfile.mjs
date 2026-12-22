@@ -125,11 +125,21 @@ export async function resolveFile(folder, file) {
   throw new JobError('The job file names a file outside the job folder.');
 }
 
+// Returns edited/ or covered/. A link to another folder, such as originals/, is refused.
+async function workFolder(folder, area) {
+  const path = join(folder, area);
+  await mkdir(path).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+  const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (!same(await realpath(path).catch(() => ''), join(await realpath(folder), area))) {
+    throw new JobError('The ' + area + ' folder of this job is a link to another folder. Replace it with a regular folder.');
+  }
+  return path;
+}
+
 // Returns a new name for unfinished output. Give the finished file to one of the save functions.
 export async function temporaryFile(folder, area, ext) {
   if (!WORK.includes(area)) throw new Error(area);
-  await mkdir(join(folder, area), { recursive: true });
-  return join(folder, area, '.partial-' + random(8) + ext);
+  return join(await workFolder(folder, area), '.partial-' + random(8) + ext);
 }
 
 // The files in edited/ and covered/ that the item uses.
@@ -144,10 +154,12 @@ const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 async function changeItem(folder, id, current, change, { temp, area, name, own }) {
   let before = [];
   let made;
+  let kept; // the earlier output, until job.json is written
   let item;
   let job;
   try {
     job = await updateJob(folder, async (value) => {
+      for (const work of WORK) await workFolder(folder, work);
       item = jobItems(value).find((entry) => entry.id === id);
       if (!item || (current !== null && item.current !== current)) {
         throw new JobError('Another tool changed this file. Open it again from the job.');
@@ -159,7 +171,10 @@ async function changeItem(folder, id, current, change, { temp, area, name, own }
       let file;
       if (again && !others.includes(own)) {
         file = own;
-        await replace(temp, join(folder, file));
+        const aside = join(folder, area, '.old-' + random(8) + ext);
+        await replace(join(folder, file), aside).then(() => { kept = aside; }, (error) => { if (error.code !== 'ENOENT') throw error; });
+        await rename(temp, join(folder, file));
+        made = join(folder, file);
       } else {
         const named = [...others, ...before].filter((entry) => entry.startsWith(area + '/')).map((entry) => basename(entry));
         const used = new Set([...await readdir(join(folder, area)), ...named].map((entry) => entry.toLowerCase()));
@@ -172,9 +187,11 @@ async function changeItem(folder, id, current, change, { temp, area, name, own }
       change(value, item, file);
     });
   } catch (error) {
-    if (made) await rm(made, { force: true }).catch(() => {});
+    if (kept) await replace(kept, join(folder, own));
+    else if (made) await rm(made, { force: true }).catch(() => {});
     throw error;
   }
+  if (kept) await rm(kept, { force: true }).catch(() => {});
   const used = new Set(job.items.flatMap(filesOf));
   for (const file of before.filter((entry) => !used.has(entry))) {
     await rm(join(folder, file), { force: true }).catch(() => {});
