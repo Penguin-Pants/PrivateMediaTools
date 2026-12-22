@@ -6,7 +6,7 @@ Extract individual frames from a video — entirely in your browser. One `index.
 - Your video is read with `URL.createObjectURL` and decoded locally by the browser. It is **never** uploaded.
 - By default there are **zero** network requests at runtime — JSZip is inlined, and there is no analytics, no error tracking, no CDN, no fonts.
 - Works fully offline. Open `index.html` from disk with your network disconnected and it still works.
-- **One opt-in exception:** the *universal decoder* (see below) downloads ffmpeg.wasm (~30 MB) **only if you explicitly click to enable it**. Even then your video is processed locally and never uploaded. If you never click that button, the page makes no network requests at all.
+- **One opt-in exception:** the *universal decoder* (see below) downloads ffmpeg.wasm (~25 MB) **only if you explicitly click to enable it**. Even then your video is processed locally and never uploaded. If you never click that button, the page makes no network requests at all.
 
 ## How to verify the privacy claim yourself
 1. Open `index.html` in your browser.
@@ -15,7 +15,7 @@ Extract individual frames from a video — entirely in your browser. One `index.
 4. The Network tab stays empty (or shows only the local `index.html`). Nothing leaves your machine.
 
 ## How it works
-Hidden `<video>` → seek to each timestamp → wait for `seeked` + two animation frames → `drawImage` onto a `<canvas>` at the video's original resolution → `canvas.toBlob`. Each frame is shown as a thumbnail immediately and kept in memory so you can download it individually, or zip a selection / all of them in-memory with JSZip and save via a generated link.
+Hidden `<video>` → seek to each timestamp → wait for `seeked` (however slow the seek is) + two animation frames → `drawImage` onto a `<canvas>` at the video's original resolution → `canvas.toBlob`. Each frame is shown as a thumbnail immediately and kept in memory so you can download it individually, or zip a selection / all of them in-memory with JSZip and save via a generated link.
 
 ## Usage
 Open `index.html`, drop in a video, set the interval/format, click **Extract frames**. Thumbnails appear live as each frame is captured. When it finishes you can:
@@ -45,11 +45,15 @@ The container (`.mp4`, `.mov`, `.webm`, …) barely matters — the **codec insi
 When a file won't decode, the tool **parses the file and tells you the exact codec** (e.g. "Detected codec: HEVC / H.265 (hvc1)") instead of failing silently, and offers the universal decoder.
 
 ## Universal decoder (opt-in)
-If your browser can't decode a file, click **Enable universal decoder**. This loads [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (a WebAssembly build of ffmpeg, ~30 MB, downloaded once) and uses it to transcode the video to browser-safe H.264 **entirely on your machine** — the file is still never uploaded. This handles HEVC, ProRes, AVI, and most other formats.
+If your browser can't decode a file, click **Enable universal decoder**. This loads [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (a WebAssembly build of ffmpeg, ~25 MB, downloaded once) and uses it to transcode the video to browser-safe H.264 **entirely on your machine** — the file is still never uploaded. This handles HEVC, ProRes, AVI, and most other formats. It works when you open `index.html` from disk. The browser checks each downloaded file against a fixed hash and refuses a changed file.
 
 Trade-offs: the one-time download needs a network connection, transcoding is slower than native decoding, and very large files are memory-bound. The default (native) path remains 100% offline and zero-network unless you opt in.
 
+## Tests
+`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and npm. It downloads the decoder package from npm, or uses the folder in `FE_DECODER_DIR`.
+
 ## Limitations
+- If the browser cannot complete a seek in 30 seconds, extraction stops with an error. The frames before it stay available. The tool never saves a frame from an incomplete seek.
 - The default path only decodes codecs your browser's `<video>` element supports (see table above); use the universal decoder for the rest.
 - Very long/high-res runs are memory-bound — raise the interval or lower max frames if a tab runs out of memory.
 

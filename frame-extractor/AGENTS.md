@@ -11,13 +11,13 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 
 - Plain HTML, CSS and JavaScript in one file (`index.html`). No build step.
 - JSZip and pako are inlined in `index.html` (`<script>` at line 126).
-- Opt-in universal decoder: ffmpeg.wasm 0.11.x loaded from unpkg only on user click (`index.html:356-357`).
+- Opt-in universal decoder: single-threaded ffmpeg.wasm core (`@ffmpeg/core-st` 0.11.1) downloaded from unpkg only on user click, checked by hash and run in a Web Worker (`CORE_URL` in `index.html`).
 
 ## Commands
 
 - Install: none found
 - Run: open `index.html` in a browser (unverified, from `README.md` usage section)
-- Test all: none found
+- Test all: `node tests/app.cjs` (needs Playwright with Chromium, FFmpeg and npm)
 - Test one: none found
 - Lint: none found
 - Type check: none found
@@ -25,17 +25,20 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 
 ## Key paths
 
-- `index.html`: the whole app (styles lines 7-58, inlined JSZip lines 126-141, app code lines 142-677).
+- `index.html`: the whole app (styles lines 7-58, inlined JSZip lines 126-141, app code from line 142).
+- `tests/app.cjs`: browser tests from a `file://` page.
 - `README.md`: usage, privacy guarantee, codec table and decoder notes.
 - `AGENTS.md` and `CLAUDE.md`: agent instructions.
 
 ## Environment variables
 
-none found
+- `FE_DECODER_DIR` (tests only): folder with `ffmpeg-core.js` and `ffmpeg-core.wasm`. Skips the npm download.
 
 ## Gotchas
 
 - Privacy promise: the default path must make zero network requests. Do not add CDN scripts, fonts, analytics or error tracking. The only allowed request is the opt-in ffmpeg.wasm download.
+- A `file://` page has no `SharedArrayBuffer`, so the multi-threaded ffmpeg.wasm core cannot start. Keep the single-threaded core.
+- If you change the decoder version, update both hashes in `index.html`.
 - Keep the app in one self-contained `index.html`.
 
 ## Do not
