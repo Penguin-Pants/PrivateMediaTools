@@ -6,7 +6,8 @@ media handler and no media header. Readers then see the track as "stts" and cann
 
 After the remux, this module copies the original track's sample description (stsd),
 media handler (mdia/hdlr) and media header (gmhd, nmhd, ...) back into the copy. Sample
-tables, chunk offsets and sample data stay as FFmpeg wrote them. moov must follow mdat
+tables, chunk offsets and sample data stay as FFmpeg wrote them. It also restores the tags
+and dates. moov must follow mdat
 (FFmpeg's default), so a larger moov moves no sample data.
 """
 
@@ -18,6 +19,9 @@ import tempfile
 
 CONTAINERS = {b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts", b"dinf"}
 MEDIA_HEADERS = {b"vmhd", b"smhd", b"gmhd", b"nmhd", b"sthd", b"hmhd"}
+TAGS = {b"udta", b"meta", b"uuid"}
+XMP = bytes.fromhex("be7acfcb97a942e89c71999491e3afac")
+JPEG = b"\xff\xd8\xff"
 
 
 class MovieError(ValueError):
@@ -407,3 +411,94 @@ def restore_timing(source, target, indices, stop):
         if edits:
             rewrite(src, dst, target, moov, edits, growth, stop)
         return restored
+
+
+def tags_of(file, parent, stop):
+    """Return the tag boxes of a movie or track. Only previews of the unedited picture are left out."""
+    result = b""
+    for box in parent.children:
+        if box.kind not in TAGS:
+            continue
+        if box.size > 64 * 1024**2:
+            raise MovieError("Oversized tag box")
+        stop()
+        data = read(file, box.start, box.size)
+        if box.kind != b"meta" and JPEG in data:
+            data = without_previews(data, box)
+        result += data
+    return result
+
+
+def without_previews(data, box):
+    if box.kind != b"udta":
+        return b""
+    try:
+        kept = b"".join(
+            data[child.start : child.end]
+            for child in parse(data, box.header)
+            # Cover art is in "meta". It is a tag, not a preview that a camera made.
+            if child.kind == b"meta" or JPEG not in data[child.start : child.end]
+        )
+    except MovieError:
+        return b""
+    return struct.pack(">I4s", 8 + len(kept), b"udta") + kept
+
+
+def restore_tags(src_path, dst_path, stop=lambda: None):
+    """Replace the tags and dates that FFmpeg wrote with the exact bytes of the source.
+
+    Tags with unknown names survive, and tags that only FFmpeg wrote go away.
+    Call this last. It can add an XMP box after the trailing moov.
+    """
+    with open(src_path, "rb") as src, open(dst_path, "r+b") as dst:
+        header, original = movie(src, stop)
+        moov, output = movie(dst, stop, True)
+        edits = []
+        growth = {moov: 0}
+
+        def replace(before, after, parents):
+            new = tags_of(src, before, stop)
+            old = [box for box in after.children if box.kind in TAGS]
+            edits.extend((box.start, box.end, b"") for box in old)
+            edits.append((after.end, after.end, new))
+            for parent in parents:
+                growth[parent] = (
+                    growth.get(parent, 0) + len(new) - sum(box.size for box in old)
+                )
+
+        def copy_dates(a, b):
+            if not a or not b:
+                return
+            formats = [
+                ">QQ" if body(file, box, 0, ">B")[0] else ">II"
+                for file, box in ((src, a), (dst, b))
+            ]
+            values = body(src, a, 4, formats[0])
+            if max(values) >= 1 << (8 * struct.calcsize(formats[1]) // 2):
+                raise MovieError("Date does not fit in the copy")
+            start = b.start + b.header + 4
+            edits.append(
+                (
+                    start,
+                    start + struct.calcsize(formats[1]),
+                    struct.pack(formats[1], *values),
+                )
+            )
+
+        copy_dates(header.child(b"mvhd"), moov.child(b"mvhd"))
+        if len(original) == len(output):
+            for before, after in zip(original, output):
+                copy_dates(before.child(b"tkhd"), after.child(b"tkhd"))
+                copy_dates(
+                    before.child(b"mdia").child(b"mdhd"),
+                    after.child(b"mdia").child(b"mdhd"),
+                )
+                replace(before, after, [moov, after])
+        # Tracks come first, because the last track can end where the movie ends.
+        replace(header, moov, [moov])
+        rewrite(src, dst, dst_path, moov, edits, growth, stop)
+        for box in scan(src, 0, src.seek(0, 2), stop):
+            if box.kind == b"uuid" and box.size >= box.header + 16:
+                if read(src, box.start + box.header, 16) == XMP:
+                    dst.seek(0, 2)
+                    dst.writelines(chunks(src, box.start, box.end, stop))
