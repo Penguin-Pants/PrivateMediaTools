@@ -1,0 +1,1688 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pixelator · Local video editor</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: #f5f6fa;
+      color: #1b2031;
+      font:
+        14px "Segoe UI",
+        Arial,
+        sans-serif;
+    }
+    header,
+    .row,
+    button,
+    .brand,
+    footer,
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      height: 46px;
+      background: white;
+      border-bottom: 1px solid #dfe2eb;
+      padding: 0 max(16px, calc(50vw - 740px));
+      justify-content: space-between;
+    }
+    .brand {
+      font-size: 19px;
+      font-weight: 750;
+      letter-spacing: -0.7px;
+    }
+    .brand svg {
+      width: 28px;
+      height: 28px;
+    }
+    .online {
+      font-weight: 600;
+      color: #287253;
+      background: #e8f7ef;
+      border-radius: 20px;
+      padding: 4px 12px;
+      font-size: 12px;
+    }
+    .online:before {
+      content: "";
+      display: inline-block;
+      background: #23a56f;
+      border-radius: 50%;
+      width: 7px;
+      height: 7px;
+      margin-right: 7px;
+    }
+    main {
+      width: calc(100% - 32px);
+      max-width: 1480px;
+      margin: 8px auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    .sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    :focus-visible {
+      outline: 3px solid #6146e8;
+      outline-offset: 1px;
+    }
+    h2 {
+      font-size: 15px;
+      letter-spacing: -0.25px;
+    }
+    p,
+    small,
+    footer {
+      color: #626b80;
+      line-height: 1.55;
+    }
+    small,
+    footer {
+      font-size: 12px;
+    }
+    .between,
+    footer {
+      justify-content: space-between;
+    }
+    button {
+      border: 1px solid #dfe2eb;
+      background: white;
+      color: inherit;
+      font-size: 13px;
+      font-family: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      border-radius: 9px;
+      padding: 11px 15px;
+      justify-content: center;
+      white-space: nowrap;
+    }
+    button:hover:enabled {
+      background: #eeeaff;
+      color: #5235cc;
+    }
+    button:disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+    .primary,
+    .primary:hover:enabled {
+      color: white;
+      background: #6146e8;
+      border-color: #6146e8;
+    }
+    .primary:hover:enabled {
+      background: #5135d4;
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+    }
+    .toolbar .row {
+      flex-wrap: wrap;
+    }
+    .toolbar button {
+      padding: 8px 12px;
+    }
+    .toolbar #error {
+      flex: 1 1 100%;
+      font-size: 13px;
+    }
+    #recovery {
+      flex: 0 1 auto;
+      max-width: 190px;
+      line-height: 1.3;
+    }
+    .setting {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .setting #block {
+      width: 90px;
+    }
+    .workspace {
+      /* --time comes from the longest time in the clip. */
+      --row: calc(2 * var(--time, 80px) + 172px);
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) calc(var(--row) + 22px);
+      gap: 12px;
+    }
+    .card,
+    aside {
+      background: white;
+      border: 1px solid #dfe2eb;
+      border-radius: 16px;
+      box-shadow: 0 3px 8px #1b203106;
+      overflow: hidden;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+    }
+    .tools {
+      padding: 6px 12px;
+      min-height: 42px;
+      justify-content: space-between;
+    }
+    .tools button {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    #title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .stage {
+      position: relative;
+      background: #141722;
+      min-height: 290px;
+      /* Keep the seek bar in view when many lanes make the page taller. */
+      max-height: max(290px, calc(100vh - 280px));
+      flex: 1;
+      display: grid;
+      place-items: center;
+    }
+    #empty {
+      text-align: center;
+      color: #fff;
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      justify-items: center;
+      gap: 12px;
+      background:
+        radial-gradient(ellipse, #292943 0, transparent 71%),
+        radial-gradient(#303348 1px, transparent 1px);
+      background-size:
+        auto,
+        20px 20px;
+    }
+    #empty p {
+      color: #bfc2d4;
+      font-size: 13px;
+    }
+    #empty h2 {
+      font-size: 21px;
+      letter-spacing: -0.65px;
+    }
+    #empty button {
+      margin-top: 9px;
+      padding: 13px 22px;
+    }
+    #portrait {
+      width: 120px;
+      height: 120px;
+      margin-bottom: 8px;
+      image-rendering: pixelated;
+    }
+    #screen {
+      position: absolute;
+      max-width: 100%;
+      max-height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #screen.lock {
+      cursor: default;
+    }
+    .transport {
+      padding: 6px 12px 4px;
+    }
+    .transport button {
+      padding: 7px;
+      border: 0;
+    }
+    input {
+      accent-color: #6146e8;
+      cursor: pointer;
+      margin: 0;
+    }
+    input[type="range"],
+    progress {
+      width: 100%;
+    }
+    #timeline {
+      /* Lanes and slider share one travel area: thumb centre to thumb centre. */
+      --gutter: 44px;
+      --thumb: 16px;
+      position: relative;
+      margin-bottom: 2px;
+    }
+    #rail {
+      padding-left: var(--gutter);
+      height: 20px;
+    }
+    #seek {
+      appearance: none;
+      display: block;
+      height: 20px;
+      background: none;
+    }
+    #seek::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 3px;
+      background: #626b80;
+    }
+    #seek::-webkit-slider-thumb {
+      appearance: none;
+      width: var(--thumb);
+      height: var(--thumb);
+      margin-top: -5px;
+      border: 0;
+      border-radius: 50%;
+      background: #6146e8;
+    }
+    #seek::-moz-range-track {
+      height: 6px;
+      border-radius: 3px;
+      background: #626b80;
+    }
+    #seek::-moz-range-thumb {
+      width: var(--thumb);
+      height: var(--thumb);
+      border: 0;
+      border-radius: 50%;
+      background: #6146e8;
+    }
+    #strip,
+    .lane {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: 13px;
+    }
+    .transport .lane {
+      padding: 0;
+      border: 0;
+      border-radius: 3px;
+      background: none;
+      color: #1b2031;
+      font-size: 12px;
+      line-height: 13px;
+      text-align: left;
+    }
+    .transport .lane:hover {
+      background: #f5f6fa;
+    }
+    .transport .lane.selected {
+      background: #eeeaff;
+      outline: 1px solid #1b2031;
+      outline-offset: -1px;
+    }
+    .transport .lane:focus-visible {
+      z-index: 2;
+      outline: 2px solid #6146e8;
+      outline-offset: 0;
+    }
+    .lane b {
+      font-weight: 600;
+      display: inline-block;
+      width: 18px;
+      text-align: right;
+    }
+    .span,
+    #playhead {
+      position: absolute;
+      left: calc(var(--gutter) + var(--thumb) / 2);
+      right: calc(var(--thumb) / 2);
+      top: 0;
+      bottom: 0;
+      pointer-events: none;
+    }
+    .span i,
+    #playhead i {
+      position: absolute;
+      transform: translateX(-50%);
+    }
+    .bar {
+      top: 2px;
+      height: 6px;
+      background: var(--face);
+      border: 1px solid var(--face);
+      border-radius: 2px;
+    }
+    .off .bar {
+      background: white;
+    }
+    .doubt {
+      bottom: 1px;
+      height: 3px;
+      background: #b86e00;
+    }
+    #strip .doubt {
+      bottom: 3px;
+      height: 7px;
+    }
+    #playhead {
+      z-index: 1;
+      top: 18px;
+    }
+    #playhead i {
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #1b2031;
+    }
+    #manual {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .transport #manual button {
+      border: 1px solid #626b80;
+      padding: 3px 8px;
+      font-size: 12px;
+    }
+    time,
+    output,
+    #position {
+      font:
+        12px ui-monospace,
+        Consolas,
+        monospace;
+    }
+    aside {
+      padding: 8px 10px;
+    }
+    aside button {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    aside p {
+      font-size: 13px;
+    }
+    #problem {
+      /* Room for the longest reason, so that a jump never moves the rows. */
+      margin: 4px 0 2px;
+      min-height: 66px;
+      font-size: 12px;
+      line-height: 16px;
+      color: #626b80;
+    }
+    #columns,
+    #tracks ul {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 4px 12px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    #columns {
+      height: 17px;
+      margin-top: 3px;
+      grid-auto-rows: 17px;
+      overflow: clip;
+      font-size: 12px;
+      font-weight: 600;
+      color: #626b80;
+    }
+    #columns div,
+    .times {
+      display: flex;
+      justify-content: flex-end;
+      gap: 4px;
+      padding-right: 4px;
+    }
+    #columns span {
+      width: var(--time);
+      text-align: center;
+    }
+    .face {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      min-height: 34px;
+      border: 1px solid #dfe2eb;
+      border-left: 4px solid var(--face);
+      border-radius: 9px;
+    }
+    .face.off {
+      border-style: dashed;
+      border-left-style: double;
+    }
+    .face.selected {
+      background: #eeeaff;
+      color: inherit;
+      outline: 1px solid #1b2031;
+      border-color: #1b2031;
+      border-left-color: var(--face);
+    }
+    .identity {
+      display: flex;
+      align-items: center;
+      flex: 1 1 150px;
+      padding-left: 7px;
+    }
+    .identity input {
+      width: 16px;
+      height: 16px;
+      flex: none;
+    }
+    .face .who {
+      flex: 1;
+      justify-content: flex-start;
+      gap: 6px;
+      padding: 1px 4px;
+      margin: 0 2px;
+      border: 0;
+      background: none;
+      font-size: 13px;
+    }
+    .portrait {
+      position: relative;
+      flex: none;
+      width: 28px;
+      height: 28px;
+      line-height: 26px;
+      text-align: center;
+      overflow: hidden;
+      border: 1px solid var(--face);
+      border-radius: 5px;
+      background: #f5f6fa;
+      color: #1b2031;
+    }
+    .portrait img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 50% 30%;
+    }
+    .state {
+      margin-left: auto;
+      font-size: 12px;
+    }
+    .state.warn {
+      display: flex;
+      color: #b86e00;
+    }
+    .time {
+      font-variant-numeric: tabular-nums;
+    }
+    aside .time {
+      width: var(--time);
+      padding: 4px 0;
+      border-color: #626b80;
+      font:
+        12px ui-monospace,
+        Consolas,
+        monospace;
+    }
+    .badge,
+    output {
+      padding: 4px 8px;
+      border-radius: 6px;
+      color: #5235cc;
+      background: #eeeaff;
+      font-weight: 600;
+      font-size: 12px;
+    }
+    #files {
+      flex: 1 1 170px;
+      min-width: 0;
+    }
+    #files button {
+      width: 100%;
+      border: 0;
+      justify-content: start;
+      padding: 6px 8px;
+      text-align: left;
+      gap: 8px;
+    }
+    #files span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 0 1 auto;
+    }
+    #files small {
+      font-weight: 400;
+    }
+    .selected {
+      background: #eeeaff;
+      color: #5235cc;
+    }
+    #status, #heading, #problem { overflow-wrap: anywhere; }
+    footer .row { flex-wrap: wrap; }
+    #error {
+      overflow-wrap: anywhere;
+      color: #b23939;
+    }
+    footer {
+      flex-wrap: wrap;
+    }
+    progress {
+      width: 240px;
+      accent-color: #6146e8;
+    }
+    dialog {
+      border: none;
+      border-radius: 14px;
+      width: min(760px, 92vw);
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #12142199;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 959.98px) {
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+        align-content: start;
+      }
+      .stage {
+        height: 46vh;
+        min-height: 320px;
+        flex: none;
+      }
+      .tools,
+      .tools .row,
+      .transport .row {
+        flex-wrap: wrap;
+      }
+      #problem {
+        min-height: 32px;
+      }
+      #columns,
+      #tracks ul {
+        grid-template-columns: repeat(
+          auto-fill,
+          minmax(min(100%, var(--row)), 1fr)
+        );
+      }
+    }
+  </style>
+  <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="folderIcon" viewBox="0 0 24 24">
+      <path d="M3 19V5q0-1 1-1h6l3 3h7q1 0 1 1v2H6l-3 9h16l3-9" />
+    </symbol>
+    <symbol id="warning" viewBox="0 0 24 24">
+      <path d="M12 4 2.5 20h19zM12 10v5m0 2.5v.1" />
+    </symbol>
+    <symbol id="movie" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="m10 9 5 3-5 3Z" />
+    </symbol>
+    <symbol id="undoIcon" viewBox="0 0 24 24">
+      <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
+    </symbol>
+    <symbol id="playIcon" viewBox="0 0 24 24">
+      <path d="M7 4v16l13-8Z" />
+    </symbol>
+    <symbol id="pauseIcon" viewBox="0 0 24 24">
+      <path d="M8 5v14M16 5v14" />
+    </symbol>
+    <symbol id="prevIcon" viewBox="0 0 24 24">
+      <path d="M6 5v14M18 5v14L8 12Z" />
+    </symbol>
+    <symbol id="nextIcon" viewBox="0 0 24 24">
+      <path d="M18 5v14M6 5v14l10-7Z" />
+    </symbol>
+  </svg>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 36 36" stroke="none" style="stroke: none">
+        <rect width="36" height="36" rx="10" fill="#6146e8" />
+        <path
+          fill="white"
+          d="M8 8h6v6H8zM16 8h6v6h-6zM8 16h6v6H8zM16 16h6v6h-6zM8 24h6v5H8z"
+        />
+        <path fill="#bcb0ff" d="M24 8h5v6h-5zM24 16h5v6h-5z" /></svg
+      >Pixelator
+    </div>
+    <span class="online">Offline mode</span>
+  </header>
+  <main>
+    <h1 class="sr">Video workspace</h1>
+    <div class="toolbar">
+      <div id="files"><p>No video loaded</p></div>
+      <small id="recovery" role="status"></small>
+      <button id="forget" hidden>Delete saved edits</button>
+      <button id="report" hidden>View export report</button>
+      <button id="diagnostic" hidden>Save diagnostic report</button>
+      <div class="setting">
+        <label for="block">Block size</label>
+        <small>Fine</small>
+        <input type="range" min="4" max="128" value="32" id="block" />
+        <small>Coarse</small>
+        <output id="size">32 px</output>
+      </div>
+      <div class="row">
+        <button id="pick">
+          <svg><use href="#folderIcon" /></svg>Open video
+        </button>
+        <button id="saveEdits" disabled>Save edits</button>
+        <button id="export" class="primary" disabled>
+          <svg viewBox="0 0 24 24">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
+          >Export video
+        </button>
+      </div>
+      <p id="error" role="alert" hidden></p>
+    </div>
+    <div class="workspace">
+      <div class="card">
+        <div class="tools">
+          <h2 id="title">Preview</h2>
+          <div class="row">
+            <label id="limit" hidden>Track through frame
+              <input id="endFrame" type="number" step="1" style="width:7em">
+            </label>
+            <button id="follow" class="primary" hidden>Track forward</button>
+            <button id="undo" disabled>
+              <svg><use href="#undoIcon" /></svg>Undo box
+            </button>
+            <button id="draw" disabled>
+              <svg viewBox="0 0 24 24">
+                <rect
+                  x="3"
+                  y="3"
+                  width="18"
+                  height="18"
+                  rx="2"
+                  stroke-dasharray="3 4"
+                />
+                <path d="M8 12h8m-4-4v8" /></svg
+              >Add box
+            </button>
+          </div>
+        </div>
+        <div class="stage">
+          <canvas
+            id="screen"
+            role="img"
+            aria-label="Video frame. Choose Add box, then drag around a face."
+            hidden
+          ></canvas>
+          <div id="empty">
+            <canvas
+              id="portrait"
+              width="96"
+              height="96"
+              aria-hidden="true"
+            ></canvas>
+            <h2 id="heading">Open a video to get started</h2>
+            <p id="hint">
+              Choose an MP4 or MOV. Your video stays on this device.
+            </p>
+            <button class="primary" id="start">
+              <svg><use href="#folderIcon" /></svg>Choose video
+            </button>
+          </div>
+        </div>
+        <div class="transport">
+          <div id="timeline">
+            <div id="rail">
+              <input
+                id="seek"
+                aria-label="Frame"
+                type="range"
+                min="0"
+                max="0"
+                value="0"
+                disabled
+              />
+            </div>
+            <div id="strip" hidden></div>
+            <div id="lanes" role="group" aria-label="Tracked coverage by face"></div>
+            <div id="playhead" aria-hidden="true" hidden><i></i></div>
+          </div>
+          <div id="manual"></div>
+          <div class="row between">
+            <div class="row">
+              <button id="prev" aria-label="Previous frame" disabled>
+                <svg><use href="#prevIcon" /></svg></button
+              ><button id="play" aria-label="Play or pause" disabled>
+                <svg><use href="#playIcon" /></svg></button
+              ><button id="next" aria-label="Next frame" disabled>
+                <svg><use href="#nextIcon" /></svg></button>
+              <time id="clock">00:00.000 / 00:00.000</time>
+            </div>
+            <small id="position">Frame 0 / 0</small>
+          </div>
+        </div>
+      </div>
+      <aside>
+        <div class="row between">
+          <h2>Face tracks <span class="badge" id="faces">0</span></h2>
+          <button id="images">Hide images</button>
+        </div>
+        <div id="review" hidden>
+          <p id="problem" role="status"></p>
+          <div class="row">
+            <button id="jump">Next problem</button>
+            <button id="undoTrack" hidden>Undo tracked box</button>
+          </div>
+        </div>
+        <div id="columns" aria-hidden="true" hidden></div>
+        <div id="tracks" tabindex="-1">
+          <p>
+            All detected faces start selected. Clear a checkbox to leave that face visible.
+          </p>
+        </div>
+      </aside>
+    </div>
+    <footer>
+      <div class="row">
+        <span id="status" role="status">Choose Open video to begin.</span
+        ><progress id="progress" max="1" hidden></progress
+        ><button id="cancel" hidden>Cancel</button>
+      </div>
+      <span>Originals stay unchanged · Copies go to <b>pixelated/</b></span>
+    </footer>
+  </main>
+  <dialog id="dialog">
+    <div class="row between">
+      <h2>Video details · original → saved copy</h2>
+      <button onclick="this.closest('dialog').close()">Close</button>
+    </div>
+    <p>File sizes and locations can change. Check for location and device details before sharing.</p>
+    <pre id="diff"></pre>
+    <button id="older">Previous 100</button>
+    <button id="more">Next 100</button>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      screenCanvas = $("screen"),
+      ctx = screenCanvas.getContext("2d");
+    const art = $("portrait").getContext("2d");
+    const palette = [
+      "",
+      "#8278cb",
+      "#c1b6ff",
+      "#9281ed",
+      "#ebe6ff",
+      "#55429f",
+      "#7860ed",
+    ];
+    [
+      "00333300",
+      "03222330",
+      "03244230",
+      "01322310",
+      "00123100",
+      "00011000",
+      "00566500",
+      "05633650",
+    ].forEach((row, y) =>
+      [...row].forEach((v, x) => {
+        if (+v) {
+          art.fillStyle = palette[v];
+          art.fillRect(16 + x * 8, 16 + y * 8, 8, 8);
+        }
+      }),
+    );
+    for (let i = 0; i < 4; i++) {
+      art.fillStyle = "#ab9aff";
+      art.fillRect(4, 4, 19, 3);
+      art.fillRect(4, 4, 3, 19);
+      art.translate(96, 0);
+      art.rotate(Math.PI / 2);
+    }
+    let key = location.hash.slice(1);
+    try {
+      key ||= sessionStorage.session;
+      if (key) sessionStorage.session = key;
+    } catch {
+      // The current launch still works when storage is disabled.
+    }
+    history.replaceState(null, "", location.pathname);
+    let seekTimer,
+      files = [],
+      info,
+      index = 0,
+      frame = 0,
+      busy = false,
+      playing = false,
+      drawing = false,
+      drag = null,
+      serial = 0,
+      img,
+      loaded = -1,
+      view = null, // The last confirmed info on screen.
+      video = null,
+      selected = null,
+      lastIssue = null,
+      cursor = 0,
+      edits = Promise.resolve();
+    function message(s) {
+      $("status").textContent = s;
+    }
+    class EditorProblem extends Error {}
+    const disconnected = "The editor lost its connection. Refresh the page. If it stays offline, reopen Pixelator.";
+    const sessionEnded = "This session is unavailable. Reopen Pixelator to start a new one.";
+    async function api(action, data = {}, signal) {
+      let r;
+      try {
+        r = await fetch("/" + action, {
+          method: "POST",
+          signal,
+          headers: { "Content-Type": "application/json", "X-Session": key || "" },
+          body: JSON.stringify({
+            index, frame, block: +$("block").value,
+            revision: ["open","info","cancel","activity","status"].includes(action) ? undefined : info?.revision,
+            ...data,
+          }),
+        });
+      } catch {
+        throw new EditorProblem(disconnected);
+      }
+      if (!r.ok) {
+        if (r.status === 403) throw new EditorProblem(sessionEnded);
+        // Only the editor's public error response carries this marker.
+        if (r.headers.get("X-Editor-Notice") === "1") {
+          const body = await r.json().catch(() => null);
+          if (typeof body?.message === "string" && body.message)
+            throw new EditorProblem(body.message);
+        }
+        throw new EditorProblem("The editor could not complete that action. Refresh the page and try again.");
+      }
+      try {
+        if (action === "crop") return await r.blob();
+        return action === "preview" ? await createImageBitmap(await r.blob()) : await r.json();
+      } catch {
+        throw new EditorProblem(action === "preview"
+          ? "This frame could not be displayed. Try a nearby frame."
+          : "The editor received an incomplete response. Refresh the page and try again.");
+      }
+    }
+    function showProblem(error) {
+      pause();
+      const text = error instanceof EditorProblem ? error.message :
+        "Something went wrong in the editor. Refresh the page and try again.";
+      message(text);
+      if (busy) {
+        $("error").hidden = true;
+        $("heading").textContent = text;
+        $("hint").textContent = "";
+      }
+    }
+    window.onunhandledrejection = (event) => {
+      event.preventDefault();
+      showProblem(event.reason);
+    };
+    window.addEventListener("error", () => showProblem());
+    function millis(n) {
+      const [a, b] = info.base.split("/").map(Number);
+      return Math.round(((info.times[n] - info.times[0]) * 1000 * a) / b);
+    }
+    function stamp(n) {
+      const ms = millis(n),
+        two = (v) => String(Math.floor(v)).padStart(2, "0"),
+        hours = millis(info.times.length - 1) >= 3600000;
+      return (
+        (hours ? two(ms / 3600000) + ":" : "") +
+        two((ms / 60000) % 60) + ":" + two((ms / 1000) % 60) +
+        "." + String(ms % 1000).padStart(3, "0")
+      );
+    }
+    function pause() {
+      playing = false;
+      $("play").querySelector("use").setAttribute("href", "#playIcon");
+    }
+    function drawMode(v) {
+      drawing = v;
+      drag = null;
+      $("draw").classList.toggle("selected", v);
+      $("draw").lastChild.textContent = v ? " Drag around a face" : " Add box";
+      screenCanvas.classList.toggle("lock", !v);
+    }
+    function controls() {
+      let editable = info && !busy && files[index]?.status !== "Exported";
+      for (let id of ["seek", "prev", "play", "next"])
+        $(id).disabled = !info || busy;
+      $("draw").disabled = !editable || loaded !== frame;
+      $("undo").disabled = !editable || !info.manual[frame];
+      $("follow").hidden =
+        $("undo").disabled || frame === info.times.length - 1;
+      $("follow").disabled = loaded !== frame;
+      $("limit").hidden = $("follow").hidden;
+      $("undoTrack").hidden = !editable || !info.canUndoTrack;
+      $("review").hidden = busy || !(view?.tracks.length || view?.issues.length);
+      $("jump").disabled = !view?.issues.length;
+      for (const id of ["tracks", "lanes", "manual"]) $(id).inert = busy;
+      if (!$("limit").hidden && $("endFrame").dataset.key !== info.revision + frame) {
+        const input = $("endFrame");
+        input.dataset.key = info.revision + frame;
+        input.min = frame + 2;
+        input.max = input.value = info.times.length;
+      }
+      $("saveEdits").disabled = !editable;
+      $("export").disabled =
+        busy ||
+        !info ||
+        !files.some((f) => ["Ready", "Export failed"].includes(f.status));
+      $("pick").disabled = $("start").disabled = $("block").disabled = busy;
+      $("cancel").hidden = $("progress").hidden = !busy;
+      $("diagnostic").hidden = busy || files[index]?.status !== "Export failed";
+      $("forget").hidden = busy || !(info?.saved || info?.saveError);
+      $("report").hidden = busy || files[index]?.status !== "Exported";
+    }
+    let positionTimer;
+    async function show(n) {
+      if (!info || busy) return;
+      drag = null;
+      frame = Math.min(info.times.length - 1, Math.max(0, n));
+      let request = ++serial;
+      $("seek").value = frame;
+      movePlayhead(frame);
+      $("clock").textContent =
+        stamp(frame) + " / " + stamp(info.times.length - 1);
+      $("position").textContent =
+        "Frame " + (frame + 1) + " / " + info.times.length;
+      controls();
+      let pic;
+      try {
+        pic = await api("preview");
+      } catch (error) {
+        if (request !== serial) return;
+        loaded = -1;
+        screenCanvas.hidden = true;
+        $("empty").hidden = false;
+        $("heading").textContent = "Preview unavailable";
+        $("hint").textContent = "Choose another frame on the timeline.";
+        controls();
+        throw error;
+      }
+      if (request !== serial) {
+        pic.close();
+        return;
+      }
+      img?.close();
+      img = pic;
+      loaded = frame;
+      clearTimeout(positionTimer);
+      if (info.saved) positionTimer = setTimeout(async () => {
+        if (request !== serial || !info || busy) return;
+        const result = await api("position");
+        if (result.error) $("recovery").textContent = result.error;
+      }, 350);
+      screenCanvas.width = img.width;
+      screenCanvas.height = img.height;
+      ctx.drawImage(img, 0, 0);
+      screenCanvas.hidden = busy;
+      $("empty").hidden = true;
+      controls();
+    }
+    function item(tag, text) {
+      let el = document.createElement(tag);
+      el.textContent = text;
+      return el;
+    }
+    function list() {
+      if (!files.length) return;
+      $("files").replaceChildren(
+        ...files.map((f, i) => {
+          let b = item("button", "");
+          b.classList.toggle("selected", i === index);
+          b.disabled = busy;
+          b.title = f.name;
+          b.innerHTML = '<svg><use href="#movie"/></svg>';
+          b.append(item("span", f.name), item("small", busy ? "Working…" : f.status));
+          b.onclick = () => select(i);
+          return b;
+        }),
+      );
+    }
+    // A tested palette without amber, which is reserved for warnings.
+    const faceColors = [
+      "#6146e8", "#0b7a75", "#c2185b", "#1565c0", "#2e7d32", "#8e24aa", "#0080ab",
+      "#b71c1c", "#455a64", "#d0349f", "#1b2a6b", "#558000", "#6d4c5b", "#008a60",
+    ];
+    function faceColor(k) {
+      if (k < faceColors.length) return faceColors[k];
+      const hue = 80 + ((k * 137.508) % 270); // Skips red-orange to yellow.
+      return "hsl(" + hue.toFixed(1) + " 70% " + (k % 2 ? 22 : 31) + "%)";
+    }
+    // Portraits stay in memory only. An entry that left the map is outdated.
+    const portraits = new Map(), portraitLimit = 64;
+    let portraitRequests = 0, imagesHidden = false;
+    try {
+      imagesHidden = sessionStorage.imagesHidden === "1";
+    } catch {
+      // The control still works for this page when storage is disabled.
+    }
+    function dropPortrait(k) {
+      const entry = portraits.get(k);
+      portraits.delete(k);
+      entry?.request.abort();
+      if (entry?.url) URL.revokeObjectURL(entry.url);
+      paintPortrait(k);
+    }
+    function dropPortraits() {
+      for (const k of [...portraits.keys()]) dropPortrait(k);
+    }
+    function paintPortrait(k) {
+      const place = $("tracks").querySelector('.face[data-track="' + k + '"] .portrait'),
+        entry = portraits.get(k);
+      if (!place) return;
+      place.querySelector("img")?.remove();
+      if (!entry?.url) return;
+      const picture = document.createElement("img");
+      picture.alt = "";
+      picture.onerror = () => picture.remove();
+      picture.src = entry.url;
+      place.append(picture);
+    }
+    function loadPortraits() {
+      if (imagesHidden || busy || !info) return;
+      const rows = [...$("tracks").querySelectorAll(".face")];
+      const visible = (row) => {
+        const r = row.getBoundingClientRect();
+        return r.bottom > 0 && r.top < innerHeight;
+      };
+      while (portraitRequests < 2) {
+        let k = rows.findIndex((row, n) => !portraits.has(n) && visible(row));
+        if (k < 0 && portraits.size < portraitLimit)
+          k = rows.findIndex((_, n) => !portraits.has(n));
+        if (k < 0) return;
+        if (portraits.size >= portraitLimit) {
+          const old = [...portraits.keys()].find((n) => !visible(rows[n]));
+          if (old === undefined) return;
+          dropPortrait(old);
+        }
+        loadPortrait(k);
+      }
+    }
+    async function loadPortrait(k) {
+      const revision = info.revision,
+        entry = {
+          request: new AbortController(),
+          ranges: JSON.stringify(info.trackRanges[k]),
+        };
+      portraits.set(k, entry);
+      portraitRequests++;
+      try {
+        const data = await api("crop", { track: k }, entry.request.signal);
+        if (portraits.get(k) !== entry) return;
+        entry.url = URL.createObjectURL(data);
+        paintPortrait(k);
+      } catch {
+        // The number stays. Ask again only if an edit made this request outdated.
+        if (portraits.get(k) === entry && revision !== info?.revision) portraits.delete(k);
+      } finally {
+        portraitRequests--;
+        loadPortraits();
+      }
+    }
+    function showImagesControl() {
+      $("images").textContent = imagesHidden ? "Show images" : "Hide images";
+    }
+    $("images").onclick = () => {
+      imagesHidden = !imagesHidden;
+      try {
+        sessionStorage.imagesHidden = imagesHidden ? "1" : "";
+      } catch {
+        // See above.
+      }
+      if (imagesHidden) dropPortraits();
+      showImagesControl();
+      loadPortraits();
+    };
+    showImagesControl();
+    window.addEventListener("scroll", loadPortraits, { passive: true });
+    window.addEventListener("resize", loadPortraits);
+    window.addEventListener("pagehide", dropPortraits);
+
+    // Percent of the slider travel, so that resizing needs no recalculation.
+    function place(n) {
+      const last = view.times.length - 1;
+      return last ? 100 * Math.min(1, Math.max(0, n / last)) : 0;
+    }
+    function movePlayhead(n) {
+      if (view) $("playhead").firstChild.style.left = place(n) + "%";
+    }
+    function piece(kind, start, end) {
+      const mark = item("i", ""),
+        a = place(start - 0.5),
+        b = place(end + 0.5);
+      mark.className = kind;
+      mark.style.left = (a + b) / 2 + "%";
+      mark.style.width = "max(3px, " + (b - a) + "%)";
+      return mark;
+    }
+    function doubts(issues) {
+      const joined = [];
+      for (const r of [...issues].sort((a, b) => a.start - b.start)) {
+        const last = joined.at(-1);
+        if (last && r.start <= last[1] + 1) last[1] = Math.max(last[1], r.end);
+        else joined.push([r.start, r.end]);
+      }
+      return joined.map(([a, b]) => piece("doubt", a, b));
+    }
+    function frames(r) {
+      return r.start === r.end ? "Frame " + (r.start + 1) : "Frames " + (r.start + 1) + "–" + (r.end + 1);
+    }
+    function explain(issues) {
+      return issues.slice(0, 5).map((r) => frames(r) + ". " + r.reason).join(" ") +
+        (issues.length > 5 ? " " + (issues.length - 5) + " more. Choose Next problem to see each one." : "");
+    }
+    const hasFace = (r) => Number.isInteger(r.track) && r.track >= 0 && r.track < view.tracks.length;
+    function selectFace(k) {
+      selected = k;
+      for (const el of document.querySelectorAll(".face, .lane")) {
+        const on = +el.dataset.track === k;
+        el.classList.toggle("selected", on);
+        (el.querySelector(".who") || el).setAttribute("aria-pressed", on);
+      }
+    }
+    function jumpButton(n, text, name) {
+      const b = item("button", text);
+      if (name) b.setAttribute("aria-label", name);
+      b.onclick = () => {
+        pause();
+        show(n);
+      };
+      return b;
+    }
+    function mark(el, part, k) {
+      el.dataset.part = part;
+      el.dataset.track = k;
+      return el;
+    }
+    function faceRow(k, locked) {
+      const [start, end] = view.tracks[k],
+        last = view.times.length - 1,
+        on = !view.disabled.includes(k),
+        unsure = view.issues.some((r) => r.track === k),
+        name = "Face " + (k + 1),
+        row = mark(item("li", ""), "row", k),
+        identity = item("div", ""),
+        times = item("div", ""),
+        check = mark(document.createElement("input"), "check", k),
+        who = mark(item("button", ""), "who", k),
+        portrait = item("span", k + 1),
+        state = item("span", on ? "" : "Off");
+      row.className = on ? "face" : "face off";
+      row.style.setProperty("--face", faceColor(k));
+      check.type = "checkbox";
+      check.checked = on;
+      check.disabled = locked;
+      check.setAttribute("aria-label", "Pixelate face " + (k + 1));
+      check.onchange = () => toggle(k);
+      portrait.className = "portrait";
+      portrait.setAttribute("aria-hidden", "true");
+      state.className = on && unsure ? "state warn" : "state";
+      if (on && unsure) state.innerHTML = '<svg><use href="#warning"/></svg>';
+      who.className = "who";
+      who.setAttribute("aria-label", name + (on ? "" : ", Off") + (unsure ? ", needs review" : ""));
+      who.append(portrait, name, state);
+      who.onclick = () => selectFace(k);
+      identity.className = "identity";
+      identity.append(check, who);
+      const first = mark(jumpButton(start, stamp(start),
+          name + " starts at " + stamp(start) + ". Show the first covered frame."), "start", k),
+        final = mark(jumpButton(Math.min(end + 1, last), stamp(end),
+          name + " ends at " + stamp(end) + (end < last
+            ? ". Show the next frame, after coverage ends."
+            : ". Show the final frame.")), "end", k);
+      first.className = final.className = "time";
+      times.className = "times";
+      times.append(first, final);
+      row.append(identity, times);
+      return row;
+    }
+    function faceLane(k) {
+      const on = !view.disabled.includes(k),
+        issues = view.issues.filter((r) => r.track === k),
+        lane = mark(item("button", ""), "lane", k),
+        span = item("span", "");
+      lane.className = on ? "lane" : "lane off";
+      lane.style.setProperty("--face", faceColor(k));
+      lane.setAttribute("aria-label", "Face " + (k + 1) + " lane" + (on ? "" : ", Off") +
+        ". Tracked from " + stamp(view.tracks[k][0]) + " to " + stamp(view.tracks[k][1]) + ".");
+      if (issues.length) {
+        lane.title = explain(issues);
+        lane.setAttribute("aria-description", lane.title);
+      }
+      span.className = "span";
+      span.append(...view.trackRanges[k].map(([a, b]) => piece("bar", a, b)), ...doubts(issues));
+      lane.append(item("b", k + 1), on ? "" : " Off", span);
+      lane.onclick = () => {
+        selectFace(k);
+        $("tracks").querySelector('.face[data-track="' + k + '"]').scrollIntoView({ block: "nearest" });
+      };
+      return lane;
+    }
+    function describeIssue(r) {
+      return (view.issues.indexOf(r) + 1) + "/" + view.issues.length + " · " +
+        (hasFace(r) ? "Face " + (r.track + 1) + " · " : "") + frames(r) + ". " + r.reason;
+    }
+    function refreshReview() {
+      const issues = view.issues, same = (r) => JSON.stringify(r) === JSON.stringify(lastIssue);
+      const at = lastIssue ? issues.findIndex(same) : -1;
+      if (at >= 0) {
+        lastIssue = issues[at];
+        cursor = (at + 1) % issues.length;
+        $("problem").textContent = describeIssue(lastIssue);
+        return;
+      }
+      // Continue from the same place when the last problem is gone.
+      cursor = lastIssue ? Math.max(0, issues.findIndex((r) => r.start >= lastIssue.start)) : 0;
+      $("problem").textContent = issues.length
+        ? issues.length + (issues.length === 1 ? " section needs review." : " sections need review.") + " Check the amber marks."
+        : "No sections need review.";
+    }
+    $("jump").onclick = () => {
+      if (!info?.issues.length) return;
+      pause();
+      const r = lastIssue = info.issues[cursor];
+      cursor = (cursor + 1) % info.issues.length;
+      $("problem").textContent = describeIssue(r);
+      selectFace(hasFace(r) ? r.track : null);
+      show(r.start);
+    };
+    function clearView() {
+      view = null;
+      for (const id of ["tracks", "lanes", "strip", "manual", "columns"]) $(id).replaceChildren();
+      $("playhead").hidden = $("strip").hidden = $("columns").hidden = true;
+      $("faces").textContent = 0;
+    }
+    function render() {
+      const focused = document.activeElement,
+        { part, track } = focused?.dataset || {},
+        count = info.tracks.length,
+        locked = files[index].status === "Exported",
+        removed = selected !== null && selected >= count;
+      if (removed) selected = null;
+      view = info;
+      $("faces").textContent = count;
+      // Every time has the same number of digits. Reserve one width for all.
+      const text = stamp(info.times.length - 1);
+      const ruler = item("button", text);
+      ruler.className = "time";
+      ruler.style.cssText = "position:absolute;visibility:hidden;width:auto;padding:0 6px";
+      $("tracks").append(ruler);
+      document.querySelector(".workspace").style.setProperty(
+        "--time", Math.ceil(ruler.getBoundingClientRect().width) + "px");
+      const rows = document.createElement("ul");
+      rows.setAttribute("aria-label", "Face tracks");
+      rows.append(...info.tracks.map((_, k) => faceRow(k, locked)));
+      $("tracks").replaceChildren(count ? rows : item("p",
+        "No faces found. Choose Add box, draw around a face and use Track forward to cover later frames."));
+      // CSS shows one heading per grid column and clips the rest.
+      $("columns").hidden = !count;
+      $("columns").replaceChildren(...info.tracks.slice(0, 12).map(() => {
+        const heading = item("div", "");
+        heading.append(item("span", "Start"), item("span", "End"));
+        return heading;
+      }));
+      $("lanes").replaceChildren(...info.tracks.map((_, k) => faceLane(k)));
+      const general = info.issues.filter((r) => !hasFace(r));
+      $("strip").hidden = !general.length;
+      const span = item("span", ""), note = item("span", "Warnings without a face. " + explain(general));
+      span.className = "span";
+      note.className = "sr";
+      span.append(...doubts(general));
+      $("strip").replaceChildren(note, span);
+      $("strip").title = explain(general);
+      $("playhead").hidden = !count && !general.length;
+      $("manual").replaceChildren(...Object.entries(info.manual).map(([n, boxes]) =>
+        jumpButton(+n, "Frame " + (+n + 1) + " · " + boxes + (boxes === 1 ? " drawn box" : " drawn boxes"))));
+      movePlayhead(frame);
+      selectFace(selected);
+      refreshReview();
+      for (const [k, entry] of [...portraits])
+        if (JSON.stringify(info.trackRanges[k]) !== entry.ranges) dropPortrait(k);
+        else paintPortrait(k);
+      controls();
+      const same = part && document.querySelector('[data-part="' + part + '"][data-track="' + track + '"]');
+      if (same) same.focus({ preventScroll: true });
+      else if (removed || part || focused?.hidden) {
+        const near = Math.min(removed || !part ? count : +track, count - 1);
+        (document.querySelector('.who[data-track="' + near + '"]') || $("tracks")).focus();
+      }
+      loadPortraits();
+    }
+    async function select(i, keep = false) {
+      pause();
+      clearTimeout(seekTimer);
+      drawMode(false);
+      const selection = ++serial,
+        confirmed = keep ? view : null,
+        shown = loaded;
+      index = i;
+      info = null;
+      loaded = -1;
+      list();
+      const f = files[i],
+        ready = ["Ready", "Export failed", "Exported"].includes(f.status);
+      // During an edit the rows stay in place until the new state arrives.
+      if (!confirmed || !ready) {
+        clearView();
+        controls();
+        $("recovery").textContent = "";
+      }
+      $("error").hidden = !f.error;
+      $("error").textContent = f.error || "";
+      $("report").textContent = "View export report";
+      if (!ready) {
+        dropPortraits();
+        screenCanvas.hidden = true;
+        $("empty").hidden = false;
+        $("heading").textContent = f.status;
+        $("hint").textContent = "Choose Open video to try again.";
+        return;
+      }
+      let data;
+      try {
+        data = await api("info");
+      } catch (error) {
+        if (confirmed && selection === serial) {
+          info = confirmed;
+          loaded = shown;
+          render();
+        }
+        throw error;
+      }
+      if (index !== i || busy || selection !== serial) return;
+      if (data.video !== video) {
+        video = data.video;
+        selected = lastIssue = null;
+        dropPortraits();
+      }
+      info = data;
+      $("recovery").textContent = info.saveError || (info.saved ? "Edits saved on this device" : "");
+      if (!keep && info.saved) {
+        $("block").value = info.block;
+        $("size").textContent = info.block + " px";
+      }
+      $("seek").max = info.times.length - 1;
+      $("report").textContent = "View export report (" + info.changes + ")";
+      render();
+      await show(keep ? frame : info.frame ?? 0);
+    }
+    async function edit(action, data) {
+      if (!info) return;
+      pause();
+      serial++;
+      const revision = info.revision;
+      info = null;
+      try {
+        await api(action, { ...data, revision });
+      } finally {
+        await select(index, true);
+      }
+    }
+    function toggle(k) {
+      // Checkboxes stay usable while the last change is saved. Apply them in order.
+      const target = view.video;
+      const next = edits.then(() => {
+        if (info?.video === target && k < info.tracks.length) return edit("toggle", { track: k });
+      });
+      edits = next.catch(showProblem);
+    }
+    async function poll(keepFrame = false) {
+      let s = await api("status");
+      busy = s.busy;
+      message(s.message);
+      $("progress").value = s.progress;
+      files = s.files;
+      list();
+      controls();
+      if (busy) {
+        $("error").hidden = true;
+        $("empty").hidden = false;
+        screenCanvas.hidden = true;
+        $("heading").textContent = s.message;
+        $("hint").textContent = Math.round(100 * s.progress) + "% complete";
+        $("start").hidden = true;
+        setTimeout(() => poll(keepFrame), 400);
+        return;
+      }
+      $("start").hidden = false;
+      $("heading").textContent = "Open a video to get started";
+      $("hint").textContent =
+        "Choose an MP4 or MOV. Your video stays on this device.";
+      if (files.length)
+        await select(Math.min(index, files.length - 1), keepFrame);
+    }
+    async function start(action, data = {}) {
+      if (action !== "open" && !info) return;
+      if (action === "export") {
+        const selected = info.tracks.some((_, k) => !info.disabled.includes(k)) ||
+          Object.keys(info.manual).length > 0;
+        const warning = info.issues.length ? "Check the amber marks for missed faces. " : "";
+        if (!confirm(selected
+          ? warning + "Only the selected tracks and drawn boxes will be pixelated. Save this video?"
+          : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
+      }
+      if (
+        action === "open" &&
+        files.length &&
+        !confirm(
+          "Open another video? Only edits saved on this device will be available when you return.",
+        )
+      )
+        return;
+      pause();
+      serial++;
+      drawMode(false);
+      const revision = info?.revision;
+      info = null;
+      busy = true;
+      if (action === "open") {
+        dropPortraits();
+        clearView();
+      }
+      controls();
+      try {
+        await api(action, { ...data, revision: action === "open" ? undefined : revision });
+      } finally {
+        await poll(action === "follow");
+      }
+    }
+    $("follow").onclick = () => {
+      const field = $("endFrame");
+      if (!field.value || !field.validity.valid) {
+        message("Enter a whole frame number from " + field.min + " to " + field.max + ".");
+        field.focus();
+        return;
+      }
+      start("follow", {end: +field.value - 1});
+    };
+    $("undoTrack").onclick = () => edit("undoTrack", {});
+    $("start").onclick = $("pick").onclick = () => start("open");
+    $("export").onclick = () => start("export");
+    $("cancel").onclick = () => api("cancel");
+    async function report(offset) {
+      const data = await api("report", {offset});
+      const groups = new Map();
+      for (const [k,[a,b]] of Object.entries(data)) {
+        const name = k.split(":")[0];
+        const group = name === "Review" ? "Review" :
+          /^(System|File)$/.test(name) ? "File details" :
+          /^Track/.test(name) ? "Audio, video and other tracks" :
+          /^(QuickTime|Keys|ItemList|UserData)$/.test(name) ? "Video details" : "Other details";
+        if (!groups.has(group)) groups.set(group, []);
+        const label = k.replace(/:FFprobe:/, " · ")
+          .replace(/^ExifTool:ExifToolVersion$/, "Video details reader version")
+          .replace(/^ExifTool:/, "File details · ");
+        const value = (v) => v == null ? "Absent" : typeof v === "string" ? v : JSON.stringify(v);
+        const summary = new Map(Object.entries({
+          "Review:Inconclusive mosaic frames": "Frames where pixelation was hard to verify. Review the saved video.",
+          "Review:Uncertain intervals": "Sections to check on the timeline.",
+          "HDR:Dolby Vision metadata": "Extra HDR picture settings were removed.",
+        })).get(k);
+        groups.get(group).push(summary ? summary + (typeof b === "number" ? " Count: " + b : "")
+          : label + "\n" + value(a) + " → " + value(b));
+      }
+      $("diff").textContent = [...groups].map(([group,lines]) =>
+        group + "\n\n" + lines.join("\n\n")).join("\n\n") || "No changes found in the video details.";
+      $("older").hidden = !offset;
+      $("more").hidden = offset + 100 >= info.changes;
+      $("older").onclick = () => report(offset - 100);
+      $("more").onclick = () => report(offset + 100);
+      $("dialog").showModal();
+      $("dialog").scrollTop = 0;
+    }
+    $("diagnostic").onclick = async () => {
+      const data = await api("diagnostic");
+      const link = document.createElement("a");
+      link.download = "pixelator-diagnostic.json";
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type:"application/json"}));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    };
+    $("forget").onclick = async () => {
+      if (!confirm("Delete saved edits for this video? Current edits stay open. Editing or exporting will save them again.")) return;
+      await edit("forget", {});
+    };
+    $("report").onclick = () => report(0);
+    $("block").oninput = () => {
+      $("size").textContent = $("block").value + " px";
+      pause();
+    };
+    async function saveEdits(manual) {
+      if (!info || busy || files[index]?.status === "Exported") return;
+      const current = info;
+      if (manual) {
+        pause();
+        clearTimeout(positionTimer);
+        $("recovery").textContent = "Saving edits…";
+      }
+      try {
+        const result = await api("settings");
+        if (current !== info) return;
+        info.saved = result.saved;
+        info.saveError = result.error;
+        $("recovery").textContent = result.error || (result.saved
+          ? "Edits saved on this device. Reopen the same video to restore them."
+          : "Edits could not be saved. Keep this window open.");
+        controls();
+      } catch {
+        if (current === info)
+          $("recovery").textContent = "Could not confirm the save. Keep this window open and try Save edits again.";
+      }
+    }
+    $("saveEdits").onclick = () => saveEdits(true);
+    $("block").onchange = async () => {
+      if (!info || busy) return;
+      const current = info;
+      await saveEdits(false);
+      if (current === info && !busy) await show(frame);
+    };
+    $("seek").oninput = (e) => {
+      pause();
+      clearTimeout(seekTimer);
+      movePlayhead(+e.target.value);
+      seekTimer = setTimeout(() => show(+e.target.value), 80);
+    };
+    $("prev").onclick = () => {
+      pause();
+      show(frame - 1);
+    };
+    $("next").onclick = () => {
+      pause();
+      show(frame + 1);
+    };
+    $("play").onclick = async () => {
+      if (playing) return pause();
+      if (!info) return;
+      drawMode(false);
+      playing = true;
+      $("play").querySelector("use").setAttribute("href", "#pauseIcon");
+      if (frame === info.times.length - 1) await show(0);
+      while (playing && info && frame < info.times.length - 1) {
+        const [a, b] = info.base.split("/");
+        let delay =
+          ((info.times[frame + 1] - info.times[frame]) * 1000 * a) / b;
+        await new Promise((r) => setTimeout(r, delay));
+        if (playing) await show(frame + 1);
+      }
+      pause();
+    };
+    $("undo").onclick = () => edit("undo");
+    $("draw").onclick = () => {
+      pause();
+      drawMode(!drawing);
+    };
+    function point(e) {
+      let r = screenCanvas.getBoundingClientRect();
+      return [
+        (e.clientX - r.left) / r.width,
+        (e.clientY - r.top) / r.height,
+      ].map((x) => Math.max(0, Math.min(1, x)));
+    }
+    function box(e) {
+      let [x, y] = point(e),
+        [a, b] = drag;
+      return [Math.min(x, a), Math.min(y, b), Math.abs(x - a), Math.abs(y - b)];
+    }
+    screenCanvas.onpointerdown = (e) => {
+      if (drawing && loaded === frame) {
+        drag = point(e);
+        screenCanvas.setPointerCapture(e.pointerId);
+      }
+    };
+    screenCanvas.onpointermove = (e) => {
+      if (!drag) return;
+      ctx.drawImage(img, 0, 0);
+      ctx.strokeStyle = "#bcffb5";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(
+        ...box(e).map((v, i) => v * (i % 2 ? img.height : img.width)),
+      );
+    };
+    screenCanvas.onpointerup = (e) => {
+      if (!drag) return;
+      let b = box(e);
+      drag = null;
+      ctx.drawImage(img, 0, 0);
+      if (b[2] && b[3]) edit("add", { box: b });
+    };
+    let active = 0;
+    for (let event of ["pointermove", "keydown"])
+      document.addEventListener(event, () => {
+        if (Date.now() - active > 15000) {
+          active = Date.now();
+          api("activity").catch(showProblem);
+        }
+      });
+    poll();
+  </script>
+</html>
