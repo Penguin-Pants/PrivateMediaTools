@@ -377,8 +377,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           if (track) tracks.push(track);
         } catch (e) { problem = "a timed metadata track is damaged"; }
       }
+      // A fragmented movie keeps its timed data in many small parts, not in one index.
+      if (tracks.length && top.some((b) => b.type === "moof"))
+        problem = "timed metadata in a fragmented movie is not supported";
       return describe(file, {
-        tags, packets, tracks, problem, created: headerDate(mvhd, 0), modified: headerDate(mvhd, 1),
+        problem, tags, packets, tracks, created: headerDate(mvhd, 0), modified: headerDate(mvhd, 1),
         header: base64(await gzip(join(...others.map((b) => b.raw), box("moov", withoutIndex(moov.body)))))
       });
     }
@@ -661,7 +664,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     let currentFile = null;   // the original File, kept for diagnostics / transcoding
     let loaded = false;
     let running = false;
-    let cancelRequested = false;
+    let run = { cancelled: true };   // the current extraction; each one has its own object
     let triedTranscode = false;   // guards against re-transcoding the same file
     let extractedFrames = [];     // [{ name, blob, url, checkbox, card }] from the last run
 
@@ -688,7 +691,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     // Stop an in-flight extraction, also while it waits for a slow seek or the decoder.
     let abortSeek = null;
-    function stopRun() { cancelRequested = true; if (abortSeek) abortSeek(); if (abortTranscode) abortTranscode(); }
+    function stopRun() { run.cancelled = true; if (abortSeek) abortSeek(); if (abortTranscode) abortTranscode(); }
 
     function loadFile(file) {
       if (!file) return;
@@ -1080,7 +1083,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return base ? base + "_" : "";
     }
 
-    async function extractAll() {
+    async function extractAll(run) {
       const times = planTimestamps();
       const mime = formatEl.value, quality = parseFloat(qualityEl.value);
       const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
@@ -1099,7 +1102,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         setStatus("Tip: PNG at this resolution/count uses a lot of memory — JPEG is recommended.");
       }
 
-      cancelRequested = false;
       clearFrames();
       clearNotice();
       progress.hidden = false; progress.value = 0; progress.max = times.length;
@@ -1109,17 +1111,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       setStatus("Reading the metadata of the movie…");
       try { movie = await readMetadata(source); }
       catch (e) { metadataError = (e && e.message) || String(e); }
-      if (cancelRequested) { setStatus("Cancelled."); return []; }
-
       for (let i = 0; i < times.length; i++) {
         // check before the seek and again after it, because both waits can be cancelled
-        let blob = cancelRequested ? null : await captureFrameAt(times[i], mime, quality)
-          .catch((e) => { if (!cancelRequested) throw e; });
-        if (movie && !cancelRequested) {
+        let blob = run.cancelled ? null : await captureFrameAt(times[i], mime, quality)
+          .catch((e) => { if (!run.cancelled) throw e; });
+        if (movie && !run.cancelled) {
           try { blob = await FrameMetadata.embed(blob, movie, source, times[i], canvas.width, canvas.height); }
           catch (e) { metadataError = (e && e.message) || String(e); }
         }
-        if (cancelRequested) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
+        if (source !== currentFile) return [];   // another movie is loaded: this run must not touch the page
+        if (run.cancelled) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
         const name = `${prefix}frame_${pad(i + 1, width)}_${times[i].toFixed(2)}s.${ext}`;
         const frame = { name, blob, url: URL.createObjectURL(blob), checkbox: null };
         // follow new frames only while the latest frame is on screen,
@@ -1254,21 +1255,25 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     extractBtn.addEventListener("click", async () => {
       if (!loaded) return;
       if (running) { stopRun(); return; }
+      const current = run = { cancelled: false };
       running = true; extractBtn.textContent = "Cancel";
       results.classList.add("hidden");
       try {
-        const frames = await extractAll();
+        const frames = await extractAll(current);
         if (frames.length) {
           results.classList.remove("hidden");
           updateResultsInfo();
           setStatus(`Done. ${frames.length} frames ready — download individually, or use the buttons above.`);
         }
       } catch (err) {
+        if (current !== run) return;
         setStatus("Error: " + err.message);
         // keep the frames that were captured before the error available
         if (extractedFrames.length) { results.classList.remove("hidden"); updateResultsInfo(); }
       } finally {
-        running = false; extractBtn.textContent = "Extract frames"; progress.hidden = true;
+        if (current === run) {
+          running = false; extractBtn.textContent = "Extract frames"; progress.hidden = true;
+        }
       }
     });
 

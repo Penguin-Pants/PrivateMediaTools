@@ -270,6 +270,37 @@ async function main() {
       assert.equal(JSON.parse(tag["XMP-movie:Technical"]).streams[0].codec_name, "vp8");
     });
 
+    await test("a stopped run cannot add frames to the run of a new file", {}, async (page) => {
+      await load(page, slow);
+      await page.evaluate(() => {   // hold the first metadata read until the second run works
+        const real = FrameMetadata.readMovie;
+        FrameMetadata.readMovie = async (file) => {
+          if (file.name !== "slow.webm") return real(file);
+          await new Promise((resolve) => { window.release = resolve; });
+          return FrameMetadata.readProbe(file, {});
+        };
+      });
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => window.release);
+      await load(page, tagged.file);
+      await page.fill("#interval", "0.05");
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => document.querySelector("#grid img"));
+      await page.evaluate(() => release());
+      await page.waitForFunction(() => /^Done/.test(document.querySelector("#status").textContent), null, { timeout: 30000 });
+      const names = await page.locator("#grid img").evaluateAll((all) => all.map((img) => img.alt));
+      assert.equal(names.length, 20);
+      assert.deepEqual(names.filter((name) => name.startsWith("slow")), []);
+    });
+
+    await test("timed metadata in a fragmented movie gives a message", {}, async (page) => {
+      const file = path.join(tmp, "fragmented.mp4");
+      ffmpeg("-i", tagged.file, "-map", "0", "-c", "copy", "-movflags", "frag_keyframe+empty_moov", file);
+      await load(page, file);
+      await page.click("#extractBtn");
+      await notice(page, /do not have all metadata of the movie: .*fragmented/);
+    });
+
     const alone = path.join(tmp, "index.html");
     fs.copyFileSync(path.join(__dirname, "..", "index.html"), alone);
     await test("a missing decoder folder gives a clear error", { page: pathToFileURL(alone).href }, async (page) => {

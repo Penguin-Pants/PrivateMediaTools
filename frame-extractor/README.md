@@ -62,7 +62,7 @@ Each saved frame gets all metadata of the movie. JPEG, PNG and WebP work the sam
 - The sample index of the movie (the positions of the pictures and sound in the file) is not copied. It has no meaning in an image.
 - The frame name starts with the movie name. Files in the ZIP have the file date of the movie. A single download gets the date of the download, because a web page cannot set a file date.
 - WebM, MKV and AVI tags are read with the included decoder. Files that are attached inside an MKV are not copied.
-- If metadata cannot be copied, the page shows a message.
+- If metadata cannot be copied, the page shows a message. This includes the timed metadata of a fragmented MP4, which some recording apps make.
 
 ## Universal decoder (opt-in)
 If your browser can't decode a file, click **Enable universal decoder**. This loads [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (a WebAssembly build of ffmpeg, 16 MB) from the `decoder` folder and uses it to transcode the video to browser-safe H.264 **entirely on your machine**, with no network connection. This handles HEVC, ProRes, AVI, and most other formats. See [decoder/README.md](decoder/README.md) for its license and source.
