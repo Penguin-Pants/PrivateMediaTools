@@ -44,13 +44,33 @@ The container (`.mp4`, `.mov`, `.webm`, …) barely matters — the **codec insi
 
 When a file won't decode, the tool **parses the file and tells you the exact codec** (e.g. "Detected codec: HEVC / H.265 (hvc1)") instead of failing silently, and offers the universal decoder.
 
+## Metadata
+Each saved frame gets all metadata of the movie. JPEG, PNG and WebP work the same way.
+
+| In the movie | In the frame |
+|---|---|
+| Capture date and time zone, camera make and model, lens, software, GPS position, altitude and accuracy, title, author, copyright | Standard EXIF fields, where photo programs look |
+| XMP | The same XMP fields. Dates get the time of the frame added |
+| Every tag that can be read, by its original name | XMP list `movie:Tags` |
+| Movie file name, file date, capture date, creation date, modification date, time of the frame | XMP fields `movie:FileName`, `movie:FileModifyDate`, `movie:CaptureDate`, `movie:CreateDate`, `movie:ModifyDate`, `movie:FrameTime` |
+| Timed metadata tracks (for example the per-frame data of an iPhone) | The entry that applies at the time of the frame, as exact bytes in `movie:TimedMetadata` |
+| All movie, track, codec, color and HDR descriptions, also tags with no known meaning | Exact bytes of the movie header in `movie:Header` (gzip, base64) |
+
+- The date of a frame is the date of the movie plus the time of the frame, with milliseconds. A frame at 0:10 is dated 10 seconds later, so programs can sort the frames by date. The `movie:` date fields keep the original dates of the movie.
+- If the movie has only a UTC date, the frame has that UTC date with the time zone `+00:00`.
+- The frame has no rotation tag, because the picture is already upright.
+- The sample index of the movie (the positions of the pictures and sound in the file) is not copied. It has no meaning in an image.
+- The frame name starts with the movie name. Files in the ZIP have the file date of the movie plus the time of the frame. A ZIP keeps file dates in steps of 2 seconds, so frames that are close together can have the same file date. The dates in the images are exact. A single download gets the date of the download, because a web page cannot set a file date.
+- WebM, MKV and AVI tags are read with the included decoder. Subtitles, cover pictures and attached files in these types are not copied, and the page shows a message.
+- If metadata cannot be copied, the page shows a message. This includes the timed metadata of a fragmented MP4, which some recording apps make.
+
 ## Universal decoder (opt-in)
 If your browser can't decode a file, click **Enable universal decoder**. This loads [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (a WebAssembly build of ffmpeg, 16 MB) from the `decoder` folder and uses it to transcode the video to browser-safe H.264 **entirely on your machine**, with no network connection. This handles HEVC, ProRes, AVI, and most other formats. See [decoder/README.md](decoder/README.md) for its license and source.
 
 Trade-offs: transcoding is slower than native decoding, and the converted video is held in memory.
 
 ## Tests
-`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium and FFmpeg. It fails if the app makes a network request.
+`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and ExifTool. `node tests/app.cjs "metadata"` runs only the tests with that text in the name. It fails if the app makes a network request.
 
 ## Limitations
 - If the browser cannot complete a seek in 30 seconds, extraction stops with an error. The frames before it stay available. The tool never saves a frame from an incomplete seek.
