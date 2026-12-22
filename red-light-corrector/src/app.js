@@ -256,7 +256,7 @@
         others += 1;
         continue;
       }
-      const label = file.webkitRelativePath || file.name;
+      const label = file.inJob?.label || file.webkitRelativePath || file.name;
       const key = JSON.stringify([batchKey, label, file.size, file.lastModified]);
       if (existing.has(key)) continue;
       if (state.photos.length >= 100) {
@@ -494,7 +494,9 @@
         const response = await fetch('api/job/file?' + new URLSearchParams({ job: jobId, item: id }), { signal });
         if (!response.ok) throw new Error('The photo could not be opened.');
         const file = new File([await response.blob()], name, { lastModified: modified });
-        file.inJob = { id, current };
+        // The photo is the input of the correction. Two versions can have the same one.
+        const saved = current.split('/').pop();
+        file.inJob = { id, current, label: saved === name ? name : name + ' (saved as ' + saved + ')' };
         files.push(file);
       } catch {
         if (signal.aborted) {

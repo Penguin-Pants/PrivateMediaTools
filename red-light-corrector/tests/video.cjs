@@ -323,16 +323,18 @@ async function test() {
     let items = await readItems();
     assert.partialDeepStrictEqual(items[0], { current: 'edited/IMG_1_natural.jpg', covered: null, status: 'new', boxes: [],
       corrected: { from: 'originals/IMG_1.jpg', to: 'edited/IMG_1_natural.jpg' } });
-    assert.partialDeepStrictEqual(items[3], { kind: 'photo', made_from: 'one', current: 'edited/IMG_1_balanced.jpg', status: 'new' });
+    assert.partialDeepStrictEqual(items[3], { kind: 'photo', made_from: 'one', current: 'edited/IMG_1_balanced.jpg', status: 'new',
+      corrected: { from: 'originals/IMG_1.jpg', to: 'edited/IMG_1_balanced.jpg' } });
     assert.equal(items[1].current, 'originals/IMG_2.jpg');
     assert.deepEqual(await readdir(join(job, 'covered')), []);
     assert.equal(Math.round((await stat(join(job, 'edited/IMG_1_natural.jpg'))).mtimeMs), Date.parse('2024-05-06T07:08:09.123+02:00'));
 
     // A second correction after a new start uses the original again and replaces the first one.
     await page.goto(origin + '/index.html?job=' + id);
-    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg' }).check();
+    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg (saved as IMG_1_balanced.jpg)' }).waitFor();
+    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg (saved as IMG_1_natural.jpg)' }).check();
     await page.getByText('Analysis complete. 3 processed, 0 failed.').waitFor();
-    await page.getByRole('checkbox', { name: 'Natural' }).uncheck();
+    await page.getByRole('checkbox', { name: 'Natural', exact: true }).uncheck();
     await page.getByRole('checkbox', { name: 'Aggressive' }).check();
     await page.getByRole('button', { name: 'Save to job' }).click();
     await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();

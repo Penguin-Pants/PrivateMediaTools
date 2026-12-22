@@ -59,7 +59,7 @@ export async function saveInJob({ folder, item, current, extra, keepBoxes }, nam
   const temp = await temporaryFile(folder, 'edited', parse(name).ext);
   try {
     await fill(await open(temp, 'wx'), temp, source, date, signal);
-    const saved = extra ? await saveNewItem(folder, item.id, temp, name, item.kind)
+    const saved = extra ? await saveNewItem(folder, item.id, temp, name, item.kind, true)
       : await saveCorrected(folder, item.id, current, temp, name, keepBoxes);
     return { path: join(folder, ...saved.current.split('/')), current: extra ? current : saved.current };
   } finally {

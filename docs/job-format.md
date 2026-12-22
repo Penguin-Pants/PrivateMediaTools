@@ -81,7 +81,7 @@ UTF-8 JSON. Paths are relative to the job folder and use `/`. Times are UTC in I
 | `made_from` | The `id` of the source item, for a frame or a cutout. Otherwise `null`. |
 | `current` | The file that the next tool opens. It starts as the original. |
 | `covered` | The pixelated copy in `covered/`, or `null` |
-| `corrected` | Only after a red light correction: `{"from", "to"}`. While `to` equals `current`, a new correction starts from `from` and replaces `to`. This way the picture is not corrected twice. |
+| `corrected` | Only for a red light correction: `{"from", "to"}`. While `to` equals `current`, a new correction starts from `from` and replaces `to`. This way the picture is not corrected twice. |
 | `selected` | `false` means that the user rejected the file. Tools skip it. |
 | `status` | See below |
 | `boxes` | Face boxes of a photo. `null` means that no tool saved boxes. `[]` means that the user removed all boxes. |
