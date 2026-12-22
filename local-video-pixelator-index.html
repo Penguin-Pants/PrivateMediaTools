@@ -412,6 +412,7 @@
         <button id="pick">
           <svg><use href="#folderIcon" /></svg>Open video
         </button>
+        <button id="saveEdits" disabled>Save edits</button>
         <button id="export" class="primary" disabled>
           <svg viewBox="0 0 24 24">
             <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
@@ -697,6 +698,7 @@
         input.min = frame + 2;
         input.max = input.value = info.times.length;
       }
+      $("saveEdits").disabled = !editable;
       $("export").disabled =
         busy ||
         !info ||
@@ -994,16 +996,34 @@
       $("size").textContent = $("block").value + " px";
       pause();
     };
-    $("block").onchange = async () => {
-      if (!info || busy) return;
+    async function saveEdits(manual) {
+      if (!info || busy || files[index]?.status === "Exported") return;
       const current = info;
-      if (files[index]?.status !== "Exported") {
+      if (manual) {
+        pause();
+        clearTimeout(positionTimer);
+        $("recovery").textContent = "Saving edits…";
+      }
+      try {
         const result = await api("settings");
         if (current !== info) return;
         info.saved = result.saved;
-        $("recovery").textContent = result.error || "Edits saved on this device";
+        info.saveError = result.error;
+        $("recovery").textContent = result.error || (result.saved
+          ? "Edits saved on this device. Reopen the same video to restore them."
+          : "Edits could not be saved. Keep this window open.");
+        controls();
+      } catch {
+        if (current === info)
+          $("recovery").textContent = "Could not confirm the save. Keep this window open and try Save edits again.";
       }
-      await show(frame);
+    }
+    $("saveEdits").onclick = () => saveEdits(true);
+    $("block").onchange = async () => {
+      if (!info || busy) return;
+      const current = info;
+      await saveEdits(false);
+      if (current === info && !busy) await show(frame);
     };
     $("seek").oninput = (e) => {
       pause();

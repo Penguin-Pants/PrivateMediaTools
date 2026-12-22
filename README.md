@@ -94,7 +94,11 @@ See the [Codex reliability implementation plan](docs/pixelator-reliability-plan.
 
 ### Local recovery
 
-Reopen the same movie to resume after scanning. Edits and exports save face boxes,
+Select **Save edits** to save without exporting. Check for **Edits saved on this
+device** before closing Pixelator. If a save fails, keep the editor open, check
+the available disc space and try **Save edits** again. Reopen the same original
+movie on this device to resume after scanning. Pixelator also saves automatically
+after edits and before export. The saved project includes face boxes,
 selections, tracking corrections, block size and timeline position under
 `%LOCALAPPDATA%\Pixelator\Projects` on Windows or `~/.local/share/Pixelator/Projects`
 on Linux. The file contents identify the movie. Identical copies share the same

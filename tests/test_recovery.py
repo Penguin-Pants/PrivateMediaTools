@@ -32,6 +32,11 @@ class Recovery(unittest.TestCase):
             self.assertEqual(other.corrections, c.corrections)
             self.assertEqual(other.disabled, {0})
             self.assertEqual((other.frame, other.block), (1, 44))
+            c.manual.clear()
+            with patch("recovery.atomic", side_effect=OSError("disk full")):
+                recovery.save(c, 0, 32)
+            self.assertTrue(c.save_error)
+            self.assertEqual(reopen().manual, {0: [box]})
             path.write_bytes(b"two")
             self.assertFalse(reopen().manual)
             path.write_bytes(b"one")
