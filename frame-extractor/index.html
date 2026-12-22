@@ -435,6 +435,27 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon, alt: m[7] === undefined ? null : Number(m[7]) } : null;
     }
 
+    function parseXmp(text) {
+      const doc = new DOMParser().parseFromString(text.replace(/\0+$/, "").trim(), "application/xml");
+      return doc.getElementsByTagName("parsererror").length || !doc.getElementsByTagNameNS(RDF, "RDF").length ? null : doc;
+    }
+
+    function xmpDates(node) {   // the date fields of one rdf:Description
+      return [...node.attributes, ...node.children]
+        .filter((field) => /^(CreateDate|ModifyDate|DateCreated|DateTimeOriginal|DateTimeDigitized)$/.test(field.localName))
+        .map((field) => ({ field, date: parseDate(field.textContent.trim()) })).filter((x) => x.date);
+    }
+
+    function xmpCaptureDate(packets) {
+      const nodes = packets.map(parseXmp).filter(Boolean).flatMap((doc) => [...doc.getElementsByTagNameNS(RDF, "RDF")[0].children]);
+      const dates = nodes.flatMap(xmpDates);
+      for (const name of ["DateTimeOriginal", "DateCreated", "CreateDate", "DateTimeDigitized"]) {
+        const hit = dates.find((x) => x.field.localName === name);
+        if (hit) return hit.date;
+      }
+      return null;
+    }
+
     function describe(file, movie) {
       const value = (...names) => {
         for (const name of names) {
@@ -447,7 +468,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const location = value("location.iso6709", "\u00a9xyz", "location", "location-eng");
       return {
         ...movie, fileName: file.name, fileModified: new Date(file.lastModified).toISOString(),
-        captured: parseDate(value("creationdate", "\u00a9day", "date") || movie.created || value("creation_time")) || parseDate(movie.created),
+        captured: parseDate(value("creationdate", "\u00a9day", "date") || movie.created || value("creation_time")) || parseDate(movie.created) || xmpCaptureDate(movie.packets),
         changed: parseDate(movie.modified),
         make: value("make", "\u00a9mak", "manufacturer"), model: value("model", "\u00a9mod"),
         software: value("software", "\u00a9swr"), lens: value("camera.lens_model"),
@@ -524,23 +545,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         timed.push(`track ${track.id} ${track.handler}/${track.format}: base64:${base64(bytes)}`);
       }
       const empty = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="${RDF}"/></x:xmpmeta>`;
-      const parse = (text) => {
-        const doc = new DOMParser().parseFromString(text.replace(/\0+$/, "").trim(), "application/xml");
-        return doc.getElementsByTagName("parsererror").length || !doc.getElementsByTagNameNS(RDF, "RDF").length ? null : doc;
-      };
       // Start from the movie's own XMP, so its fields stay normal XMP fields.
-      const sources = movie.packets.map(parse).filter(Boolean), doc = sources.shift() || parse(empty);
+      const sources = movie.packets.map(parseXmp).filter(Boolean), doc = sources.shift() || parseXmp(empty);
       const root = doc.getElementsByTagNameNS(RDF, "RDF")[0];
       for (const other of sources)
         for (const node of [...other.getElementsByTagNameNS(RDF, "RDF")[0].children]) root.appendChild(doc.importNode(node, true));
 
       // These dates must agree with the EXIF dates. movie:Header keeps the original XMP.
       for (const node of root.children)
-        for (const field of [...node.attributes, ...node.children]) {
-          if (!/^(CreateDate|ModifyDate|DateCreated|DateTimeOriginal|DateTimeDigitized)$/.test(field.localName)) continue;
-          const date = parseDate(field.textContent.trim());
-          if (date) field.textContent = dateAt(date, time).iso;
-        }
+        for (const { field, date } of xmpDates(node)) field.textContent = dateAt(date, time).iso;
 
       const block = doc.createElementNS(RDF, "rdf:Description");
       block.setAttributeNS(RDF, "rdf:about", "");

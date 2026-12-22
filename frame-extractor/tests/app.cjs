@@ -278,6 +278,15 @@ async function main() {
       assert.deepEqual(dates, [0, 0, 2, 4]);   // a ZIP keeps dates in steps of 2 seconds
     });
 
+    await test("a capture date that is only in the XMP goes into the EXIF", {}, async (page) => {
+      const file = path.join(tmp, "xmp-date.mp4");
+      ffmpeg("-i", small, "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", file);   // no date in the header
+      exiftool("-q", "-q", "-overwrite_original", "-XMP-xmp:CreateDate=2024:05:03 00:00:00Z", "-XMP-photoshop:DateCreated=2024:05:01 12:34:56+02:00", file);
+      const { tags } = await extract(page, file, "jpeg");
+      assert.deepEqual(tags.map((tag) => tag["ExifIFD:DateTimeOriginal"] + "." + String(tag["ExifIFD:SubSecTimeOriginal"]).padStart(3, "0") + tag["ExifIFD:OffsetTimeOriginal"]),
+        ["2024:05:01 12:34:56.000+02:00", "2024:05:01 12:34:56.700+02:00"]);
+    });
+
     await test("WebM tags go into the frames", {}, async (page) => {
       const webm = path.join(tmp, "tagged.webm");
       ffmpeg("-i", small, "-c", "copy", "-metadata", "title=Wëbm", "-metadata", "creation_time=2024-05-01T10:34:56Z", "-metadata", "odd=1=2", webm);
