@@ -242,8 +242,10 @@ class HeicTests(PhotoCase):
     def test_unsupported_files_are_refused(self):
         buf = io.BytesIO()
         pillow_heif.from_bytes("RGB;16", (64, 64), bytes(64 * 64 * 6)).save(buf, quality=50, bit_depth=10)
+        clear = io.BytesIO()
+        Image.new("RGBA", (64, 64), (0, 0, 0, 0)).save(clear, "HEIF")
         source = fx.heic(extra=False)
-        for bad in (buf.getvalue(), source + heif_edit.box(b"moov", b"")):
+        for bad in (buf.getvalue(), clear.getvalue(), source + heif_edit.box(b"moov", b"")):
             with self.assertRaisesRegex(ValueError, "not supported"):
                 watermark.mark_heif(bad, stamp())
 

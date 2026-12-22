@@ -37,7 +37,7 @@ The tool remembers the last logo and settings. It stops 5 minutes after you clos
 - JPG: only the 8x8 blocks under the logo change. PNG: no quality loss. HEIC: only the tiles under the logo are compressed again. A HEIC without tiles is one large tile.
 - The colors of the logo are converted to the color profile of the photo.
 
-Not supported, with a message for each photo: PNG with 16 bits per color, animated PNG, CMYK and RGB JPEG, HEIC with more than 8 bits, and rare HEIC layouts.
+Not supported, with a message for each photo: PNG with 16 bits per color, animated PNG, CMYK and RGB JPEG, HEIC with more than 8 bits or transparent parts, and rare HEIC layouts.
 
 ## Work on a job
 

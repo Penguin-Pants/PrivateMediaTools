@@ -379,6 +379,8 @@ def mark_heif(source, stamp):
     cols, rows, tiles = file.tiles()
     turns = heif_turns(file.properties(file.primary))
     with Image.open(io.BytesIO(source)) as im:  # upright
+        if im.mode not in ("RGB", "L"):  # the transparency is a separate picture and would hide the logo
+            raise ValueError("HEIC files with transparent parts are not supported. No copy was written.")
         info, photo = dict(im.info), im.convert("RGB")
     out, mask = stamp.upright(photo, info.get("icc_profile"))
     for turn in reversed(turns):
