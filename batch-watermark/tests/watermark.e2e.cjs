@@ -118,7 +118,7 @@ async function main() {
   await page.click("#run");
   await page.waitForSelector("#result:not([hidden])", { timeout: 60000 });
   const result = await text(page, "#result");
-  check(result.includes("4 photos have a watermarked copy") && result.includes("broken.jpg"), "the result shows the copies and the photo that failed");
+  check(result.includes("4 photos have a watermarked copy") && result.includes("broken.jpg"), `the result shows the copies and the photo that failed: ${result.replace(/\s+/g, " ")}`);
   check((await text(page, "#runText")).includes("4 earlier copies will be replaced"), "the next run tells that it replaces copies");
   await shot(page, "4-done.png");
   // The saved copies look as the preview.
