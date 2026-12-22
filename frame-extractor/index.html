@@ -310,7 +310,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         for (let i = 0, at = 8; i < count; i++, at += wide ? 20 : 12) {
           const length = (wide ? Number(e.getBigUint64(at)) : e.getUint32(at)) / track.movieScale;
           const from = wide ? Number(e.getBigInt64(at + 8)) : e.getInt32(at + 4);
-          if (time < start + length || i === count - 1) {
+          if (time < start + length || (!length && i === count - 1)) {   // a last edit without a length has no end
             if (from < 0) return null;
             media = from + (time - start) * track.scale; found = true; break;
           }

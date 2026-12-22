@@ -294,6 +294,19 @@ async function main() {
       assert.match(await page.textContent("#noticeMsg"), /do not have all metadata of the movie: a timed metadata track cannot be read/);
     });
 
+    await test("a timed track that ends early gives nothing to later frames", {}, async (page) => {
+      const file = path.join(tmp, "trimmed.mp4"), bytes = fs.readFileSync(tagged.file);
+      const mvhd = bytes.lastIndexOf("mvhd"), elst = bytes.lastIndexOf("elst");   // the timed track is the last track
+      assert.ok(elst > bytes.lastIndexOf("vmhd"));
+      assert.equal(bytes.readUInt32BE(elst + 8), 1, "one edit");
+      bytes.writeUInt32BE(bytes.readUInt32BE(mvhd + 16) / 4, elst + 12);   // 0.25 s, the samples stay in the file
+      fs.writeFileSync(file, bytes);
+      const { tags } = await extract(page, file, "jpeg");
+      assert.equal(tags.length, 2);
+      assert.ok(tags[0]["XMP-movie:TimedMetadata"]);
+      assert.equal(tags[1]["XMP-movie:TimedMetadata"], undefined);
+    });
+
     await test("a failed capture does not hide a metadata message", {}, async (page) => {
       await load(page, small);
       await page.fill("#interval", "0.5");
