@@ -25,7 +25,7 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 
 ## Key paths
 
-- `index.html`: the whole app (first `<style>`: copy of the shared theme, second `<style>`: page styles, first `<script>`: JSZip, then `FrameMetadata`, last `<script>`: app code).
+- `index.html`: the whole app (first `<style>`: copy of the shared theme, second `<style>`: page styles, first `<script>`: JSZip, second `<script>`: `FrameMetadata`, last `<script>`: app code).
 - `decoder/`: the packed decoder, its license files and `pack.mjs`. Do not edit `ffmpeg-core.pack.js` by hand.
 - `tests/app.cjs`: browser tests from a `file://` page.
 - `README.md`: usage, privacy guarantee, codec table and decoder notes.
