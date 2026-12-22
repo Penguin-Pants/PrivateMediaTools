@@ -4,13 +4,14 @@
 
 import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { OpenJobs, saveNewItem, temporaryFile } from "../lib/jobfile.mjs";
 import { removeBackground, requireModel } from "../lib/remover.mjs";
-import { saveNew } from "../lib/save.mjs";
+import { saveNew, setDates } from "../lib/save.mjs";
 import { normalizeColor } from "../web/shared.mjs";
 
 const webDir = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "web");
@@ -19,6 +20,8 @@ const outputDir = process.env.BGREMOVER_OUTPUT_DIR || path.join(os.homedir(), "B
 
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_CUTOUT_BYTES = 400 * 1024 * 1024;
+
+const jobs = new OpenJobs();
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -39,8 +42,15 @@ async function readBody(req, limit) {
   return Buffer.concat(chunks);
 }
 
+async function readJobPhoto(query) {
+  const { path: file } = await jobs.item(query.get("job"), query.get("item"));
+  if ((await stat(file)).size > MAX_IMAGE_BYTES) throw new Error("the image is too large");
+  return readFile(file);
+}
+
 async function cutout(req, res, query) {
-  const { png, taken } = await removeBackground(await readBody(req, MAX_IMAGE_BYTES), normalizeColor(query.get("bg")));
+  const source = query.has("job") ? await readJobPhoto(query) : await readBody(req, MAX_IMAGE_BYTES);
+  const { png, taken } = await removeBackground(source, normalizeColor(query.get("bg")));
   res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "X-Date-Taken": taken ?? "" }).end(png);
 }
 
@@ -48,11 +58,38 @@ async function save(req, res, query) {
   const name = (query.get("name") ?? "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 150);
   const date = Number(query.get("date"));
   if (!name || !Number.isFinite(date)) throw new Error("the name or the date is not valid");
-  const file = await saveNew(outputDir, `${name}-no-bg.png`, await readBody(req, MAX_CUTOUT_BYTES), date);
+  const data = await readBody(req, MAX_CUTOUT_BYTES);
+  const output = `${name}-no-bg.png`;
+  const file = query.has("job") ? await saveInJob(query, output, data, date) : await saveNew(outputDir, output, data, date);
   res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(file);
 }
 
-const actions = { "/cutout": cutout, "/save": save };
+// A cutout is a new photo of the job. The next tool can open it.
+async function saveInJob(query, name, data, date) {
+  const { folder, item } = await jobs.item(query.get("job"), query.get("item"));
+  const temp = await temporaryFile(folder, "edited", ".png");
+  try {
+    await writeFile(temp, data, { flag: "wx" });
+    await setDates(temp, date);
+    const { current } = await saveNewItem(folder, item.id, temp, name, "photo");
+    return path.join(folder, ...current.split("/"));
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+const sendJson = (res, value) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+
+// The launcher sends the folder of a job. The page then uses the id only.
+async function openJob(req, res) {
+  sendJson(res, { job: await jobs.open(JSON.parse(await readBody(req, 100_000)).folder) });
+}
+
+async function listJob(req, res, query) {
+  sendJson(res, await jobs.list(query.get("job"), "photo"));
+}
+
+const actions = { "/cutout": cutout, "/save": save, "/api/job": openJob, "/api/job/files": listJob };
 
 async function act(action, req, res, query) {
   // Other websites must not be able to use this server.
@@ -111,10 +148,11 @@ function openBrowser(url) {
 
 const port = Number(process.env.PORT || 3000);
 const origin = `http://localhost:${port}`;
-const url = `${origin}/`;
+let url = `${origin}/`;
 
 try {
   await requireModel();
+  if (process.env.PRIVATE_MEDIA_JOB) url += `?job=${await jobs.open(process.env.PRIVATE_MEDIA_JOB)}`;
 } catch (err) {
   console.error(err.message);
   process.exit(1);
@@ -130,6 +168,6 @@ server.on("error", (err) => {
   process.exitCode = 1;
 });
 server.listen(port, "localhost", () => {
-  console.log(`BGremover is at ${url}. Press Ctrl+C to stop it.`);
+  console.log(`BGremover is at ${origin}/. Press Ctrl+C to stop it.`);
   if (process.argv.includes("--open")) openBrowser(url);
 });
