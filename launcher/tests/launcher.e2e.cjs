@@ -15,7 +15,7 @@ import jobs, launcher_server
 answers = json.loads(sys.argv[1])
 def start(tool, program, job=None, page=""):
     if tool == "video": raise jobs.JobError("Choose the program Local Video Pixelator.exe first.")
-    with open(answers["started"], "a") as file: file.write(f"{tool} {job.name if job else '-'}\\n")
+    with open(answers["started"], "a", newline="") as file: file.write(f"{tool} {job.name if job else '-'}\\n")
 srv = launcher_server.make_server(answers["settings"], lambda kind: answers.get(kind, []), open_folder=lambda path: None, start=start)
 print(f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}", flush=True)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
