@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, afterEach, test } from 'node:test';
@@ -102,6 +105,27 @@ test('a failed write keeps the earlier output', async () => {
   assert.deepEqual(await get('a'), before);
   assert.deepEqual(await names('edited'), ['a_natural.jpg']);
   assert.equal(await readFile(join(folder, 'edited/a_natural.jpg'), 'utf8'), '1');
+});
+
+test('files change only under the lock', async () => {
+  const seen = [];
+  const { rm: remove, rename } = fs;
+  const look = (path) => { if (/edited.[^/\\]+$/.test(path)) seen.push(existsSync(join(folder, 'job.lock'))); };
+  fs.rm = (path, ...more) => { look(path); return remove(path, ...more); };
+  fs.rename = (from, to) => { look(to); return rename(from, to); };
+  syncBuiltinESMExports();
+  try {
+    for (const name of ['a.jpg', 'a.jpg', 'b.jpg']) await saveCorrected(folder, 'a', (await get('a')).current, await output(), name);
+    Object.prototype.toJSON = () => { throw new Error('full'); }; // the write of job.json fails
+    for (const name of ['b.jpg', 'c.jpg']) await assert.rejects(saveCorrected(folder, 'a', 'edited/b.jpg', await output(), name), /full/);
+  } finally {
+    delete Object.prototype.toJSON;
+    Object.assign(fs, { rm: remove, rename });
+    syncBuiltinESMExports();
+  }
+  assert.ok(seen.length >= 10);
+  assert.ok(seen.every(Boolean), String(seen));
+  assert.deepEqual((await names('edited')).filter((name) => !name.startsWith('.partial-')), ['b.jpg']);
 });
 
 test('a linked work folder is refused', async () => {

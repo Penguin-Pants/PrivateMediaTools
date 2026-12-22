@@ -107,12 +107,20 @@ def locked(folder):
                 path.unlink()
 
 
-def update_job(folder, change):
-    """Read job.json, call change(job) and write the result, safe against other tools."""
+def update_job(folder, change, done=lambda job: None, failed=lambda: None):
+    """Read job.json, call change(job) and write the result, safe against other tools.
+
+    done(job) runs after the write and failed() after an error. Both run while the lock is held.
+    """
     with locked(folder) as check:
-        job = read_job(folder)
-        change(job)
-        write_json(Path(folder) / "job.json", job, check)
+        try:
+            job = read_job(folder)
+            change(job)
+            write_json(Path(folder) / "job.json", job, check)
+        except BaseException:
+            failed()
+            raise
+        done(job)
         return job
 
 
@@ -229,20 +237,20 @@ def change_item(folder, item_id, current, change, temp=None, area=None, name=Non
                 os.rename(temp, made)
         change(job, result, file)
 
-    try:
-        job = update_job(folder, step)
-    except BaseException:
+    def undo():
         if kept:
             replace(kept, folder / own)
         elif made:
             made.unlink(missing_ok=True)
-        raise
-    if kept:
-        with contextlib.suppress(OSError):
-            kept.unlink()
-    for file in before - set().union(*(files_of(i) for i in items_all(job))):
-        with contextlib.suppress(OSError):
-            (folder / file).unlink()
+
+    def clean(job):
+        unused = [folder / f for f in before - set().union(*(files_of(i) for i in items_all(job)))]
+        for path in [kept, *unused] if kept else unused:
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+    # Another tool can use the same names as soon as the lock is free, so both run before that.
+    update_job(folder, step, clean, undo)
     return result
 
 

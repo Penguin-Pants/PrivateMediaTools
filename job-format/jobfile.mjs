@@ -79,12 +79,14 @@ async function locked(folder, work) {
 }
 
 // Reads job.json, calls change(job) and writes the result, safe against other tools.
-export function updateJob(folder, change) {
+// done(job) runs after the write and failed() after an error. Both run while the lock is held.
+export function updateJob(folder, change, done = () => {}, failed = () => {}) {
   return locked(folder, async (check) => {
-    const job = await readJob(folder);
-    await change(job);
     const temp = join(folder, '.job.json-' + random(6));
+    let job;
     try {
+      job = await readJob(folder);
+      await change(job);
       const file = await open(temp, 'wx');
       try {
         await file.writeFile(JSON.stringify(job, null, 1));
@@ -94,9 +96,12 @@ export function updateJob(folder, change) {
       }
       await check();
       await replace(temp, join(folder, 'job.json'));
-    } finally {
-      await rm(temp, { force: true });
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => {});
+      await failed();
+      throw error;
     }
+    await done(job);
     return job;
   });
 }
@@ -156,46 +161,45 @@ async function changeItem(folder, id, current, change, { temp, area, name, own }
   let made;
   let kept; // the earlier output, until job.json is written
   let item;
-  let job;
-  try {
-    job = await updateJob(folder, async (value) => {
-      for (const work of WORK) await workFolder(folder, work);
-      item = jobItems(value).find((entry) => entry.id === id);
-      if (!item || (current !== null && item.current !== current)) {
-        throw new JobError('Another tool changed this file. Open it again from the job.');
-      }
-      before = filesOf(item);
-      const others = value.items.filter((entry) => entry !== item).flatMap(filesOf);
-      const { name: stem, ext } = parse(name);
-      const again = own && new RegExp('^' + escaped(area + '/' + stem) + '( \\(\\d+\\))?' + escaped(ext) + '$', 'i').test(own);
-      let file;
-      if (again && !others.includes(own)) {
-        file = own;
-        const aside = join(folder, area, '.old-' + random(8) + ext);
-        await replace(join(folder, file), aside).then(() => { kept = aside; }, (error) => { if (error.code !== 'ENOENT') throw error; });
-        await rename(temp, join(folder, file));
-        made = join(folder, file);
-      } else {
-        const named = [...others, ...before].filter((entry) => entry.startsWith(area + '/')).map((entry) => basename(entry));
-        const used = new Set([...await readdir(join(folder, area)), ...named].map((entry) => entry.toLowerCase()));
-        let free = name;
-        for (let number = 2; used.has(free.toLowerCase()); number += 1) free = stem + ' (' + number + ')' + ext;
-        file = area + '/' + free;
-        made = join(folder, area, free);
-        await rename(temp, made);
-      }
-      change(value, item, file);
-    });
-  } catch (error) {
+  const step = async (value) => {
+    for (const work of WORK) await workFolder(folder, work);
+    item = jobItems(value).find((entry) => entry.id === id);
+    if (!item || (current !== null && item.current !== current)) {
+      throw new JobError('Another tool changed this file. Open it again from the job.');
+    }
+    before = filesOf(item);
+    const others = value.items.filter((entry) => entry !== item).flatMap(filesOf);
+    const { name: stem, ext } = parse(name);
+    const again = own && new RegExp('^' + escaped(area + '/' + stem) + '( \\(\\d+\\))?' + escaped(ext) + '$', 'i').test(own);
+    let file;
+    if (again && !others.includes(own)) {
+      file = own;
+      const aside = join(folder, area, '.old-' + random(8) + ext);
+      await replace(join(folder, file), aside).then(() => { kept = aside; }, (error) => { if (error.code !== 'ENOENT') throw error; });
+      await rename(temp, join(folder, file));
+      made = join(folder, file);
+    } else {
+      const named = [...others, ...before].filter((entry) => entry.startsWith(area + '/')).map((entry) => basename(entry));
+      const used = new Set([...await readdir(join(folder, area)), ...named].map((entry) => entry.toLowerCase()));
+      let free = name;
+      for (let number = 2; used.has(free.toLowerCase()); number += 1) free = stem + ' (' + number + ')' + ext;
+      file = area + '/' + free;
+      made = join(folder, area, free);
+      await rename(temp, made);
+    }
+    change(value, item, file);
+  };
+  const undo = async () => {
     if (kept) await replace(kept, join(folder, own));
     else if (made) await rm(made, { force: true }).catch(() => {});
-    throw error;
-  }
-  if (kept) await rm(kept, { force: true }).catch(() => {});
-  const used = new Set(job.items.flatMap(filesOf));
-  for (const file of before.filter((entry) => !used.has(entry))) {
-    await rm(join(folder, file), { force: true }).catch(() => {});
-  }
+  };
+  const clean = async (job) => {
+    const used = new Set(job.items.flatMap(filesOf));
+    const unused = before.filter((entry) => !used.has(entry)).map((entry) => join(folder, entry));
+    for (const path of kept ? [kept, ...unused] : unused) await rm(path, { force: true }).catch(() => {});
+  };
+  // Another tool can use the same names as soon as the lock is free, so both run before that.
+  await updateJob(folder, step, clean, undo);
 }
 
 // The file that a correction starts from. A second correction starts from the same file as the first one.
