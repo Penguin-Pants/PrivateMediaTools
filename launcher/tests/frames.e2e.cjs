@@ -53,8 +53,18 @@ async function main() {
     await page.waitForFunction(() => __fe.loaded);
     await page.getByRole("button", { name: "Extract frames" }).click();
     await page.getByText("Done. 2 frames ready").waitFor();
-    await page.getByRole("button", { name: "Save selected to job" }).click();
+    // A changed selection during the save must not start a second save of the same frames.
+    const save = page.getByRole("button", { name: "Save selected to job" });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/frame?*", async (route) => { await held; await route.continue(); });
+    await save.click();
+    await page.getByText("Saving 1 / 2").waitFor();
+    for (let i = 0; i < 2; i++) await page.locator("#grid input[type=checkbox]").first().click();
+    assert(await save.isDisabled());
+    release();
     await page.getByText("Saved 2 frames in the job.").waitFor();
+    await page.unroute("**/api/frame?*");
     await page.getByRole("button", { name: "Save selected to job" }).click();
     await page.getByText("All selected frames are in the job.").waitFor();
     const [clip, , ...frames] = items();

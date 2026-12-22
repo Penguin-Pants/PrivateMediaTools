@@ -1230,6 +1230,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const jobName = location.protocol === "file:" ? null : new URLSearchParams(location.search).get("job");
     const jobMovies = new Map();   // id -> { name, modified }
     let jobLoad = 0;               // the last movie that was asked for
+    let savingJob = false;         // frames are being saved in the job
     let jobItem = null;            // the id of the movie that is open
 
     async function launcher(path, options) {
@@ -1277,7 +1278,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     saveJobBtn.addEventListener("click", async () => {
       const item = jobItem, frames = selectedFrames().filter((f) => !f.saved);
       if (!frames.length) { setStatus("All selected frames are in the job."); return; }
-      saveJobBtn.disabled = jobMovie.disabled = true;
+      savingJob = saveJobBtn.disabled = jobMovie.disabled = true;
       let count = 0;
       try {
         for (const frame of frames) {
@@ -1289,7 +1290,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       } catch (e) {
         setStatus(`Saved ${count} of ${frames.length} frames.`);
         notify(e.message, true);
-      } finally { saveJobBtn.disabled = jobMovie.disabled = false; }
+      } finally { savingJob = jobMovie.disabled = false; updateResultsInfo(); }
     });
     if (jobName) openJob();
 
@@ -1483,7 +1484,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const sel = selectedFrames().length, total = extractedFrames.length;
       resultsInfo.textContent = `${sel} of ${total} selected`;
       selectAllBtn.textContent = sel === total && total > 0 ? "Select none" : "Select all";
-      downloadSelBtn.disabled = saveJobBtn.disabled = sel === 0;
+      downloadSelBtn.disabled = sel === 0;
+      saveJobBtn.disabled = savingJob || sel === 0;
     }
 
     // --- zip + download (inline JSZip, no FileSaver/CDN) ---
