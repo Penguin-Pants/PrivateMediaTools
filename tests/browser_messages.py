@@ -128,6 +128,11 @@ def exercise(page, url, path):
     with patch.object(app, "export", side_effect=PermissionError("private")):
         page.click("#export")
         text("#error", "Access was denied")
+        with patch("recovery.atomic", side_effect=OSError("disk full")):
+            page.click("#saveEdits")
+            text("#recovery", "Could not save")
+        page.click("#saveEdits")
+        text("#recovery", "Reopen the same video")
     with page.expect_download() as downloaded:
         page.click("#diagnostic")
     report = downloaded.value.path().read_text()
@@ -282,7 +287,13 @@ def exercise(page, url, path):
         page.click("#export")
         text("#heading", "Checking space")
         text("#error", "Access was denied")
+        page.click("#saveEdits")
+        text("#recovery", "Reopen the same video")
     assert "selected tracks" in dialogs[-1] and "amber" not in dialogs[-1]
+    with patch("media.detect", return_value=[]):
+        page.click("#pick")
+        text("#status", "Restored local edits")
+        assert page.locator("#tracks input").first.is_checked()
     page.locator("#tracks input").first.uncheck()
     page.wait_for_function("() => info?.disabled.length === 1")
     page.click("#export")

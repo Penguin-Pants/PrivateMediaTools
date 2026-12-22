@@ -149,6 +149,7 @@ class Clip:
     timeline: tuple = ()
     audio_digest: bytes = b""
     diagnostic: dict = field(default_factory=dict)
+    repair_status: dict = field(default_factory=dict)
     project: Path | None = None
     saved: bool = False
     save_error: str = ""
@@ -463,6 +464,7 @@ def payloads(path, stop, physical=False):
 
 
 def restore_tracks(clip, target, stop):
+    clip.repair_status = {}
     scale, source = clip.timeline
     clock, result = quicktime.timeline(target, stop)
     if (
@@ -473,15 +475,18 @@ def restore_tracks(clip, target, stop):
         return
     candidates = []
     for i, (before, after) in enumerate(zip(source, result)):
+        clip.repair_status[i] = "no table change"
         if i == video(clip.info)["index"] or not before["samples"]:
             continue
         if before["scale"] != after["scale"] or before["samples"] != after["samples"]:
+            clip.repair_status[i] = "different track clock or sample count"
             continue
         if any(
             before.get(k) != after.get(k)
             for k in ("duration", "length", "elst", "stts", "ctts")
         ):
             candidates.append(i)
+            clip.repair_status[i] = "ambiguous track mapping"
     if not candidates:
         return
     for path, tracks in [(clip.path, source), (target, result)]:
@@ -494,7 +499,14 @@ def restore_tracks(clip, target, stop):
         for i in candidates
         if i in left and i in right and left[i][0] and left[i][:2] == right[i][:2]
     ]
-    quicktime.restore_timing(clip.path, target, eligible, stop)
+    restored = quicktime.restore_timing(clip.path, target, eligible, stop)
+    for i in candidates:
+        if i not in eligible:
+            clip.repair_status[i] = "physical packets differ or absent"
+        elif i not in restored:
+            clip.repair_status[i] = "incompatible sample sizes or descriptions"
+        else:
+            clip.repair_status[i] = "restored"
 
 
 def samples(frame):
@@ -897,6 +909,18 @@ def timing_difference(clip, target, index, stop):
 
     i = 0
     report = {"track_type": clip.info["streams"][index]["codec_type"], "affected": 0}
+    report["repair"] = clip.repair_status.get(index, "unavailable")
+    report["track_index"] = index
+    if clip.timeline:
+        clock, tracks = quicktime.timeline(target, stop)
+        report["output_movie_clock"] = clock
+        if index < min(len(clip.timeline[1]), len(tracks)):
+            before, after = clip.timeline[1][index], tracks[index]
+            for key in ("scale", "samples", "length", "duration", "edits"):
+                report[key] = [before[key], after[key]]
+            report["changed_tables"] = [
+                k for k in ("stts", "ctts", "elst") if before.get(k) != after.get(k)
+            ]
     with open_video(clip.path) as source, open_video(target) as copy:
         for i, (before, after) in enumerate(
             zip(times(source), times(copy), strict=True), 1
@@ -1176,6 +1200,7 @@ def assemble(clip, encoded, target, stop, progress, physical):
 
 def export(clip, block, stop, progress):
     clip.diagnostic = {}
+    clip.repair_status = {}
     if clip.signature() != clip.stamp:
         raise Notice(
             "Original changed. Scan again.",
