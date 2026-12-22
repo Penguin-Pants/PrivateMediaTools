@@ -233,6 +233,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
+        # Read the body before any answer: an unread body resets the connection, and Windows can then drop the answer.
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        data = self.rfile.read(max(0, min(length, 10 * MAX_BODY)))
         if not self.right_host():
             return
         srv = self.server
@@ -242,10 +248,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         srv.last_ping = time.monotonic()
         try:
-            length = int(self.headers.get("Content-Length") or 0)
             if not 0 <= length <= MAX_BODY:
                 raise ValueError
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = json.loads(data or b"{}")
             if not isinstance(body, dict):
                 raise ValueError
         except ValueError:

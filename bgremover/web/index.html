@@ -3,78 +3,30 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#151019" />
 <title>BGremover</title>
+<link rel="stylesheet" href="./design/theme.css" />
 <style>
-  :root {
-    color-scheme: light dark;
-    --bg: #f7f7f8;
-    --fg: #1a1a1a;
-    --muted: #6b6b70;
-    --accent: #2563eb;
-    --border: #d8d8dc;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #16161a;
-      --fg: #f0f0f2;
-      --muted: #9a9aa2;
-      --border: #303036;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 1.5rem;
-    padding: 3rem 1.5rem;
-    background: var(--bg);
-    color: var(--fg);
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  }
-  h1 { font-size: 1.25rem; margin: 0; }
-  p.tagline { color: var(--muted); margin: -1rem 0 0; text-align: center; }
-  #dropzone {
-    width: min(480px, 100%);
-    border: 2px dashed var(--border);
-    border-radius: 12px;
-    padding: 2.5rem 1.5rem;
-    text-align: center;
-    color: var(--muted);
-    cursor: pointer;
-    transition: border-color 0.15s, opacity 0.15s;
-  }
-  #dropzone.dragover { border-color: var(--accent); color: var(--accent); }
-  #dropzone.disabled { pointer-events: none; opacity: 0.5; }
-  #cv {
-    max-width: min(480px, 100%);
-    max-height: 60vh;
-    background:
-      linear-gradient(45deg, #ccc 25%, transparent 25%) -8px 0/16px 16px,
-      linear-gradient(-45deg, #ccc 25%, transparent 25%) -8px 0/16px 16px,
-      linear-gradient(45deg, transparent 75%, #ccc 75%) -8px 0/16px 16px,
-      linear-gradient(-45deg, transparent 75%, #ccc 75%) -8px 0/16px 16px;
-    border-radius: 8px;
-    display: none;
-  }
+  main { display: grid; justify-items: start; gap: var(--space-4); max-width: 880px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-12); }
+  .tagline { margin-top: calc(-1 * var(--space-3)); color: var(--ui-text-muted); }
+  #dropzone { width: 100%; padding: var(--space-12) var(--space-4); text-align: center; cursor: pointer; background: var(--ui-surface);
+    border: 2px dashed var(--ui-control-border); border-radius: var(--radius-md); transition: background-color var(--motion-fast) ease-out; }
+  #dropzone:hover { background: var(--ui-surface-raised); }
+  #dropzone.dragover { background: var(--ui-selected-bg); border-color: var(--ui-primary); }
+  #dropzone.disabled { pointer-events: none; color: var(--ui-disabled-text); background: var(--ui-disabled-bg); border-color: transparent; }
+  /* The checkerboard shows where the image is transparent. Its two tones keep dark and light edges visible. */
+  #cv { display: none; justify-self: center; max-width: 100%; max-height: 60vh; border: 1px solid var(--ui-border); border-radius: var(--radius-sm);
+    background: repeating-conic-gradient(var(--ui-control-border) 0 25%, var(--ui-border) 0 50%) 0 0 / 24px 24px; }
   #cv.visible { display: block; }
-  #status { color: var(--muted); min-height: 1.2em; }
-  #dl {
-    font: inherit;
-    padding: 0.5rem 1.25rem;
-    border-radius: 8px;
-    border: none;
-    background: var(--accent);
-    color: white;
-    cursor: pointer;
-  }
-  #dl:disabled { opacity: 0.4; cursor: default; }
+  #status { min-height: 1.5em; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #status.note { width: 100%; color: var(--ui-text); }
   #file-input { display: none; }
+  @media (min-width: 640px) { main { padding-inline: var(--space-6); } }
 </style>
 </head>
 <body>
+<main>
   <h1>BGremover</h1>
   <p class="tagline">Remove image backgrounds locally. Nothing is uploaded.</p>
 
@@ -84,8 +36,9 @@
   </div>
 
   <canvas id="cv"></canvas>
-  <div id="status"></div>
-  <button id="dl" disabled>Download PNG</button>
+  <div id="status" role="status"></div>
+  <button id="dl" class="primary" disabled>Download PNG</button>
+</main>
 
   <script type="module" src="./app.js"></script>
 </body>

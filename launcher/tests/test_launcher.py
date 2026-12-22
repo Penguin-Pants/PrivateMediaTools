@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,24 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/state", "[]")[0].status, 400)
         self.assertEqual(self.request("POST", "/api/state", "x" * 20_000)[0].status, 400)
         self.assertEqual(self.request("POST", "/api/none", "{}")[0].status, 404)
+
+    def test_a_refused_request_is_read_before_the_answer(self):
+        # An unread body resets the connection. Windows can then drop the answer.
+        port = self.srv.server_address[1]
+        for host, token, size, status in [("example.com", self.srv.token, 2, b"403"), (f"127.0.0.1:{port}", "wrong", 2, b"401"),
+                                          (f"127.0.0.1:{port}", self.srv.token, 20_000, b"400")]:
+            with self.subTest(status), socket.create_connection(("127.0.0.1", port), timeout=10) as connection:
+                connection.sendall(f"POST /api/state HTTP/1.1\r\nHost: {host}\r\nX-Launcher-Token: {token}\r\n"
+                                   f"Content-Length: {size}\r\n\r\n".encode())
+                connection.settimeout(0.2)
+                with self.assertRaises(TimeoutError, msg="the answer must wait for the body"):
+                    connection.recv(1)
+                connection.settimeout(10)
+                connection.sendall(b"x" * size)
+                answer = b""
+                while part := connection.recv(65536):
+                    answer += part
+                self.assertEqual(answer.split()[1], status)
 
     def test_page_files_are_served(self):
         _, page = self.request("GET", "/")

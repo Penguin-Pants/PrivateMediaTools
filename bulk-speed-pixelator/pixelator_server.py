@@ -48,6 +48,9 @@ APP1_LIMIT = 65533
 MAX_BOXES = 200
 MIN_BLOCKS, MAX_BLOCKS = 3, 64
 PAGE = "bulk-speed-pixelator-index.html"
+DESIGN = Path(__file__).resolve().parent / "design"
+DESIGN_TYPES = {".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
+DESIGN_FILES = {"/design/" + p.relative_to(DESIGN).as_posix(): p for p in DESIGN.rglob("*") if p.suffix in DESIGN_TYPES}
 EPOCH_AS_FILETIME = 116_444_736_000_000_000  # 1970-01-01 in 100 ns units since 1601-01-01
 MAX_BODY = 1_000_000
 if Image is not None:
@@ -756,10 +759,11 @@ class Handler(BaseHTTPRequestHandler):
         if url is None:
             return
         srv = self.server
-        if url.path in ("/", "/" + PAGE):
-            body = (Path(__file__).resolve().parent / PAGE).read_bytes()
+        if url.path in ("/", "/" + PAGE) or url.path in DESIGN_FILES:
+            file = DESIGN_FILES.get(url.path) or Path(__file__).resolve().parent / PAGE
+            body = file.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", DESIGN_TYPES.get(file.suffix, "text/html; charset=utf-8"))
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()

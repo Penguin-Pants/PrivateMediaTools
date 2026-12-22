@@ -64,6 +64,21 @@ async function main() {
     (source) => new RegExp(source).test(document.querySelector("#noticeMsg").textContent), pattern.source, { timeout: 90000 });
 
   try {
+    await test("the page is dark in a light browser and has its fonts inside", {}, async (page) => {
+      assert.deepEqual(await page.evaluate(async () => {
+        await document.fonts.ready;
+        const style = getComputedStyle(document.documentElement);
+        return [style.colorScheme, style.backgroundColor, [...document.fonts].some((f) => f.status === "loaded" && f.family.includes("Inter"))];
+      }), ["dark", "rgb(21, 16, 25)", true]);
+    });
+
+    await test("the keyboard opens the file dialog", {}, async (page) => {
+      const dialog = page.waitForEvent("filechooser", { timeout: 5000 });
+      await page.focus("#dropzone");
+      await page.keyboard.press("Enter");
+      await dialog;
+    });
+
     await test("a slow seek saves the frame that was asked for", {}, async (page) => {
       await load(page, slow);
       await page.fill("#interval", "1.505");   // the middle of a frame, away from rounding
