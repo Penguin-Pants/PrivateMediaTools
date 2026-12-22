@@ -15,9 +15,13 @@ const PAGE = pathToFileURL(path.join(__dirname, "..", "index.html")).href;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "frame-extractor-"));
 const ffmpeg = (...args) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
 
-const exiftool = (...args) => process.env.EXIFTOOL
-  ? execFileSync("perl", [process.env.EXIFTOOL, ...args], { maxBuffer: 1 << 28 })
-  : execFileSync("exiftool", args, { maxBuffer: 1 << 28 });
+// ExifTool reads its arguments from stdin, because Windows changes "é" and "ï" on the command line.
+const exiftool = (...args) => {
+  const options = ["-charset", "filename=utf8", "-@", "-"], io = { input: args.join("\n") + "\n", maxBuffer: 1 << 28 };
+  return process.env.EXIFTOOL
+    ? execFileSync("perl", [process.env.EXIFTOOL, ...options], io)
+    : execFileSync("exiftool", options, io);
+};
 
 // Each frame shows its own number as black and white columns, so a test can
 // read which frame was saved. All frames depend on the first, so seeks are slow.
@@ -76,12 +80,18 @@ async function main() {
     const requests = [], errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await context.route(/^https?:/, (route) => { requests.push(route.request().url()); return route.abort(); });
-    await page.goto(options.page || PAGE);
-    await run(page);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(requests, [], "the app makes no network request");
-    await context.close();
-    console.log("ok - " + name);
+    try {
+      await page.goto(options.page || PAGE);
+      await run(page);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(requests, [], "the app makes no network request");
+      console.log("ok - " + name);
+    } catch (e) {   // name the test, and let the other tests run
+      console.log("FAIL - " + name + "\n", e);
+      process.exitCode = 1;
+    } finally {
+      await context.close();
+    }
   };
   const load = async (page, file) => {
     await page.setInputFiles("#fileInput", file);
