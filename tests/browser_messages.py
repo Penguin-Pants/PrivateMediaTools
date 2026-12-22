@@ -85,11 +85,11 @@ def exercise(page, url, path):
     page.mouse.down()
     page.mouse.move(rect["x"] + 135, rect["y"] + 120)
     page.mouse.up()
-    text("#tracks", "drawn box")
+    text("#manual", "drawn box")
     page.evaluate("edit('add',{box:[.1,.1,.2,.3]})")
-    text("#tracks", "2 drawn boxes")
+    text("#manual", "2 drawn boxes")
     page.click("#undo")
-    text("#tracks", "1 drawn box")
+    text("#manual", "1 drawn box")
     page.fill("#endFrame", "")
     page.click("#follow")
     text("#status", "whole frame")
@@ -124,7 +124,8 @@ def exercise(page, url, path):
         if reason == app.REASONS["Late first detection"]:
             text("#problem", "Frames 1–2")
     page.locator("#tracks input").uncheck()
-    page.wait_for_selector("#jump", state="hidden")
+    page.wait_for_selector("#jump:disabled")
+    text("#problem", "No sections need review")
     with patch.object(app, "export", side_effect=PermissionError("private")):
         page.click("#export")
         text("#error", "Access was denied")
@@ -138,7 +139,7 @@ def exercise(page, url, path):
     )
     assert "unchanged copy" in dialogs[-1]
     page.locator("#tracks input").check()
-    page.wait_for_selector("#jump")
+    page.wait_for_selector("#jump:enabled")
     with patch("media.shutil.disk_usage") as disk:
         disk.return_value.free = 0
         page.click("#export")
