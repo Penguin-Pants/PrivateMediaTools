@@ -6,13 +6,19 @@ import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeBackground, requireModel } from "../lib/remover.mjs";
+import { saveNew } from "../lib/save.mjs";
+import { normalizeColor } from "../web/shared.mjs";
 
 const webDir = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "web");
 
+const outputDir = process.env.BGREMOVER_OUTPUT_DIR || path.join(os.homedir(), "BGremover");
+
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
+const MAX_CUTOUT_BYTES = 400 * 1024 * 1024;
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -20,23 +26,40 @@ const TYPES = {
   ".mjs": "text/javascript",
 };
 
-async function cutout(req, res) {
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new Error("the image is too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function cutout(req, res, query) {
+  const { png, taken } = await removeBackground(await readBody(req, MAX_IMAGE_BYTES), normalizeColor(query.get("bg")));
+  res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "X-Date-Taken": taken ?? "" }).end(png);
+}
+
+async function save(req, res, query) {
+  const name = (query.get("name") ?? "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 150);
+  const date = Number(query.get("date"));
+  if (!name || !Number.isFinite(date)) throw new Error("the name or the date is not valid");
+  const file = await saveNew(outputDir, `${name}-no-bg.png`, await readBody(req, MAX_CUTOUT_BYTES), date);
+  res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end(file);
+}
+
+const actions = { "/cutout": cutout, "/save": save };
+
+async function act(action, req, res, query) {
   // Other websites must not be able to use this server.
   if (req.headers.origin !== origin) {
     res.writeHead(403).end("not allowed");
     return;
   }
   try {
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > MAX_IMAGE_BYTES) throw new Error("the image is too large");
-      chunks.push(chunk);
-    }
-    const image = await removeBackground(Buffer.concat(chunks));
-    const png = await image.toSharp().png().toBuffer();
-    res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length }).end(png);
+    await action(req, res, query);
   } catch (err) {
     console.error(err);
     if (!res.headersSent) res.writeHead(422, { "Content-Type": "text/plain; charset=utf-8", Connection: "close" });
@@ -45,8 +68,9 @@ async function cutout(req, res) {
 }
 
 async function handle(req, res) {
-  if (req.method === "POST" && req.url === "/cutout") {
-    await cutout(req, res);
+  const [route, query] = req.url.split("?", 2);
+  if (req.method === "POST" && Object.hasOwn(actions, route)) {
+    await act(actions[route], req, res, new URLSearchParams(query));
     return;
   }
   let file;

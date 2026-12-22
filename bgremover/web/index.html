@@ -61,7 +61,8 @@
   }
   #cv.visible { display: block; }
   #status { color: var(--muted); min-height: 1.2em; }
-  #dl {
+  .actions { display: flex; gap: 0.75rem; }
+  .actions button {
     font: inherit;
     padding: 0.5rem 1.25rem;
     border-radius: 8px;
@@ -70,7 +71,7 @@
     color: white;
     cursor: pointer;
   }
-  #dl:disabled { opacity: 0.4; cursor: default; }
+  .actions button:disabled { opacity: 0.4; cursor: default; }
   #file-input { display: none; }
 </style>
 </head>
@@ -85,7 +86,10 @@
 
   <canvas id="cv"></canvas>
   <div id="status"></div>
-  <button id="dl" disabled>Download PNG</button>
+  <div class="actions">
+    <button id="save" disabled>Save</button>
+    <button id="dl" disabled>Download PNG</button>
+  </div>
 
   <script type="module" src="./app.js"></script>
 </body>
