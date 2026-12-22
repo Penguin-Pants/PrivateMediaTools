@@ -218,7 +218,7 @@ test("a PNG profile loses its preview, and XMP can give the capture date", async
     check.writeUInt32BE(crc32(body));
     return Buffer.concat([size, body, check]);
   };
-  const xmp = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description exif:DateTimeOriginal="2024-05-06T07:08:09+02:00"/></rdf:RDF>';
+  const xmp = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description exif:DateTimeOriginal="2024-05-06T07:08:09+02:00" GImage:Data="OLD+/="><GDepth:Data>OLD</GDepth:Data></rdf:Description></rdf:RDF>';
   const title = Buffer.from("Raw profile type iptc\0");
   for (const added of [chunk("tEXt", title, profile), chunk("zTXt", title, Buffer.from([0]), deflateSync(profile))]) {
     const source = Buffer.concat([
@@ -228,7 +228,17 @@ test("a PNG profile loses its preview, and XMP can give the capture date", async
     const profiles = (await sharp(png).metadata()).comments.filter(({ keyword }) => keyword === "Raw profile type iptc");
     assert.deepEqual(profiles.map(({ text }) => text.trim().split("\n").slice(2).join("")), [caption]);
     assert.equal(taken, Date.parse("2024-05-06T07:08:09+02:00"));
+    assert.doesNotMatch((await sharp(png).metadata()).xmp.toString(), /GImage|GDepth|OLD/);
   }
+});
+
+test("XMP with renamed fields is left out", async () => {
+  const cutout = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#fff" } }).png().toBuffer();
+  const xmp = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:im="http://ns.google.com/photos/1.0/image/" im:Data="OLD"/></rdf:RDF>';
+  const source = await sharp(cutout).jpeg().withXmp(xmp).toBuffer();
+  assert.ok((await sharp(source).metadata()).xmp);
+  const { png } = await copyMetadata(source, cutout);
+  assert.equal((await sharp(png).metadata()).xmp, undefined);
 });
 
 async function assertMetadata(png, { note, noteAt }) {

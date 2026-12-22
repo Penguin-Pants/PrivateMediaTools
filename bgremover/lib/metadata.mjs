@@ -80,9 +80,27 @@ function dateTaken(data) {
   return Number.isNaN(time) ? null : time;
 }
 
+// The edits below find XMP fields by these prefixes.
+const XMP_PREFIXES = {
+  "http://ns.adobe.com/tiff/1.0/": "tiff",
+  "http://ns.adobe.com/exif/1.0/": "exif",
+  "http://ns.adobe.com/photoshop/1.0/": "photoshop",
+  "http://ns.adobe.com/xmp/note/": "xmpNote",
+  "http://ns.adobe.com/hdr-gain-map/1.0/": "hdrgm",
+  "http://ns.google.com/photos/1.0/image/": "GImage",
+  "http://ns.google.com/photos/1.0/depthmap/": "GDepth",
+};
+
+// Returns null if the packet uses other prefixes for these fields.
 function cleanXmp(xmp, width, height) {
   const values = { Orientation: 1, ImageWidth: width, ImageLength: height, PixelXDimension: width, PixelYDimension: height, ColorSpace: 1 };
   let text = xmp.toString("utf8");
+  for (const [, prefix, space] of text.matchAll(/\sxmlns(?::([\w.-]+))?\s*=\s*["']([^"']*)["']/g)) {
+    if (Object.hasOwn(XMP_PREFIXES, space) && XMP_PREFIXES[space] !== prefix) {
+      console.error("The XMP data of the photo uses unusual field names. The cutout does not have it.");
+      return null;
+    }
+  }
   for (const [name, value] of Object.entries(values)) {
     text = text
       .replace(new RegExp(`(\\s(?:tiff|exif):${name}\\s*=\\s*)("[^"]*"|'[^']*')`, "g"), (_, start) => `${start}"${value}"`)
@@ -90,7 +108,8 @@ function cleanXmp(xmp, width, height) {
   }
   // The cutout has no extended XMP block.
   text = text.replace(/\sxmpNote:HasExtendedXMP\s*=\s*("[^"]*"|'[^']*')/g, "");
-  // Previews still show the background.
+  // Depth maps, second images and previews still show the background.
+  text = text.replace(/\s(?:GImage|GDepth):\w+\s*=\s*(?:"[^"]*"|'[^']*')|<((?:GImage|GDepth):\w+)\b[^>]*(?:\/>|>.*?<\/\1\s*>)/gs, "");
   return Buffer.from(text.replace(/<((?:[\w.-]+:)?Thumbnails)\b[^>]*\/>|<((?:[\w.-]+:)?Thumbnails)\b[^>]*>.*?<\/\2\s*>/gs, ""));
 }
 
@@ -176,7 +195,8 @@ export async function copyMetadata(source, png) {
     }
   }
   if (xmp) taken ??= xmpDate(xmp);
-  if (xmp) added.push(chunk("iTXt", Buffer.from("XML:com.adobe.xmp\0\0\0\0\0"), cleanXmp(xmp, width, height)));
+  const packet = xmp && cleanXmp(xmp, width, height);
+  if (packet) added.push(chunk("iTXt", Buffer.from("XML:com.adobe.xmp\0\0\0\0\0"), packet));
   const resources = iptc && format !== "png" ? cleanPhotoshop(iptc) : Buffer.alloc(0);
   if (resources.length) added.push(iptcChunk(resources));
   if (format === "jpeg") for (const text of jpegComments(source)) added.push(chunk("tEXt", Buffer.from("Comment\0"), text));
