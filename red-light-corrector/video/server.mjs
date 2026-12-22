@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { readMetadata, restoreMetadata } from './metadata.mjs';
 import { checkTools, encode, outputNotes, probe, settings } from './transcode.mjs';
 
 const maxInput = 8 * 1024 ** 3;
@@ -110,7 +111,17 @@ export async function startVideoServer({
       if (preview) {
         await encode(ffmpeg, input, join(directory, 'original.mp4'), info, null, signal, { preview, start });
       }
-      await encode(ffmpeg, input, output, info, correction, signal, { preview, start });
+      let omitted = [];
+      if (preview) await encode(ffmpeg, input, output, info, correction, signal, { preview, start });
+      else {
+        const encoded = join(directory, 'encoded.mp4');
+        const metadata = await readMetadata(input);
+        await encode(ffmpeg, input, encoded, info, correction, signal, { timescale: metadata.timescale });
+        const ids = [info.video, ...info.audio].map((stream) => Number(stream.id));
+        ({ omitted } = await restoreMetadata(metadata, encoded, output, ids, signal));
+        await rm(encoded);
+        await probe(ffprobe, output, signal);
+      }
       await rm(input);
       const bytes = (await stat(output)).size + (preview ? (await stat(join(directory, 'original.mp4'))).size : 0);
       if (stored + bytes > maxStored) {
@@ -126,7 +137,7 @@ export async function startVideoServer({
       status = 200;
       response = {
         id, original: preview ? base + 'original' : null, corrected: base + 'corrected',
-        download: preview ? null : base + 'download', start, duration: info.duration, notes: outputNotes(info),
+        download: preview ? null : base + 'download', start, duration: info.duration, notes: outputNotes(info, omitted),
       };
     } catch (error) {
       if (!res.destroyed) {

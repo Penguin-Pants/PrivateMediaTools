@@ -12,6 +12,46 @@ const { promisify } = require('node:util');
 const { chromium } = require('playwright');
 const exec = promisify(execFile);
 
+// ExifTool is only a test dependency. It reads the result independently of the code under test.
+async function descriptiveTags(path) {
+  const { stdout } = await exec('exiftool', ['-j', '-G1', '-a', '-s', '-n', path]);
+  return Object.fromEntries(Object.entries(JSON.parse(stdout)[0]).filter(([name]) => /^(Keys|UserData|ItemList|XMP)/.test(name)
+    || /^(QuickTime|Track\d+):.*(Create|Modify)Date$/.test(name)));
+}
+
+async function streams(path) {
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-show_packets',
+    '-show_data_hash', 'sha256', '-of', 'json', path]);
+  const data = JSON.parse(stdout);
+  return {
+    ...data,
+    data: data.packets.filter((packet) => packet.codec_type === 'data').map((packet) => [packet.pts_time, packet.duration_time, packet.data_hash]),
+  };
+}
+
+// An iPhone-like clip: rotated picture, location, camera, dates, chapters, a time code track and a tag with an unknown name.
+async function describedClip(root, source) {
+  const chapters = join(root, 'chapters.txt');
+  const base = join(root, 'base.mov');
+  const path = join(root, 'described.mov');
+  await writeFile(chapters, ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=900\ntitle=First\n'
+    + '[CHAPTER]\nTIMEBASE=1/1000\nSTART=900\nEND=2000\ntitle=Second\n');
+  await exec('ffmpeg', ['-v', 'error', '-i', source, '-i', chapters, '-map', '0', '-map_chapters', '1', '-c', 'copy',
+    '-metadata:s:a:0', 'language=fra', base]);
+  await exec('ffmpeg', ['-v', 'error', '-display_rotation', '90', '-i', base, '-map', '0:v', '-map', '0:a', '-c', 'copy',
+    '-timecode', '01:02:03:04', path]);
+  const config = join(root, 'exiftool.config');
+  await writeFile(config, "%Image::ExifTool::UserDefined = ('Image::ExifTool::QuickTime::Keys' => {"
+    + "'custom.thing' => { Name => 'CustomThing', Writable => 'string' } }); 1;\n");
+  await exec('exiftool', ['-config', config, '-q', '-overwrite_original', '-Keys:CustomThing=hello', '-Keys:Make=Apple', '-Keys:Model=iPhone 15 Pro',
+    '-Keys:GPSCoordinates=48.8584, 2.2945, 35', '-Keys:CreationDate=2024:05:06 09:08:09+02:00', '-Keys:LocationAccuracyHorizontal=4.5',
+    '-UserData:Comment=Party', '-ItemList:Title=Red room', '-XMP-dc:Subject=red',
+    '-QuickTime:CreateDate=2024:05:06 07:08:09', '-QuickTime:ModifyDate=2024:05:07 01:02:03',
+    '-Track1:TrackCreateDate=2024:05:06 07:08:10', '-Track1:TrackModifyDate=2024:05:06 07:08:11',
+    '-Track1:MediaCreateDate=2024:05:06 07:08:12', '-Track2:MediaModifyDate=2024:05:06 07:08:13', path]);
+  return path;
+}
+
 async function test() {
   const root = await mkdtemp(join(tmpdir(), 'rlc-video-test-'));
   const work = join(root, 'sessions');
@@ -119,6 +159,49 @@ async function test() {
     const { stdout: transfer } = await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
       '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0', hdrOutput]);
     assert.equal(transfer.trim(), 'bt709');
+
+    const described = await describedClip(root, source);
+    const kept = await prepare(described, 'export', {});
+    const keptPath = await download(kept, 'described.mp4');
+    const expectedTags = await descriptiveTags(described);
+    assert.equal(expectedTags['Keys:CustomThing'], 'hello');
+    assert.equal(expectedTags['Keys:Make'], 'Apple');
+    assert.deepEqual(await descriptiveTags(keptPath), expectedTags);
+    assert.deepEqual(kept.notes.omitted, []);
+    const [before, after] = [await streams(described), await streams(keptPath)];
+    assert.deepEqual(after.chapters, before.chapters);
+    assert.equal(before.data.length, 1);
+    assert.deepEqual(after.data, before.data);
+    assert.deepEqual(after.streams.map((stream) => stream.codec_type), before.streams.map((stream) => stream.codec_type));
+    const formatTags = Object.fromEntries(Object.entries(before.format.tags).filter(([name]) => !/brand|minor_version/.test(name)));
+    assert.equal(formatTags['com.apple.quicktime.make'], 'Apple');
+    assert.partialDeepStrictEqual(after.format.tags, formatTags);
+    assert.equal(after.streams[0].tags.timecode, '01:02:03:04');
+    assert.equal(after.streams[1].tags.language, 'fra');
+    // The pixels are already upright, so the old rotation must not come back.
+    assert.deepEqual([after.streams[0].width, after.streams[0].height, after.streams[0].side_data_list], [96, 160, undefined]);
+    await exec('ffmpeg', ['-v', 'error', '-xerror', '-i', keptPath, '-map', '0:v', '-map', '0:a', '-f', 'null', '-']);
+
+    // The same clip with its time code track relabeled as an Apple timed metadata track, and a second video track.
+    const timed = join(root, 'timed.mov');
+    const relabeled = await readFile(described);
+    for (const [marker, distance, label] of [['mhlrtmcd', 4, 'meta'], ['dhlrtmcd', 4, 'meta']]) {
+      const at = relabeled.indexOf(marker);
+      if (at >= 0) relabeled.write(label, at + distance, 'latin1');
+    }
+    const sampleEntry = relabeled.lastIndexOf('tmcd', relabeled.lastIndexOf('stts'));
+    relabeled.write('mebx', sampleEntry, 'latin1');
+    await writeFile(timed, relabeled);
+    const timedPath = await download(await prepare(timed, 'export', {}), 'timed.mp4');
+    const tagsOf = (data) => data.streams.map((stream) => stream.codec_tag_string);
+    assert.ok(tagsOf(await streams(timed)).includes('mebx'));
+    assert.ok(tagsOf(await streams(timedPath)).includes('mebx'));
+    assert.deepEqual((await streams(timedPath)).data, (await streams(timed)).data);
+
+    const twoVideos = join(root, 'two.mp4');
+    await exec('ffmpeg', ['-v', 'error', '-i', source, '-map', '0:v', '-map', '0:v', '-map', '0:a', '-c', 'copy', twoVideos]);
+    assert.deepEqual((await prepare(twoVideos, 'export', {})).notes.omitted, ['1 extra video track']);
+
     const clear = await fetch(origin + '/api/media/' + preview.id, { method: 'DELETE', headers });
     assert.equal(clear.status, 200);
     assert.equal((await fetch(origin + preview.corrected)).status, 404);
