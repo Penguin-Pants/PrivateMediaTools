@@ -89,9 +89,14 @@ def run(stop, *args, output=None, stdin=None):
     return out
 
 
-def open_video(path):
+def open_video(path, whole=False):
     # Force the local MOV/MP4 demuxer even for mislabeled input files.
-    return av.open(str(path), format="mov", options={"protocol_whitelist": "file"})
+    container = av.open(str(path), format="mov", options={"protocol_whitelist": "file"})
+    if whole:
+        # Decode several frames at once. Single-frame reads skip this because it
+        # delays the first frame.
+        container.streams.video[0].thread_type = "AUTO"
+    return container
 
 
 def probe(path, stop):
@@ -235,7 +240,7 @@ class Clip:
             )
         tracker = Tracker()
         self.pts.clear()
-        with open_video(self.path) as src:
+        with open_video(self.path, whole=True) as src:
             for i, f in enumerate(src.decode(video=0)):
                 stop()
                 if f.pts is None or (i and f.pts <= self.pts[-1]):
@@ -706,7 +711,46 @@ def bitrate(clip, stop):
     return max(100_000, int(size * 8 / seconds))
 
 
+class GpuFailed(Exception):
+    """The graphics card could not encode. The processor can still do the export."""
+
+
+# Source pixel formats that NVENC takes without loss, and the layout it needs.
+NVENC = {
+    ("h264", "yuv420p"): ("h264_nvenc", "yuv420p"),
+    ("h264", "yuvj420p"): ("h264_nvenc", "yuv420p"),
+    ("hevc", "yuv420p"): ("hevc_nvenc", "yuv420p"),
+    ("hevc", "yuvj420p"): ("hevc_nvenc", "yuv420p"),
+    ("hevc", "yuv420p10le"): ("hevc_nvenc", "p010le"),
+}
+
+
+def gpu_encoder(v, static_hdr):
+    # PyAV cannot pass HDR10 mastering data to NVENC, so x265 keeps those files.
+    choice = NVENC.get((v["codec_name"], v["pix_fmt"]))
+    return (
+        choice
+        if choice and not static_hdr and choice[0] in av.codecs_available
+        else None
+    )
+
+
+def gpu_frame(frame, layout):
+    """The same sample values in the layout NVENC needs."""
+    if frame.format.name == layout:
+        return frame
+    if layout == "p010le":
+        return frame.reformat(format=layout)
+    # Copy the planes. A conversion from yuvj420p would also compress the range.
+    copy = av.VideoFrame(frame.width, frame.height, layout)
+    for source, target in zip(samples(frame), samples(copy), strict=True):
+        target[:] = source
+    copy.pts, copy.time_base = frame.pts, frame.time_base
+    return copy
+
+
 def encode(clip, path, block, stop, progress):
+    """Encode on an NVIDIA card where possible, otherwise on the processor."""
     v = video(clip.info)
     if v.get("field_order", "progressive") not in ("progressive", "unknown"):
         raise Notice(
@@ -724,12 +768,28 @@ def encode(clip, path, block, stop, progress):
             f"Unsupported export: {v['codec_name']} / {v['pix_fmt']}",
             "This video format cannot be exported with edits. Try a different MP4 or MOV copy.",
         )
-    with open_video(clip.path) as src, av.open(str(path), "w") as dst:
+    static_hdr = hdr(clip.path, stop) if v["codec_name"] == "hevc" else []
+    gpu = gpu_encoder(v, static_hdr)
+    if gpu:
+        stage(progress, stop, "Encoding on the graphics card")
+        try:
+            return encode_with(clip, path, block, stop, progress, *gpu)
+        except GpuFailed as exc:
+            # No NVIDIA card, an old driver, a busy card or a driver reset.
+            clip.diagnostic["gpu"] = str(exc)
+            stage(progress, stop, "Encoding")
+    encode_with(clip, path, block, stop, progress, codec, v["pix_fmt"], static_hdr)
+
+
+def encode_with(clip, path, block, stop, progress, codec, layout, static_hdr=()):
+    v = video(clip.info)
+    gpu = codec.endswith("_nvenc")
+    with open_video(clip.path, whole=True) as src, av.open(str(path), "w") as dst:
         source = src.streams.video[0]
         tb = source.time_base
         duration = video_duration(v, len(clip.pts), source.duration)
         out = dst.add_stream(codec, rate=source.average_rate or source.guessed_rate)
-        out.width, out.height, out.pix_fmt = source.width, source.height, v["pix_fmt"]
+        out.width, out.height, out.pix_fmt = source.width, source.height, layout
         out.time_base = out.codec_context.time_base = tb
         if source.sample_aspect_ratio:
             out.codec_context.sample_aspect_ratio = source.sample_aspect_ratio
@@ -738,14 +798,21 @@ def encode(clip, path, block, stop, progress):
         # Match the original's video bitrate so the copy is about the same size (owner decision).
         # No B-frames: keeps decode order equal to presentation order, so timestamps copy 1:1.
         out.codec_context.bit_rate = bitrate(clip, stop)
-        if codec == "libx264":
+        if gpu:
+            out.options = {
+                "preset": "p5",
+                "tune": "hq",
+                "rc": "vbr",
+                "multipass": "qres",
+                "spatial-aq": "1",
+                "bf": "0",
+            }
+        elif codec == "libx264":
             out.options = {"preset": "medium", "bf": "0"}
         elif codec == "libx265":
             out.options = {
                 "preset": "medium",
-                "x265-params": ":".join(
-                    ["bframes=0:log-level=error:pools=2", *hdr(clip.path, stop)]
-                ),
+                "x265-params": ":".join(["bframes=0:log-level=error", *static_hdr]),
             }
         elif codec == "libaom-av1":
             out.options = {"cpu-used": "6", "lag-in-frames": "0"}
@@ -759,11 +826,19 @@ def encode(clip, path, block, stop, progress):
                 packet.duration = durations.pop(packet.pts)
                 dst.mux(packet)
 
+        def submit(frame):
+            try:
+                return out.encode(frame)
+            except av.FFmpegError as exc:
+                if gpu:
+                    raise GpuFailed(str(exc)) from exc
+                raise
+
         for i, f in enumerate(src.decode(video=0)):
             stop()
             if (
                 f.pts != clip.pts[i]
-                or f.format.name != out.pix_fmt
+                or f.format.name != v["pix_fmt"]
                 or (f.width, f.height) != (out.width, out.height)
             ):
                 raise Notice(
@@ -773,15 +848,17 @@ def encode(clip, path, block, stop, progress):
             # Never mutate a decoder reference frame used by subsequent frames.
             f.make_writable()
             render(f, clip.boxes(i), block, clip.turns, i)
+            if gpu:
+                f = gpu_frame(f, layout)
             f.pict_type = 0
             durations[f.pts] = (
                 clip.pts[i + 1] - f.pts
                 if i + 1 < len(clip.pts)
                 else ((duration + clip.pts[0] - f.pts) if duration else f.duration)
             )
-            mux(out.encode(f))
+            mux(submit(f))
             progress(0.8 * (i + 1) / len(clip.pts))
-        mux(out.encode())
+        mux(submit(None))
 
 
 def remux(clip, encoded, target, stop, physical=False, rehearsal=False):
@@ -1107,7 +1184,10 @@ def verify(clip, target, stop, reencoded, block=32):
             "The video’s timed information changed. Try a fresh copy of the original.",
         )
     uncertain = 0
-    with open_video(target) as dst, open_video(clip.path) as src:
+    with (
+        open_video(target, whole=True) as dst,
+        open_video(clip.path, whole=True) as src,
+    ):
         frames = src.decode(video=0)
         count = 0
         for f in dst.decode(video=0):

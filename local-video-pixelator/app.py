@@ -65,6 +65,7 @@ STAGES = {
     "Checking compatibility": "Checking that sound and other tracks can be preserved",
     "Recovering timing": "Correcting track timing without repeating pixelation",
     "Encoding": "Applying pixelation",
+    "Encoding on the graphics card": "Applying pixelation with the graphics card",
     "Remuxing": "Combining the video with its original sound and other tracks",
     "Repairing track headers": "Restoring video details",
     "Copying tags": "Copying the original video details",
