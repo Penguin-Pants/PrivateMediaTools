@@ -43,8 +43,20 @@ function cleanExif(data, width, height) {
   const second = u32(root.end);
   if (second) {
     const { fields } = directory(second);
-    const [start, length] = [fields.get(0x0201), fields.get(0x0202)];
-    if (start && length) tiff.fill(0, u32(start + 8), Math.min(tiff.length, u32(start + 8) + u32(length + 8)));
+    const numbers = (tag) => {
+      const at = fields.get(tag);
+      if (at === undefined) return [];
+      const [read, size] = u16(at + 2) === 3 ? [u16, 2] : [u32, 4];
+      const count = u32(at + 4);
+      const start = count * size > 4 ? u32(at + 8) : at + 8;
+      if (start + count * size > tiff.length) throw new Error("invalid EXIF");
+      return Array.from({ length: count }, (_, index) => read(start + index * size));
+    };
+    // A JPEG preview, or uncompressed strips.
+    for (const [starts, lengths] of [[0x0201, 0x0202], [0x0111, 0x0117]]) {
+      const sizes = numbers(lengths);
+      numbers(starts).forEach((start, index) => tiff.fill(0, start, Math.min(tiff.length, start + (sizes[index] ?? 0))));
+    }
     tiff.fill(0, root.end, root.end + 4);
   }
   return tiff;

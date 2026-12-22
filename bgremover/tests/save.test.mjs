@@ -1,11 +1,25 @@
 // Checks the dates of saved files. Needs no installed packages.
 
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { saveNew, setDates } from "../lib/save.mjs";
+
+test("a failed save leaves no file", async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), "bgremover-save-"));
+  try {
+    async function* broken() {
+      yield Buffer.from("part");
+      throw new Error("disk full");
+    }
+    await assert.rejects(saveNew(folder, "a-no-bg.png", broken(), Date.now()), /disk full/);
+    assert.deepEqual(await readdir(folder), []);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 test("a saved file has the date of the photo and never replaces a file", async () => {
   const folder = await mkdtemp(path.join(os.tmpdir(), "bgremover-save-"));

@@ -1,7 +1,7 @@
 // Saves files with the dates of the photo. A browser cannot set file dates.
 
 import { execFile } from "node:child_process";
-import { mkdir, open, utimes } from "node:fs/promises";
+import { mkdir, open, rm, utimes } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -39,10 +39,13 @@ export async function saveNew(folder, name, data, modified) {
     }
     try {
       await file.writeFile(data);
-    } finally {
       await file.close();
+      await setDates(target, modified);
+    } catch (err) {
+      await file.close().catch(() => {});
+      await rm(target, { force: true });
+      throw err;
     }
-    await setDates(target, modified);
     return target;
   }
 }

@@ -16,6 +16,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import { copyMetadata } from "../lib/metadata.mjs";
 import { MODEL_ID } from "../lib/model.mjs";
 import { installFile } from "../scripts/setup.mjs";
 
@@ -185,6 +186,24 @@ async function phonePhotoWithMetadata() {
   ]);
   return { jpeg, note, noteAt };
 }
+
+test("an uncompressed preview does not show the background", async () => {
+  const cutout = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#fff" } }).png().toBuffer();
+  const u16 = (...values) => Buffer.from(new Uint16Array(values).buffer);
+  const u32 = (...values) => Buffer.from(new Uint32Array(values).buffer);
+  // IFD0 is empty. IFD1 holds two strips, with SHORT sizes and LONG offsets.
+  const second = 14;
+  const lists = second + 2 + 2 * 12 + 4;
+  const tiff = Buffer.concat([
+    Buffer.from("II*\0"), u32(8), u16(0), u32(second),
+    u16(2), u16(0x0111, 4), u32(2, lists), u16(0x0117, 3), u32(2), u16(8, 7), u32(0),
+    u32(lists + 8, lists + 16), Buffer.from("STRIP-01STRIP02"),
+  ]);
+  const source = jpegWith(await sharp(cutout).jpeg().toBuffer(), [[0xe1, "Exif\0\0", tiff]]);
+  const { png } = await copyMetadata(source, cutout);
+  assert.ok((await sharp(png).metadata()).exif, "the EXIF data must stay");
+  assert.ok(!png.includes("STRIP"), "the preview pixels must go");
+});
 
 async function assertMetadata(png, { note, noteAt }) {
   const { exif, xmp, comments, orientation, width, height } = await sharp(png).metadata();
