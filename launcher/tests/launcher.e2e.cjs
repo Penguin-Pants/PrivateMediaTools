@@ -13,8 +13,9 @@ const SERVER = `
 import json, sys, threading
 import jobs, launcher_server
 answers = json.loads(sys.argv[1])
-def start(tool, program):
+def start(tool, program, job=None, page=""):
     if tool == "video": raise jobs.JobError("Choose the program Local Video Pixelator.exe first.")
+    with open(answers["started"], "a") as file: file.write(f"{tool} {job.name if job else '-'}\\n")
 srv = launcher_server.make_server(answers["settings"], lambda kind: answers.get(kind, []), open_folder=lambda path: None, start=start)
 print(f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}", flush=True)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -33,7 +34,7 @@ async function main() {
   fs.writeFileSync(path.join(source, "clip.mov"), Buffer.concat([Buffer.from("\0\0\0\x14ftypqt  "), Buffer.alloc(4e7, 2)]));
   fs.writeFileSync(path.join(source, "notes.txt"), "x");
   fs.writeFileSync(path.join(source, "edit.AAE"), "x");
-  const answers = { settings: path.join(dir, "settings.json"), folder: [source], jobs: [path.join(dir, "Jobs")] };
+  const answers = { settings: path.join(dir, "settings.json"), folder: [source], jobs: [path.join(dir, "Jobs")], started: path.join(dir, "started.txt") };
   const server = spawn(process.env.PYTHON || "python3", ["-c", SERVER, JSON.stringify(answers)],
     { cwd: path.resolve(__dirname, ".."), stdio: ["pipe", "pipe", "inherit"] });
   const url = await new Promise((resolve, reject) => {
@@ -99,7 +100,14 @@ async function main() {
     await button("Open Local Video Pixelator").click();
     await page.getByRole("alert").getByText("Choose the program").waitFor();
     await button("Open Frame Extractor").click();
-    await page.getByText("Frame Extractor is starting.").waitFor();
+    await page.getByText("Frame Extractor is starting with the job Garden party.").waitFor();
+    const files = page.getByLabel("Files for the tools");
+    assert.equal(await files.inputValue(), "Garden party", "a new job is chosen");
+    await files.selectOption({ label: "No job. I choose files in the tool." });
+    await button("Open BGremover").click();
+    await page.getByText("BGremover is starting. The first").waitFor();
+    await files.selectOption("Garden party");
+    assert.equal(fs.readFileSync(answers.started, "utf8"), "frames Garden party\nbackground -\n", "the tool gets the chosen job");
     assert.equal(await page.getByRole("alert").isVisible(), false);
     await shot("jobs-and-tools.png");
     for (const width of [320, 768, 1440]) {

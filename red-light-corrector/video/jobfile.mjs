@@ -237,7 +237,7 @@ export class OpenJobs {
       const file = source(item);
       const info = await resolveFile(folder, file).then(stat).catch(() => null);
       if (info?.isFile()) items.push({ id: item.id, name: basename(file), current: item.current, status: item.status, size: info.size, modified: info.mtimeMs });
-      else items.push({ id: item.id, name: String(file ?? ''), missing: true });
+      else items.push({ id: item.id, name: String(file ?? '').split('/').pop(), missing: true });
     }
     return { name: basename(folder), items };
   }

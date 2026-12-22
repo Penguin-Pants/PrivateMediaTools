@@ -153,6 +153,7 @@ summary:hover { color: var(--ui-link-hover); }
       border: 2px dashed var(--ui-control-border); border-radius: var(--radius-md); transition: background-color var(--motion-fast) ease-out; }
     #dropzone:hover { background: var(--ui-surface-raised); }
     #dropzone.dragover { background: var(--ui-selected-bg); border-color: var(--ui-primary); }
+    #job { margin-bottom: var(--space-4); }
     #notice { margin-top: var(--space-4); }
     #notice.error { background: var(--ui-danger-bg); }
     .panel { margin-top: var(--space-4); }
@@ -182,6 +183,11 @@ summary:hover { color: var(--ui-link-hover); }
   <main>
     <h1>Frame Extractor</h1>
     <p class="sub">Extract frames from a video — 100% in your browser. Your file is never uploaded.</p>
+
+    <section id="job" class="panel hidden">
+      <label id="jobLabel" for="jobMovie">Job</label>
+      <select id="jobMovie" disabled></select>
+    </section>
 
     <div id="dropzone" role="button" tabindex="0">
       <p><strong>Drop a video here</strong> or click to choose</p>
@@ -227,6 +233,7 @@ summary:hover { color: var(--ui-link-hover); }
     <section id="results" class="panel hidden">
       <div class="row">
         <button id="selectAllBtn" type="button">Select none</button>
+        <button id="saveJobBtn" class="primary hidden" type="button">Save selected to job</button>
         <button id="downloadSelBtn" class="primary" type="button">Download selected</button>
         <button id="downloadZipBtn" type="button">Download all as ZIP</button>
         <span id="resultsInfo" class="meta"></span>
@@ -823,7 +830,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return new Blob(parts, { type: blob.type });
     }
 
-    return { readMovie, readProbe, embed };
+    // The moment of a frame in ms, or null if the movie has no capture date.
+    const takenAt = (movie, time) => (movie && movie.captured && Date.parse(dateAt(movie.captured, time).iso)) || null;
+
+    return { readMovie, readProbe, embed, takenAt };
   })();
   </script>
   <script>
@@ -838,6 +848,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           universalBtn = $("universalBtn"), universalState = $("universalState"), buildStamp = $("buildStamp");
     const results = $("results"), selectAllBtn = $("selectAllBtn"), downloadSelBtn = $("downloadSelBtn"),
           downloadZipBtn = $("downloadZipBtn"), resultsInfo = $("resultsInfo");
+
+    const jobMovie = $("jobMovie"), jobLabel = $("jobLabel"), saveJobBtn = $("saveJobBtn");
 
     const BUILD = "v1.0 · 2026-12-22 · frames keep all metadata of the movie and have their own date";
     if (buildStamp) buildStamp.textContent = "Build: " + BUILD;
@@ -1199,12 +1211,87 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     dropzone.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
     });
-    fileInput.addEventListener("change", (e) => loadFile(e.target.files[0]));
+    function chooseFile(file) {   // this file is not in the job
+      if (!file) return;
+      jobLoad++; jobMovie.value = "";
+      saveJobBtn.classList.add("hidden"); downloadSelBtn.classList.add("primary");
+      loadFile(file);
+    }
+    fileInput.addEventListener("change", (e) => chooseFile(e.target.files[0]));
     ["dragenter", "dragover"].forEach((ev) =>
       dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); }));
     ["dragleave", "drop"].forEach((ev) =>
       dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
-    dropzone.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
+    dropzone.addEventListener("drop", (e) => chooseFile(e.dataTransfer.files[0]));
+
+    // --- job of the Private Media Tools launcher ---
+    // Only the launcher opens this page with a job. It then reads and saves the files on
+    // this computer. A page that was opened from disk has no job and makes no request.
+    const jobName = location.protocol === "file:" ? null : new URLSearchParams(location.search).get("job");
+    const jobMovies = new Map();   // id -> { name, modified }
+    let jobLoad = 0;               // the last movie that was asked for
+    let jobItem = null;            // the id of the movie that is open
+
+    async function launcher(path, options) {
+      let response;
+      try { response = await fetch(path, { ...options, headers: { "X-Launcher-Token": location.hash.slice(1) } }); }
+      catch (e) { throw new Error("The launcher is closed. Open Private Media Tools and start Frame Extractor again."); }
+      if (!response.ok) throw new Error((await response.json()).error);
+      return response;
+    }
+
+    async function openJob() {
+      $("job").classList.remove("hidden");
+      try {
+        const response = await launcher("/api/movies", { method: "POST", body: JSON.stringify({ job: jobName }) });
+        const { name, items } = await response.json();
+        jobLabel.textContent = "Video from the job " + name;
+        jobMovie.replaceChildren(new Option("Choose a video", ""));
+        for (const item of items) {
+          const option = new Option(item.missing ? item.name + " (file not found)" : item.name, item.id);
+          option.disabled = item.missing;
+          jobMovie.append(option);
+          jobMovies.set(item.id, item);
+        }
+        jobMovie.disabled = false;
+        // The launcher stops after 5 minutes without a sign from a page.
+        setInterval(() => launcher("/api/ping", { method: "POST" }).catch(() => {}), 60000);
+      } catch (e) { notify(e.message, true); }
+    }
+
+    jobMovie.addEventListener("change", async () => {
+      const id = jobMovie.value, item = jobMovies.get(id), load = ++jobLoad;
+      if (!item) return;
+      stopRun();
+      notify("Opening " + item.name + "…");
+      try {
+        const response = await launcher("/api/movie?" + new URLSearchParams({ job: jobName, item: id }));
+        const blob = await response.blob();
+        if (load !== jobLoad) return;
+        jobItem = id;
+        loadFile(new File([blob], item.name, { type: /\.mov$/i.test(item.name) ? "video/quicktime" : "video/mp4", lastModified: item.modified }));
+        saveJobBtn.classList.remove("hidden"); downloadSelBtn.classList.remove("primary");
+      } catch (e) { if (load === jobLoad) notify(e.message, true); }
+    });
+
+    saveJobBtn.addEventListener("click", async () => {
+      const item = jobItem, frames = selectedFrames().filter((f) => !f.saved);
+      if (!frames.length) { setStatus("All selected frames are in the job."); return; }
+      saveJobBtn.disabled = jobMovie.disabled = true;
+      let count = 0;
+      try {
+        for (const frame of frames) {
+          setStatus(`Saving ${count + 1} / ${frames.length}`);
+          await launcher("/api/frame?" + new URLSearchParams({ job: jobName, item, name: frame.name, date: frame.date }), { method: "POST", body: frame.blob });
+          frame.saved = true; count++;
+        }
+        setStatus(`Saved ${count} frames in the job.`);
+      } catch (e) {
+        setStatus(`Saved ${count} of ${frames.length} frames.`);
+        notify(e.message, true);
+      } finally { saveJobBtn.disabled = jobMovie.disabled = false; }
+    });
+    if (jobName) openJob();
 
     // --- seek-and-capture (correctness-critical) ---
     const canvas = document.createElement("canvas");
@@ -1314,7 +1401,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (source !== currentFile) return [];   // another movie is loaded: this run must not touch the page
         if (run.cancelled) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
         const name = `${prefix}frame_${pad(i + 1, width)}_${times[i].toFixed(2)}s.${ext}`;
-        const frame = { name, blob, time: times[i], url: URL.createObjectURL(blob), checkbox: null };
+        const date = FrameMetadata.takenAt(movie, times[i]) || source.lastModified + times[i] * 1000;
+        const frame = { name, blob, date, time: times[i], url: URL.createObjectURL(blob), checkbox: null };
         // follow new frames only while the latest frame is on screen,
         // so scrolling up to look at earlier frames is not interrupted
         const follow = i === 0 || lastCardVisible();
@@ -1395,7 +1483,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const sel = selectedFrames().length, total = extractedFrames.length;
       resultsInfo.textContent = `${sel} of ${total} selected`;
       selectAllBtn.textContent = sel === total && total > 0 ? "Select none" : "Select all";
-      downloadSelBtn.disabled = sel === 0;
+      downloadSelBtn.disabled = saveJobBtn.disabled = sel === 0;
     }
 
     // --- zip + download (inline JSZip, no FileSaver/CDN) ---

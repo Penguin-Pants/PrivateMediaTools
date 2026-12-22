@@ -1,29 +1,34 @@
 """Start the five tools. Each tool also starts without the launcher."""
+import json
 import os
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
 
-from jobs import JobError
+import jobfile
+from jobfile import JobError
 
 REPO = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
 NO_NODE = "Install Node.js 22 or later from https://nodejs.org, then try again."
 BG_MODEL = "models/onnx-community/BiRefNet_lite-ONNX/onnx/model.onnx"  # the same check as in Start BGremover.cmd
 VIDEO_ID = "video"
+FRAMES = "frame-extractor/index.html"
 
 TOOLS = [
-    {"id": VIDEO_ID, "name": "Local Video Pixelator", "about": "Cover faces in a video"},
-    {"id": "photo", "name": "Bulk Speed Pixelator", "about": "Cover faces in a folder of photos"},
-    {"id": "red-photo", "name": "Red Light Corrector: photos", "about": "Correct photos taken in red light"},
-    {"id": "red-video", "name": "Red Light Corrector: videos", "about": "Correct videos taken in red light"},
-    {"id": "frames", "name": "Frame Extractor", "about": "Save frames from a video"},
-    {"id": "background", "name": "BGremover", "about": "Remove the background from an image"},
+    {"id": VIDEO_ID, "kind": "video", "name": "Local Video Pixelator", "about": "Cover faces in a video"},
+    {"id": "photo", "kind": "photo", "name": "Bulk Speed Pixelator", "about": "Cover faces in a folder of photos"},
+    {"id": "red-photo", "kind": "photo", "name": "Red Light Corrector: photos", "about": "Correct photos taken in red light"},
+    {"id": "red-video", "kind": "video", "name": "Red Light Corrector: videos", "about": "Correct videos taken in red light"},
+    {"id": "frames", "kind": "video", "name": "Frame Extractor", "about": "Save frames from a video"},
+    {"id": "background", "kind": "photo", "name": "BGremover", "about": "Remove the background from an image"},
 ]
 
 
@@ -39,27 +44,50 @@ def open_page(url):
     webbrowser.open(url)
 
 
-def spawn(args, cwd):
-    return subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, start_new_session=not WINDOWS)
+def environment(job):
+    """Give the job folder to the tool. Without a job, remove a value that the launcher itself got."""
+    env = {k: v for k, v in os.environ.items() if k.upper() != jobfile.VARIABLE}
+    return {**env, jobfile.VARIABLE: str(job)} if job else env
 
 
-def console(args, cwd):
+def spawn(args, cwd, job=None):
+    return subprocess.Popen(args, cwd=cwd, env=environment(job), stdin=subprocess.DEVNULL, start_new_session=not WINDOWS)
+
+
+def console(args, cwd, job=None):
     """Start a program in its own window. The window stays open after an error."""
     if not WINDOWS:
-        return spawn(args, cwd)
+        return spawn(args, cwd, job)
     # cmd removes the outer quotes and keeps the inner ones.
     return subprocess.Popen(f'cmd /d /s /c "{subprocess.list2cmdline(args)} || pause"', cwd=cwd,
-                            creationflags=subprocess.CREATE_NEW_CONSOLE)
+                            env=environment(job), creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def serves(url, marker):
     """Return True if url answers with a page of the expected tool."""
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(url, timeout=2) as response:
+        with OPENER.open(url, timeout=2) as response:
             return marker in response.read(100_000)
     except OSError:
         return False
+
+
+def open_running(url, job):
+    """Open the page of a tool that runs on a fixed address. The tool gets the job folder first."""
+    if job:
+        origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(url))
+        # A web page of another site cannot send this Origin.
+        request = urllib.request.Request(origin + "/api/job", json.dumps({"folder": str(job)}).encode(), {
+            "Origin": origin, "Content-Type": "application/json", "X-RLC-Video": "1"})
+        try:
+            with OPENER.open(request, timeout=30) as response:
+                url += "?job=" + urllib.parse.quote(json.loads(response.read())["job"])
+        except (OSError, ValueError, KeyError) as err:
+            raise JobError("The tool is open, but it could not open the job. Close its window, then try again.") from err
+    open_page(url)
 
 
 def node():
@@ -69,39 +97,44 @@ def node():
     return found
 
 
-def start_video(repo, program):
+def start_video(repo, program, job, page):
     if program:
         if not Path(program).is_file():
             raise JobError("Local Video Pixelator is not at the saved location. Choose the program again.")
-        spawn([program], Path(program).parent)
+        spawn([program], Path(program).parent, job)
         return
     folder = repo / "local-video-pixelator"
     python = folder / (".venv/Scripts/python.exe" if WINDOWS else ".venv/bin/python")
     if not python.is_file():
         raise JobError("Choose the program Local Video Pixelator.exe first.")
-    console([str(python), "app.py"], folder)
+    console([str(python), "app.py"], folder, job)
 
 
-def start_photo(repo, program):
-    spawn([sys.executable, "bulk-speed-pixelator.pyw"], repo / "bulk-speed-pixelator")
+def start_photo(repo, program, job, page):
+    spawn([sys.executable, "bulk-speed-pixelator.pyw"], repo / "bulk-speed-pixelator", job)
 
 
-def start_frames(repo, program):
-    open_page((repo / "frame-extractor" / "index.html").as_uri())
+def start_frames(repo, program, job, page):
+    """The tool is one page and has no local program. For a job, the launcher reads and saves its files."""
+    if job:
+        address, _, token = page.partition("#")
+        open_page(f"{address}{FRAMES}?job={urllib.parse.quote(job.name)}#{token}")
+    else:
+        open_page((repo / "frame-extractor" / "index.html").as_uri())
 
 
-def start_background(repo, program):
+def start_background(repo, program, job, page):
     folder, url = repo / "bgremover", "http://localhost:3000/"
     if serves(url, b"<title>BGremover"):
-        open_page(url)
+        open_running(url, job)
     elif WINDOWS:
-        console([str(folder / "Start BGremover.cmd")], folder)
+        console([str(folder / "Start BGremover.cmd")], folder, job)
     else:
         program = node()
         # There is no window to show a large download, so the user does the setup.
         if not (folder / BG_MODEL).exists() or not (folder / "node_modules").is_dir():
             raise JobError("Set up BGremover first. In its folder, run npm ci and then npm run setup.")
-        console([program, "scripts/serve.mjs", "--open"], folder)
+        console([program, "scripts/serve.mjs", "--open"], folder, job)
 
 
 def red_light_is_current(folder):
@@ -114,32 +147,30 @@ def red_light_is_current(folder):
     return all(p.stat().st_mtime <= built.stat().st_mtime for p in sources)
 
 
-def start_red_light(repo, page):
+def start_red_light(repo, name, job):
+    """Photos and videos use the same local program, because a page from disk cannot open a job or set file dates."""
     folder = repo / "red-light-corrector"
     dist = folder / "dist/red-light-corrector"
-    url = f"http://127.0.0.1:{os.environ.get('RLC_VIDEO_PORT') or '18749'}/video.html"
+    origin = f"http://127.0.0.1:{os.environ.get('RLC_VIDEO_PORT') or '18749'}/"
     title = b"Red Light Corrector"
-    if page == "video.html" and serves(url, title):
-        open_page(url)
+    if serves(origin, title):
+        open_running(origin + name, job)
         return
-    build = not red_light_is_current(folder)
-    if page != "video.html" and (dist / page).is_file() and not shutil.which("node"):
-        build = False  # an older build is better than no app
-    program = node() if page == "video.html" or build else None
+    program = node()
 
     def run():
-        if build:
+        if not red_light_is_current(folder):
             # Needs a network connection. If it fails, the window shows why and an older build still starts.
             console([program, "packaging/build.mjs"], folder).wait()
-        if not (dist / page).is_file():
-            return
-        if page != "video.html":
-            open_page((dist / page).as_uri())
+        if not (dist / name).is_file():
             return
         process = console([program, "launch.mjs"], dist)
         while process.poll() is None:
-            if serves(url, title):
-                open_page(url)
+            if serves(origin, title):
+                try:
+                    open_running(origin + name, job)
+                except JobError:
+                    open_page(origin + name + "?job=closed")  # the page shows that the job is not open
                 return
             time.sleep(0.3)
 
@@ -151,15 +182,19 @@ STARTERS = {
     "photo": start_photo,
     "frames": start_frames,
     "background": start_background,
-    "red-photo": lambda repo, program: start_red_light(repo, "index.html"),
-    "red-video": lambda repo, program: start_red_light(repo, "video.html"),
+    "red-photo": lambda repo, program, job, page: start_red_light(repo, "index.html", job),
+    "red-video": lambda repo, program, job, page: start_red_light(repo, "video.html", job),
 }
 
 
-def start(tool, program=None, repo=REPO):
-    if tool not in STARTERS:
+def start(tool, program=None, repo=REPO, job=None, page=""):
+    """Start a tool. job is a job folder or None. page is the address of the launcher page."""
+    found = next((t for t in TOOLS if t["id"] == tool), None)
+    if not found:
         raise JobError("This tool is unknown.")
+    if job and not jobfile.items(jobfile.open_ready(job), found["kind"]):
+        raise JobError(f"This job has no {found['kind']}s for {found['name']}. Choose a different job.")
     try:
-        STARTERS[tool](repo, program)
+        STARTERS[tool](repo, program, job, page)
     except OSError as err:
         raise JobError("The tool could not start. See its README.md for the setup.") from err

@@ -97,7 +97,7 @@ test('a page gets a job by its id only', async () => {
   await assert.rejects(jobs.open('Party'), JobError);
   await rm(join(folder, 'originals/b.jpg'));
   const { items } = await jobs.list(id, 'photo');
-  assert.deepEqual(items.map((entry) => [entry.id, entry.name, Boolean(entry.missing)]), [['a', 'a.jpg', false], ['b', 'originals/b.jpg', true]]);
+  assert.deepEqual(items.map((entry) => [entry.id, entry.name, Boolean(entry.missing)]), [['a', 'a.jpg', false], ['b', 'b.jpg', true]]);
   await write([item('a')], { state: 'importing' });
   await assert.rejects(jobs.list(id, 'photo'), /did not finish/);
 });

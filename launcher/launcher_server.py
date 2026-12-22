@@ -4,21 +4,25 @@ Double-click "Private Media Tools.pyw" to start. The server listens on 127.0.0.1
 port, and each request needs the random token of this start. Python standard library only.
 """
 import argparse
+import contextlib
 import json
 import os
 import queue
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
+import jobfile
 import jobs
 import tools
-from jobs import JobError
+from jobfile import JobError
 
 PAGE = "private-media-tools.html"
 MAX_BODY = 10_000
@@ -28,6 +32,15 @@ CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe
 DESIGN = Path(__file__).resolve().parents[1] / "design"
 DESIGN_TYPES = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 DESIGN_FILES = {"/design/" + p.relative_to(DESIGN).as_posix(): p for p in DESIGN.rglob("*") if p.suffix in DESIGN_TYPES}
+# Frame Extractor has no local program. For a job, this server shows its page and reads and saves its files.
+FRAMES = Path(__file__).resolve().parents[1] / "frame-extractor"
+FRAME_FILES = {"/" + tools.FRAMES: "text/html; charset=utf-8",
+               "/frame-extractor/decoder/ffmpeg-core.pack.js": "text/javascript; charset=utf-8"}
+FRAME_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; "
+             "img-src blob: data:; media-src blob:; font-src data:; worker-src blob:; connect-src 'self' blob:; "
+             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+FRAME_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,220}\.(png|jpg|webp)')
+MAX_FRAME = 512 * 1024 * 1024
 UNEXPECTED = "The launcher could not finish this action. Try again."
 
 
@@ -59,6 +72,7 @@ class Launcher:
         self.cancel = threading.Event()
         self.sources, self.files, self.problems = [], [], []
         self.task = None
+        self.address = ""  # of the page, with the token
         try:
             self.settings = dict(json.loads(self.settings_file.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
@@ -155,13 +169,48 @@ class Launcher:
         task.update(result)
         task["state"] = state
 
+    def job(self, name):
+        if name not in {j["folder"] for j in jobs.list_jobs(self.root)}:
+            raise JobError("This job was not found. It can be moved or deleted.")
+        return self.root / name
+
+    def movies(self, name):
+        """List the videos of a job for the Frame Extractor page."""
+        folder, found = self.job(name), []
+        for item in jobfile.items(jobfile.open_ready(folder), "video"):
+            entry = {"id": item["id"], "name": str(item.get("current")).rsplit("/", 1)[-1], "missing": True}
+            with contextlib.suppress(OSError, JobError):
+                stat = jobfile.resolve(folder, item.get("current")).stat()
+                entry.update(missing=False, size=stat.st_size, modified=stat.st_mtime_ns / 1e6)
+            found.append(entry)
+        return {"name": folder.name, "items": found}
+
+    def movie(self, name, item_id):
+        folder = self.job(name)
+        item = next((i for i in jobfile.items(jobfile.open_ready(folder), "video") if i["id"] == item_id), None)
+        if not item:
+            raise JobError("This video is not in the job.")
+        return folder, jobfile.resolve(folder, item.get("current"))
+
+    def save_frame(self, name, item_id, file, date, write):
+        """Save one frame in edited/ with its own date (ms) and add it to the job. write(file) writes the bytes."""
+        folder, _ = self.movie(name, item_id)
+        if not FRAME_NAME.fullmatch(file) or not 0 < date < 8e15:
+            raise JobError("The name or the date of the frame is not valid.")
+        temp = jobfile.temporary(folder, "edited", os.path.splitext(file)[1])
+        try:
+            with open(temp, "xb") as output:
+                write(output)
+            jobs.set_dates(temp, int(date * 1e6), int(date * 1e6))
+            return {"file": jobfile.save_new(folder, item_id, temp, file)["current"]}
+        except OSError as err:
+            raise JobError(jobs.reason_for(err) if jobs.is_full(err) else "The frame could not be saved.") from err
+        finally:
+            temp.unlink(missing_ok=True)
+
     def open_job(self, name):
         """Open a job folder. An empty name opens the jobs folder."""
-        folder = self.root
-        if name:
-            if name not in {j["folder"] for j in jobs.list_jobs(self.root)}:
-                raise JobError("This job was not found. It can be moved or deleted.")
-            folder = self.root / name
+        folder = self.job(name) if name else self.root
         try:
             if not name:
                 folder.mkdir(parents=True, exist_ok=True)
@@ -187,7 +236,10 @@ class Launcher:
         elif action == "open":
             self.open_job(str(body.get("folder") or ""))
         elif action == "start":
-            self.start_tool(body.get("tool"), self.settings.get("program"))
+            job = body.get("job")
+            self.start_tool(body.get("tool"), self.settings.get("program"), job=self.job(job) if job else None, page=self.address)
+        elif action == "movies":
+            return self.movies(body.get("job"))
         elif action != "state":
             return None
         return self.state()
@@ -200,16 +252,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, kind="application/json"):
+    def reply(self, status, body, kind="application/json", csp=CSP):
+        self.head(status, kind, len(body), csp)
+        self.wfile.write(body)
+
+    def head(self, status, kind, length, csp=CSP):
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", csp)
         self.end_headers()
-        self.wfile.write(body)
 
     def send_json(self, status, value):
         self.reply(status, json.dumps(value).encode())
@@ -221,8 +276,69 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(403, {"error": "forbidden"})
         return False
 
+    def right_token(self):
+        token = self.headers.get("X-Launcher-Token", "").encode("utf-8", "replace")
+        if secrets.compare_digest(token, self.server.token.encode()):
+            self.server.last_ping = time.monotonic()
+            return True
+        self.send_json(401, {"error": "This page is from an earlier start. Close it and open the launcher again."})
+        return False
+
+    def query(self):
+        values = {k: v[-1] for k, v in parse_qs(urlsplit(self.path).query).items()}
+        return values.get("job", ""), values.get("item", ""), values
+
+    def send_movie(self):
+        job, item, _ = self.query()
+        try:
+            _, path = self.server.launcher.movie(job, item)
+            file = open(path, "rb")
+        except (JobError, OSError) as err:
+            self.send_json(409, {"error": str(err) if isinstance(err, JobError) else "The video could not be read."})
+            return
+        with file:
+            self.head(200, "application/octet-stream", os.fstat(file.fileno()).st_size)
+            shutil.copyfileobj(file, self.wfile, 1024 * 1024)
+        self.server.last_ping = time.monotonic()
+
+    def receive_frame(self, length):
+        """Read the frame from the request, then answer."""
+        left = length
+
+        def write(output):
+            nonlocal left
+            while left:
+                part = self.rfile.read(min(left, 1024 * 1024))
+                if not part:
+                    raise OSError("the page closed the connection")
+                left -= len(part)
+                output.write(part)
+
+        job, item, values = self.query()
+        try:
+            try:
+                date = float(values.get("date", ""))
+            except ValueError:
+                date = 0
+            result = 200, self.server.launcher.save_frame(job, item, values.get("name", ""), date, write)
+        except JobError as err:
+            result = 409, {"error": str(err)}
+        except Exception:  # noqa: BLE001 - do not show internal details
+            result = 500, {"error": UNEXPECTED}
+        while left and (part := self.rfile.read(min(left, 1024 * 1024))):
+            left -= len(part)
+        self.send_json(*result)
+
     def do_GET(self):
         if not self.right_host():
+            return
+        if urlsplit(self.path).path in FRAME_FILES:
+            path = urlsplit(self.path).path
+            self.reply(200, (FRAMES.parent / path[1:]).read_bytes(), FRAME_FILES[path], FRAME_CSP)
+            return
+        if self.path.startswith("/api/movie?"):
+            if self.right_token():
+                self.send_movie()
             return
         if self.path in ("/", "/" + PAGE):
             self.reply(200, Path(__file__).with_name(PAGE).read_bytes(), "text/html; charset=utf-8")
@@ -238,15 +354,16 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
+        if self.path.startswith("/api/frame?") and 0 < length <= MAX_FRAME:
+            if self.right_host() and self.right_token():
+                self.receive_frame(length)
+            return
         data = self.rfile.read(max(0, min(length, 10 * MAX_BODY)))
         if not self.right_host():
             return
-        srv = self.server
-        token = self.headers.get("X-Launcher-Token", "").encode("utf-8", "replace")
-        if not secrets.compare_digest(token, srv.token.encode()):
-            self.send_json(401, {"error": "This page is from an earlier start. Close it and open the launcher again."})
+        if not self.right_token():
             return
-        srv.last_ping = time.monotonic()
+        srv = self.server
         try:
             if not 0 <= length <= MAX_BODY:
                 raise ValueError
@@ -275,6 +392,7 @@ def make_server(settings, pick, port=0, **actions):
     srv.daemon_threads = True
     srv.token = secrets.token_urlsafe(32)
     srv.launcher = Launcher(settings, pick, **actions)
+    srv.launcher.address = f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}"
     srv.last_ping = time.monotonic()
     return srv
 
@@ -315,7 +433,7 @@ def main(argv=None):
 
     srv = make_server(settings_path(), pick)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}"
+    url = srv.launcher.address
     if sys.stdout:  # pythonw has no console
         print(f"Private Media Tools: {url}", flush=True)
     if not args.no_browser:

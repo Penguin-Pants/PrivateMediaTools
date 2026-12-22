@@ -79,6 +79,10 @@
 
     <div class="stack">
       <h2 id="toolsTitle">Tools</h2>
+      <div>
+        <label for="job">Files for the tools</label>
+        <select id="job"></select>
+      </div>
       <ul id="tools" class="panel list" aria-labelledby="toolsTitle"></ul>
       <p id="toolStatus" class="muted" role="status"></p>
     </div>
@@ -90,6 +94,7 @@
 const TOKEN = location.hash.slice(1);
 const $ = (id) => document.getElementById(id);
 let state = null, waiting = false, gone = false;
+let chosenJob = null; // null: the newest job
 
 function make(tag, text, props = {}) {
   const node = Object.assign(document.createElement(tag), props);
@@ -231,12 +236,18 @@ function renderJobs() {
 }
 
 function renderTools() {
+  const ready = state.jobs.filter((j) => j.state === "ready" && j.photos + j.videos).map((j) => j.folder);
+  if (chosenJob && !ready.includes(chosenJob)) chosenJob = null;
+  $("job").replaceChildren(...ready.map((name) => new Option(`Job: ${name}`, name)), new Option("No job. I choose files in the tool.", ""));
+  $("job").value = chosenJob ?? ready[0] ?? "";
+
   $("tools").replaceChildren(...state.tools.map((tool) => {
     const item = make("li", undefined, { className: "row" }), text = make("div", undefined, { className: "grow" }), row = make("div", undefined, { className: "row" });
     text.append(make("h3", tool.name), make("p", tool.about, { className: "muted" }));
     const start = make("button", "Open", { type: "button", onclick: async () => {
       $("toolStatus").textContent = "";
-      if (await act("start", { tool: tool.id })) $("toolStatus").textContent = `${tool.name} is starting. The first start can take longer.`;
+      const job = $("job").value;
+      if (await act("start", { tool: tool.id, job })) $("toolStatus").textContent = `${tool.name} is starting${job ? ` with the job ${job}` : ""}. The first start can take longer.`;
     } });
     start.setAttribute("aria-label", `Open ${tool.name}`);
     row.append(start);
@@ -269,6 +280,7 @@ $("form").onsubmit = async (event) => {
   event.preventDefault();
   if (!$("create").disabled && await act("create", { name: $("name").value }, createError)) { tick(); $("cancel").focus(); }
 };
+$("job").onchange = () => { chosenJob = $("job").value; $("toolStatus").textContent = ""; };
 $("addFolder").onclick = () => act("add-folder");
 $("addFiles").onclick = () => act("add-files");
 $("clear").onclick = () => act("clear");
@@ -287,7 +299,11 @@ async function tick() {
       state.task = task;
       if (before === "running" && task?.state !== "running") {
         await act("state");
-        if (task.state === "done") $("name").value = "";
+        if (task.state === "done") {
+          $("name").value = "";
+          chosenJob = task.folder;
+          renderTools();
+        }
         buttons();
       } else renderTask(task);
     }
