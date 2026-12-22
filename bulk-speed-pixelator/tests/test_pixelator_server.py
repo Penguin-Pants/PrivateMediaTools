@@ -1,0 +1,671 @@
+"""Tests for pixelator_server.py (plan 11).
+
+Run: .venv/bin/python -m unittest tests.test_pixelator_server -v
+"""
+import datetime
+import hashlib
+import http.client
+import io
+import json
+import os
+import struct
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import warnings
+from pathlib import Path
+from unittest import mock
+
+warnings.filterwarnings("ignore")
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import jpeglib  # noqa: E402
+import numpy  # noqa: E402
+import piexif  # noqa: E402
+import pillow_heif  # noqa: E402
+from PIL import Image, ImageDraw, ImageOps  # noqa: E402
+
+import face_detection
+import heic_grid
+import make_fixtures as fx  # noqa: E402
+import pixelator_server as ps  # noqa: E402
+
+pillow_heif.register_heif_opener()
+
+FACE_BOX = {"x": 230, "y": 0, "w": 70, "h": 70, "n": 12, "shape": "rect"}
+INVERSE = {6: Image.Transpose.ROTATE_90, 8: Image.Transpose.ROTATE_270, 3: Image.Transpose.ROTATE_180}
+
+
+def stored_mask(box, orientation, stored_size):
+    w, h = stored_size
+    up = (h, w) if orientation in (5, 6, 7, 8) else (w, h)
+    m = Image.new("L", up, 0)
+    ImageDraw.Draw(m).rectangle((box["x"], box["y"], box["x"] + box["w"] - 1, box["y"] + box["h"] - 1), fill=255)
+    if orientation in INVERSE:
+        m = m.transpose(INVERSE[orientation])
+    return numpy.asarray(m) > 0
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def fake_setter(calls):
+    return lambda *args: calls.append(args)
+
+
+def luminance_std(im, box):
+    return float(numpy.asarray(im.convert("L").crop(box), dtype=float).std())
+
+
+def footprint_has(mask, by, bx, fh, fw):
+    return bool(mask[by * fh:(by + 1) * fh, bx * fw:(bx + 1) * fw].any())
+
+
+class DetectionTest(unittest.TestCase):
+    def test_multiple_faces_and_letterbox(self):
+        image = Image.new("RGB", (640, 260))
+        for x in (0, 320):
+            image.paste(fx.cartoon(), (x, 0))
+        with mock.patch("socket.socket.connect", side_effect=AssertionError("network")):
+            boxes = sorted(face_detection.detect(image, 200))
+        self.assertEqual(len(boxes), 2)
+        for (x, y, w, h), center in zip(boxes, (160, 480)):
+            self.assertTrue(0 <= x < center < x+w <= 640)
+            self.assertTrue(0 <= y < 130 < y+h <= 260)
+        self.assertEqual(len(face_detection.detect(image, 1)), 1)
+        self.assertEqual(face_detection.detect(Image.new("RGB", (320, 260)), 200), [])
+
+    def test_small_faces_in_a_phone_photo(self):
+        # Faces about 80 to 600 px wide in a 12 MP photo, both orientations.
+        for size in ((4032, 3024), (3024, 4032)):
+            image = Image.new("RGB", size, (120, 130, 140))
+            placed = []
+            x = 40
+            for width in (160, 240, 400):
+                for y in (60, 1010, size[1] - 420):  # the middle row is near tile edges
+                    face = fx.cartoon().resize((width, width * 260 // 320))
+                    image.paste(face, (x, y))
+                    placed.append((x + width // 2, y + face.height // 2))
+                x += width + 330
+            big = fx.cartoon().resize((1200, 975))
+            image.paste(big, (size[0] - 1240, 1500))
+            placed.append((size[0] - 640, 1987))
+            boxes = face_detection.detect(image, 200)
+            for cx, cy in placed:
+                hits = [b for b in boxes if b[0] < cx < b[0] + b[2] and b[1] < cy < b[1] + b[3]]
+                self.assertTrue(hits, (size, cx, cy))
+            self.assertLessEqual(len(boxes), len(placed) + 2)  # a few extra boxes are accepted (D-023)
+
+    def test_upright_preview_and_manual_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            photo = Path(folder) / "turned.jpg"
+            fx.cartoon().transpose(Image.Transpose.ROTATE_90).save(photo, exif=fx.phone_exif())
+            result = {}
+            ps.display_png(photo, result)
+            self.assertEqual(len(result["faces"]), 1)
+            with mock.patch("face_detection.detect", side_effect=ImportError) as detect:
+                ps.display_png(photo)
+                detect.assert_not_called()
+                preview = ps.display_png(photo, result)
+                self.assertIsNone(result["faces"])
+                self.assertEqual(Image.open(io.BytesIO(preview)).size, (320, 260))
+
+
+class ServerCoreTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+        fx.make_fixtures(self.folder)
+        self.calls = []
+        self.out = self.folder / "pixelated"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def save(self, name, boxes):
+        ps.save_copy(self.folder, name, boxes, setter=fake_setter(self.calls))
+        return self.out / name
+
+    def test_list_images(self):
+        items = {i["name"]: i["type"] for i in ps.list_images(self.folder)}
+        self.assertEqual(items, {"IMG_10.JPG": "jpeg", "IMG_2.jpg": "jpeg", "Zebra.PNG": "png",
+                                 "phone.HEIC": "heif", "rotated_phone.jpeg": "jpeg", "screenshot.png": "png"})
+
+    def test_display_png_is_upright(self):
+        for name in ("rotated_phone.jpeg", "phone.HEIC"):
+            im = Image.open(io.BytesIO(ps.display_png(self.folder / name)))
+            self.assertEqual(im.format, "PNG")
+            self.assertEqual(im.size, (300, 400), name)
+        im = Image.open(io.BytesIO(ps.display_png(self.folder / "rotated_phone.jpeg")))
+        self.assertEqual(im.info.get("icc_profile"), fx.SRGB)
+        pal = Image.new("P", (10, 10), 1)
+        pal.putpalette([255, 0, 0, 0, 255, 0] + [0] * 762)
+        pal.putpixel((0, 0), 0)
+        pal.save(self.folder / "pal.png", transparency=0)
+        im = Image.open(io.BytesIO(ps.display_png(self.folder / "pal.png")))
+        self.assertEqual(im.mode, "RGBA")
+        self.assertEqual(im.getpixel((0, 0))[3], 0)
+        self.assertEqual(im.getpixel((5, 5))[3], 255)
+
+    def test_validate_boxes(self):
+        bad = [
+            [dict(FACE_BOX, shape="star")], [dict(FACE_BOX, n=2)], [dict(FACE_BOX, n=65)],
+            [dict(FACE_BOX, w=0)], [dict(FACE_BOX, x=float("nan"))], "x", [FACE_BOX] * 201,
+        ]
+        for value in bad:
+            with self.assertRaises(ValueError) as ctx:
+                ps.validate_boxes(value)
+            self.assertEqual(str(ctx.exception), "bad boxes")
+        self.assertEqual(ps.validate_boxes([FACE_BOX]), [FACE_BOX])
+
+    def test_pixelation_rule(self):
+        src = numpy.asarray(Image.open(self.folder / "Zebra.PNG"))
+        out = numpy.asarray(Image.open(self.save("Zebra.PNG", [{"x": 10, "y": 10, "w": 120, "h": 60, "n": 12,
+                                                                "shape": "rect"}])))
+        for cy in range(6):
+            for cx in range(12):
+                cell = out[10 + cy * 10:20 + cy * 10, 10 + cx * 10:20 + cx * 10].reshape(-1, 3)
+                self.assertEqual(len(numpy.unique(cell, axis=0)), 1, (cx, cy))
+        mask = numpy.zeros(src.shape[:2], bool)
+        mask[10:70, 10:130] = True
+        self.assertTrue((out[~mask] == src[~mask]).all())
+
+    def test_ellipse_corner_untouched(self):
+        src = numpy.asarray(Image.open(self.folder / "Zebra.PNG")).astype(int)
+        out = numpy.asarray(Image.open(self.save("Zebra.PNG", [{"x": 10, "y": 10, "w": 120, "h": 60, "n": 12,
+                                                                "shape": "ellipse"}]))).astype(int)
+        self.assertTrue((out[10, 10] == src[10, 10]).all())
+        cell = src[40:50, 70:80].reshape(-1, 3).mean(axis=0)
+        self.assertTrue((abs(out[40, 70] - cell) <= 2).all(), (out[40, 70], cell))
+
+    def test_jpeg_untouched_blocks_identical(self):
+        out = self.save("rotated_phone.jpeg", [FACE_BOX])
+        a = jpeglib.read_dct(str(self.folder / "rotated_phone.jpeg"))
+        b = jpeglib.read_dct(str(out))
+        self.assertTrue((a.qt == b.qt).all())
+        self.assertEqual(a.samp_factor.tolist(), b.samp_factor.tolist())
+        mask = stored_mask(FACE_BOX, 6, (400, 300))
+        mask = numpy.pad(mask, ((0, 16), (0, 16)))
+        vmax, hmax = a.samp_factor[:, 0].max(), a.samp_factor[:, 1].max()
+        changed_y = False
+        for ci, comp in enumerate(("Y", "Cb", "Cr")):
+            fh = 8 * vmax // a.samp_factor[ci][0]
+            fw = 8 * hmax // a.samp_factor[ci][1]
+            ca, cb = getattr(a, comp), getattr(b, comp)
+            for by in range(ca.shape[0]):
+                for bx in range(ca.shape[1]):
+                    same = (ca[by, bx] == cb[by, bx]).all()
+                    if not footprint_has(mask, by, bx, fh, fw):
+                        self.assertTrue(same, (comp, by, bx))
+                    elif comp == "Y" and not same:
+                        changed_y = True
+        self.assertTrue(changed_y)
+        sa = numpy.asarray(Image.open(self.folder / "rotated_phone.jpeg")).astype(int)
+        sb = numpy.asarray(Image.open(out)).astype(int)
+        m = stored_mask(FACE_BOX, 6, (400, 300))
+        far = numpy.ones_like(m)
+        ys, xs = numpy.nonzero(m)
+        far[max(0, ys.min() - 16):ys.max() + 17, max(0, xs.min() - 16):xs.max() + 17] = False
+        self.assertTrue((sa[far] == sb[far]).all())
+
+    def test_jpeg_metadata_unchanged(self):
+        out = self.save("rotated_phone.jpeg", [FACE_BOX])
+        src_b, out_b = (self.folder / "rotated_phone.jpeg").read_bytes(), out.read_bytes()
+
+        def kept(segs):
+            return [(m, p) for m, p in segs if (0xE0 <= m <= 0xEF or m == 0xFE)
+                    and not (m == 0xE1 and (p.startswith(b"Exif\0\0") or p.startswith(b"http://ns.adobe.com/xap/1.0/")))
+                    and m != 0xED]
+        self.assertEqual(kept(fx.jpeg_segments(src_b)), kept(fx.jpeg_segments(out_b)))
+        markers = [m for m, _ in fx.jpeg_segments(out_b) if 0xE0 <= m <= 0xEF or m == 0xFE]
+        self.assertEqual(markers, [m for m, _ in fx.jpeg_segments(src_b) if 0xE0 <= m <= 0xEF or m == 0xFE])
+        self.assertIn((0xFE, b"keep me"), fx.jpeg_segments(out_b))
+        ea = piexif.load(Image.open(self.folder / "rotated_phone.jpeg").info["exif"])
+        eb = piexif.load(Image.open(out).info["exif"])
+        self.assertEqual(ea["0th"], eb["0th"])
+        self.assertEqual(eb["0th"][piexif.ImageIFD.Orientation], 6)
+        self.assertEqual(ea["GPS"], eb["GPS"])
+        ea["Exif"].pop(37500), eb["Exif"].pop(37500)
+        self.assertEqual(ea["Exif"], eb["Exif"])
+        ta, tb = Image.open(io.BytesIO(ea["thumbnail"])), Image.open(io.BytesIO(eb["thumbnail"]))
+        self.assertEqual(ta.size, tb.size)
+        self.assertNotEqual(ea["thumbnail"], eb["thumbnail"])
+
+    def test_jpeg_444_kept(self):
+        out = self.save("IMG_2.jpg", [{"x": 100, "y": 100, "w": 100, "h": 100, "n": 12, "shape": "rect"}])
+        self.assertEqual(jpeglib.read_dct(str(out)).samp_factor.tolist(), [[1, 1], [1, 1], [1, 1]])
+
+    def test_exif_without_thumbnail_byte_identical(self):
+        out = self.save("IMG_10.JPG", [{"x": 100, "y": 100, "w": 100, "h": 100, "n": 12, "shape": "rect"}])
+
+        def exif(data):
+            return [p for m, p in fx.jpeg_segments(data) if m == 0xE1 and p.startswith(b"Exif\0\0")]
+        self.assertEqual(exif((self.folder / "IMG_10.JPG").read_bytes()), exif(out.read_bytes()))
+        self.assertEqual(len(exif(out.read_bytes())), 1)
+
+    def test_exif_too_long_drops_thumbnail_first(self):
+        big = b"TESTMAKER\0" + b"M" * (64000 - 10)
+        fx.make_rotated_jpeg(self.folder / "rotated_phone.jpeg", makernote=big)
+        out = self.save("rotated_phone.jpeg", [FACE_BOX])
+        d = piexif.load(Image.open(out).info["exif"])
+        self.assertFalse(d["thumbnail"])
+        self.assertEqual(d["Exif"][37500], big)
+
+    def test_embedded_previews_neutralized(self):
+        out = self.save("rotated_phone.jpeg", [FACE_BOX])
+        note = piexif.load(Image.open(out).info["exif"])["Exif"][37500]
+        self.assertEqual(len(note), len(fx.MAKERNOTE))
+        self.assertNotIn(b"\xff\xd8\xff", note)
+        self.assertEqual(note[:30], fx.MAKERNOTE[:30])
+        self.assertEqual(note[-10:], fx.MAKERNOTE[-10:])
+        segs = fx.jpeg_segments(out.read_bytes())
+        xmp = [p for m, p in segs if m == 0xE1 and p.startswith(b"http://ns.adobe.com/xap/1.0/")][0]
+        self.assertNotIn(b"xmp:Thumbnails", xmp)
+        self.assertIn(b'xmp:Rating="5"', xmp)
+        app13 = [p for m, p in segs if m == 0xED][0]
+        self.assertIn(fx.resource(0x0404, b"IPTC-TEST"), app13)
+        self.assertNotIn(b"8BIM\x04\x0c", app13)
+
+    def test_app0_thumbnails_removed(self):
+        src = self.folder / "IMG_2.jpg"
+        segs = fx.jpeg_segments(src.read_bytes())
+        self.assertTrue(segs[0][1].startswith(b"JFIF\0"))
+        thumb = bytes(range(256)) * 3  # 16 x 16 RGB thumbnail
+        jfif = segs[0][1][:12] + bytes([16, 16]) + thumb
+        jfxx = b"JFXX\0\x10" + fx.TINY_JPEG
+        data = src.read_bytes()
+        first_end = 2 + 4 + len(segs[0][1])  # SOI + marker + length + payload
+        data = data[:2] + fx.segment(0xE0, jfif) + fx.segment(0xE0, jfxx) + data[first_end:]
+        src.write_bytes(data)
+        out = self.save("IMG_2.jpg", [{"x": 100, "y": 100, "w": 100, "h": 100, "n": 12, "shape": "rect"}])
+        app0 = [p for m, p in fx.jpeg_segments(out.read_bytes()) if m == 0xE0]
+        self.assertEqual(app0, [segs[0][1][:12] + b"\0\0"])
+        self.assertEqual(out.read_bytes().count(b"\xff\xd8\xff"), 1)
+
+    def test_metadata_after_first_scan_kept(self):
+        src = self.folder / "rotated_phone.jpeg"
+        data = src.read_bytes()
+        _, sos = ps.jpeg_segments(data)
+        cut = data.index(b"\xff\xc4", sos)  # a table between progressive scans
+        late = fx.segment(0xE0, b"JFXX\0\x10" + fx.TINY_JPEG) + fx.segment(0xFE, b"between scans")
+        end = data.rindex(b"\xff\xd9")
+        data = data[:cut] + late + data[cut:end] + fx.segment(0xFE, b"(c) owner") + data[end:]
+        src.write_bytes(data)
+        Image.open(src).load()
+        out = self.save("rotated_phone.jpeg", [FACE_BOX]).read_bytes()
+        self.assertIn(fx.segment(0xFE, b"between scans"), out)
+        self.assertTrue(out.endswith(fx.segment(0xFE, b"(c) owner") + b"\xff\xd9"))
+        self.assertNotIn(b"JFXX", out)
+        self.assertNotIn(fx.TINY_JPEG, out)
+        Image.open(io.BytesIO(out)).load()
+
+    def test_late_exif_sanitized(self):
+        src = self.folder / "rotated_phone.jpeg"
+        data = src.read_bytes()
+        segs, sos = ps.jpeg_segments(data)
+        _, exif, start, end = next(s for s in segs if s[0] == 0xE1 and s[1].startswith(b"Exif\0\0"))
+        thumb = piexif.load(exif)["thumbnail"]
+        self.assertTrue(thumb)
+        data = data[:start] + data[end:]
+        cut = data.index(b"\xff\xc4", sos - (end - start))  # a table between progressive scans
+        data = data[:cut] + fx.segment(0xE1, exif) + data[cut:]
+        src.write_bytes(data)
+        out = self.save("rotated_phone.jpeg", [FACE_BOX]).read_bytes()
+        self.assertNotIn(thumb, out)
+        self.assertNotIn(fx.TINY_JPEG, out)
+        self.assertEqual(out.count(b"Exif\0\0"), 1)
+
+    def test_gain_map_dropped(self):
+        fx.make_gain_map_jpeg(self.folder / "ultra_hdr.jpg")
+        out = self.save("ultra_hdr.jpg", [{"x": 10, "y": 10, "w": 50, "h": 50, "n": 12, "shape": "rect"}])
+        data = out.read_bytes()
+        segs = fx.jpeg_segments(data)
+        self.assertFalse([p for m, p in segs if m == 0xE2 and p.startswith(b"MPF\0")])
+        self.assertFalse([p for m, p in segs if m == 0xE1 and p.startswith(b"http://ns.adobe.com/xmp/extension/\0")])
+        self.assertTrue(data.endswith(b"\xff\xd9"))
+        self.assertEqual(data.count(b"\xff\xd8\xff"), 1)
+
+    def test_untiled_heic_size_and_metadata(self):
+        out = self.save("phone.HEIC", [FACE_BOX])
+        a, b = Image.open(self.folder / "phone.HEIC"), Image.open(out)
+        self.assertEqual(b.format, "HEIF")
+        self.assertEqual(b.size, (300, 400))
+        ratio = out.stat().st_size / (self.folder / "phone.HEIC").stat().st_size
+        self.assertTrue(0.85 < ratio < 1.15, ratio)
+        self.assertLess(luminance_std(b, (240, 0, 300, 60)), luminance_std(a, (240, 0, 300, 60)) / 2)
+        self.assertEqual(b.info["xmp"], fx.XMP_PACKET)
+        d = piexif.load(b.info["exif"])
+        self.assertEqual(d["0th"][piexif.ImageIFD.Make], b"LEAKMAKE")
+        self.assertEqual(d["0th"][piexif.ImageIFD.Orientation], 1)
+        self.assertEqual(d["GPS"][piexif.GPSIFD.GPSLatitudeRef], b"N")
+        self.assertEqual(b.info["thumbnails"], [96])
+        ha, hb = pillow_heif.open_heif(self.folder / "phone.HEIC"), pillow_heif.open_heif(out)
+        ta = numpy.asarray(ha[0].get_thumbnail(0).to_pillow())
+        tb = numpy.asarray(hb[0].get_thumbnail(0).to_pillow())
+        self.assertFalse(numpy.array_equal(ta, tb))
+        self.assertFalse(hb.info.get("depth_images"))
+        self.assertFalse(hb.info.get("aux"))
+
+    def test_rotated_heic_grid_preserves_untouched_tiles_and_dates(self):
+        src = self.folder / "grid.heic"
+        image = fx.add_face(fx.noise(1024, 768, numpy.random.default_rng(42)), 0, 0)
+        image.save(src, tile_size=512, quality=55, exif=fx.phone_exif(),
+                   xmp=fx.XMP_PACKET, thumbnails=[96])
+        original = src.read_bytes()
+        # A clockwise rotation puts the top-left checkerboard at the top right.
+        out = self.save(src.name, [dict(FACE_BOX, x=698)])
+        data = out.read_bytes()
+        self.assertEqual(original, src.read_bytes())
+        self.assertTrue(0.85 < len(data) / len(original) < 1.15)
+        before = heic_grid.grid(original)[4]
+        after = heic_grid.grid(data)[4]
+        self.assertEqual(len(after), 4)
+        self.assertNotIn(bytes(before[0][0]), data)
+        for i in (1, 2, 3):
+            self.assertEqual(before[i][0], after[i][0])
+        with Image.open(src) as a, Image.open(out) as b:
+            self.assertEqual(b.size, (768, 1024))
+            self.assertEqual(b.info["xmp"], fx.XMP_PACKET)
+            self.assertEqual(b.info["thumbnails"], [96])
+            old, new = (piexif.load(im.info["exif"]) for im in (a, b))
+            for key in ("0th", "Exif", "GPS"):
+                self.assertEqual(old[key], new[key])
+            self.assertNotEqual(old["thumbnail"], new["thumbnail"])
+            area = (708, 0, 768, 60)
+            self.assertLess(luminance_std(b, area), luminance_std(a, area) / 2)
+            numpy.testing.assert_array_equal(numpy.asarray(a)[512:], numpy.asarray(b)[512:])
+        taken = ps.date_taken_ns(src)
+        self.assertIsNotNone(taken)
+        self.assertEqual(self.calls[-1], (out, taken, taken, taken))
+
+    def test_heic_box_crosses_grid_boundary(self):
+        src = self.folder / "wide.heic"
+        image = fx.add_face(fx.noise(768, 256, numpy.random.default_rng(8)), 226, 0)
+        image.save(src, tile_size=256, quality=55)
+        out = self.save(src.name, [dict(FACE_BOX, x=221)])
+        before = heic_grid.grid(src.read_bytes())[4]
+        after = heic_grid.grid(out.read_bytes())[4]
+        self.assertEqual([a[0] == b[0] for a, b in zip(before, after)], [False, False, True])
+        with Image.open(src) as a, Image.open(out) as b:
+            for area in ((226, 0, 256, 60), (256, 0, 286, 60)):
+                self.assertLess(luminance_std(b, area), luminance_std(a, area) / 2)
+
+    def test_heic_nclx_kept(self):
+        im = fx.add_face(fx.noise(400, 300, numpy.random.default_rng(5)))
+        im.save(self.folder / "p3.heic", quality=90, color_primaries=12, transfer_characteristics=13,
+                matrix_coefficients=6, full_range_flag=1)
+        src = Image.open(self.folder / "p3.heic").info
+        self.assertFalse(src.get("icc_profile"))
+        self.assertEqual(src["nclx_profile"]["color_primaries"], 12)
+        out = self.save("p3.heic", [FACE_BOX])
+        nclx = Image.open(out).info["nclx_profile"]
+        self.assertEqual((nclx["color_primaries"], nclx["transfer_characteristics"]), (12, 13))
+        self.assertEqual((nclx["matrix_coefficients"], nclx["full_range_flag"]), (6, 1))
+
+    def test_png_chunks_kept(self):
+        box = {"x": 100, "y": 100, "w": 120, "h": 80, "n": 12, "shape": "rect"}
+        out = self.save("screenshot.png", [box])
+        ca = fx.png_chunks((self.folder / "screenshot.png").read_bytes())
+        cb = fx.png_chunks(out.read_bytes())
+
+        def types(chunks):
+            t = []
+            for c, _ in chunks:
+                if not (c == b"IDAT" and t and t[-1] == b"IDAT"):
+                    t.append(c)
+            return t
+        self.assertEqual(types(ca), types(cb))
+        for kind in (b"tEXt", b"pHYs"):
+            self.assertEqual([d for c, d in ca if c == kind], [d for c, d in cb if c == kind])
+        a, b = Image.open(self.folder / "screenshot.png"), Image.open(out)
+        self.assertEqual(b.mode, "RGBA")
+        sa, sb = numpy.asarray(a), numpy.asarray(b)
+        mask = numpy.zeros(sa.shape[:2], bool)
+        mask[100:180, 100:220] = True
+        self.assertTrue((sa[~mask] == sb[~mask]).all())
+        self.assertTrue((sb[mask][:, 3] == 128).all())
+
+    def test_unsupported_types_refused(self):
+        Image.new("P", (20, 20)).save(self.folder / "pal.png")
+        Image.new("I;16", (20, 20)).save(self.folder / "deep.png")
+        for name in ("pal.png", "deep.png"):
+            with self.assertRaises(ValueError) as ctx:
+                self.save(name, [{"x": 1, "y": 1, "w": 10, "h": 10, "n": 3, "shape": "rect"}])
+            self.assertTrue(str(ctx.exception).startswith("This PNG type is not supported"), str(ctx.exception))
+            self.assertFalse((self.out / name).exists())
+
+    def test_original_unchanged(self):
+        names = [i["name"] for i in ps.list_images(self.folder)]
+        before = {n: sha(self.folder / n) for n in names}
+        for n in names:
+            self.save(n, [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}])
+        self.assertEqual(before, {n: sha(self.folder / n) for n in names})
+
+    def test_animated_png_refused(self):
+        frames = [Image.new("RGBA", (20, 20), (255, 0, 0, 255)), Image.new("RGBA", (20, 20), (0, 255, 0, 255))]
+        frames[0].save(self.folder / "anim.png", save_all=True, append_images=[frames[1]])
+        with self.assertRaises(ValueError) as ctx:
+            self.save("anim.png", [{"x": 1, "y": 1, "w": 10, "h": 10, "n": 3, "shape": "rect"}])
+        self.assertTrue(str(ctx.exception).startswith("Animated PNG files are not supported"))
+        self.assertFalse((self.out / "anim.png").exists())
+
+    def test_png_orientation(self):
+        im = fx.add_face(fx.noise(400, 300, numpy.random.default_rng(3)))
+        ex = Image.Exif()
+        ex[0x0112] = 6
+        im.save(self.folder / "turned.png", exif=ex.tobytes())
+        out = self.save("turned.png", [FACE_BOX])
+        sa = numpy.asarray(Image.open(self.folder / "turned.png"))
+        sb = numpy.asarray(Image.open(out))
+        mask = stored_mask(FACE_BOX, 6, (400, 300))
+        self.assertTrue((sa[~mask] == sb[~mask]).all())
+        self.assertLess(luminance_std(Image.open(out), (0, 0, 60, 60)),
+                        luminance_std(Image.open(self.folder / "turned.png"), (0, 0, 60, 60)) / 2)
+        self.assertEqual(Image.open(out).getexif().get(0x0112), 6)
+
+    def test_overlapping_boxes(self):
+        boxes = [{"x": 200, "y": 100, "w": 64, "h": 64, "n": 8, "shape": "rect"},
+                 {"x": 220, "y": 120, "w": 64, "h": 64, "n": 8, "shape": "ellipse"}]
+        out = self.save("rotated_phone.jpeg", boxes)
+        a = ImageOps.exif_transpose(Image.open(self.folder / "rotated_phone.jpeg"))
+        b = ImageOps.exif_transpose(Image.open(out))
+        for xy in ((204, 104), (222, 122)):
+            diff = numpy.abs(numpy.array(a.getpixel(xy), int) - numpy.array(b.getpixel(xy), int))
+            self.assertGreater(diff.max(), 8, xy)
+
+    def test_xmp_other_prefix(self):
+        xmp = fx.XMP_THUMB.replace(b"xmp:", b"xap:").replace(b"xmlns:xmp", b"xmlns:xap")
+        out = ps.strip_xmp_thumbnails(xmp)
+        self.assertNotIn(b"xap:Thumbnails", out)
+        self.assertIn(b'xap:Rating="5"', out)
+
+    def test_xmp_default_namespace(self):
+        xmp = (b'<rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="5">'
+               b'<Thumbnails xmlns="http://ns.adobe.com/xap/1.0/"><rdf:Alt><rdf:li>FACE</rdf:li></rdf:Alt></Thumbnails>'
+               b'<Thumbnails xmlns="http://ns.adobe.com/xap/1.0/"/></rdf:Description>')
+        out = ps.strip_xmp_thumbnails(xmp)
+        self.assertNotIn(b"Thumbnails", out)
+        self.assertNotIn(b"FACE", out)
+        self.assertIn(b'xmp:Rating="5"', out)
+
+    def test_long_file_name(self):
+        name = "a" * 246 + ".png"  # 250 bytes: the old ".<name>.partial" was 259
+        fx.noise(40, 40, numpy.random.default_rng(5)).save(self.folder / name)
+        out = self.save(name, [{"x": 5, "y": 5, "w": 20, "h": 20, "n": 3, "shape": "rect"}])
+        self.assertTrue(out.is_file())
+        self.assertEqual([p.name for p in self.out.iterdir()], [name])
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
+    def test_output_link_refused(self):
+        before = sha(self.folder / "IMG_2.jpg")
+        os.symlink(self.folder, self.out)
+        box = [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]
+        with self.assertRaises(ValueError) as ctx:
+            self.save("IMG_2.jpg", box)
+        self.assertEqual(str(ctx.exception), "The pixelated folder must be a normal subfolder.")
+        self.assertEqual(sha(self.folder / "IMG_2.jpg"), before)
+        os.unlink(self.out)
+        self.out.mkdir()
+        os.symlink(os.path.join("..", "IMG_2.jpg"), self.out / ".IMG_2.jpg.partial")
+        self.save("IMG_2.jpg", box)
+        self.assertEqual(sha(self.folder / "IMG_2.jpg"), before)
+        self.assertTrue((self.out / "IMG_2.jpg").is_file())
+
+    def test_failed_encode_leaves_no_file(self):
+        with mock.patch.object(ps, "encode_copy", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.save("IMG_2.jpg", [FACE_BOX])
+        self.assertFalse((self.out / "IMG_2.jpg").exists())
+        self.assertFalse(list(self.out.glob(".partial-*")) if self.out.exists() else [])
+
+    def test_dates_copied(self):
+        src = self.folder / "IMG_2.jpg"
+        old = time.time() - 30 * 86400
+        os.utime(src, (old, old))
+        box = [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]
+        ps.save_copy(self.folder, "IMG_2.jpg", box)
+        self.assertEqual((self.out / "IMG_2.jpg").stat().st_mtime_ns, src.stat().st_mtime_ns)
+        self.save("IMG_2.jpg", box)
+        st = src.stat()
+        self.assertEqual(self.calls[-1], (self.out / "IMG_2.jpg", ps.created_ns(st), st.st_atime_ns, st.st_mtime_ns))
+
+    def test_dates_from_date_taken(self):
+        box = [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]
+        self.save("rotated_phone.jpeg", box)  # 2024:05:06 07:08:09 with offset +02:00
+        taken = int(datetime.datetime(2024, 5, 6, 5, 8, 9, tzinfo=datetime.timezone.utc).timestamp()) * 10**9
+        self.assertEqual(self.calls[-1], (self.out / "rotated_phone.jpeg", taken, taken, taken))
+        self.save("IMG_10.JPG", box)  # 2024:05:06 07:08:09 without offset: local time
+        local = int(datetime.datetime(2024, 5, 6, 7, 8, 9).timestamp()) * 10**9
+        self.assertEqual(self.calls[-1], (self.out / "IMG_10.JPG", local, local, local))
+        self.save("phone.HEIC", box)
+        self.assertEqual(self.calls[-1][1:], (taken, taken, taken))
+
+    def test_heic_filesystem_date_taken(self):
+        src = self.folder / "phone.HEIC"
+        taken = ps.date_taken_ns(src)
+        ps.save_copy(self.folder, src.name, [FACE_BOX])
+        st = (self.out / src.name).stat()
+        self.assertEqual(st.st_mtime_ns, taken)
+        if os.name == "nt" or sys.platform == "darwin":
+            self.assertEqual(ps.created_ns(st), taken)
+
+    def test_macos_birth_time_arguments(self):
+        with mock.patch("ctypes.CDLL") as libc, mock.patch("os.utime") as utime:
+            setter = libc.return_value.setattrlist
+            setter.return_value = 0
+            ps.set_macos_times("photo", 12345678901, 2, 3)
+            utime.assert_called_once_with("photo", ns=(2, 3))
+            setter.assert_called_once_with(b"photo", struct.pack("=HH5I", 5, 0, 512, 0, 0, 0, 0),
+                                           struct.pack("=qq", 12, 345678901), 16, 0)
+
+    def test_date_taken_parsing(self):
+        utc = datetime.timezone.utc
+        self.assertEqual(ps.parse_date_taken("2024:05:06 07:08:09", "-05:30", "25"),
+                         int(datetime.datetime(2024, 5, 6, 12, 38, 9, tzinfo=utc).timestamp()) * 10**9 + 250_000_000)
+        for bad in ("", "0000:00:00 00:00:00", "    :  :     :  :  ", "2024:13:40 99:00:00", "garbage"):
+            self.assertIsNone(ps.parse_date_taken(bad, None, None))
+        local = int(datetime.datetime(2024, 5, 6, 7, 8, 9).timestamp()) * 10**9
+        for bad_offset in ("bad", "+24:00", "-99:99", "+05:60"):
+            self.assertEqual(ps.parse_date_taken("2024:05:06 07:08:09", bad_offset, None), local)
+
+    def test_filetime_conversion(self):
+        self.assertEqual(ps.to_filetime(0), 116_444_736_000_000_000)
+        self.assertEqual(ps.to_filetime(1_000_000_000), 116_444_736_010_000_000)
+
+
+class HttpTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)
+        fx.make_fixtures(self.folder)
+        self.server = ps.make_server(pick=str(self.folder), port=0)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None, headers=None, host=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        conn.putrequest(method, path, skip_host=True)
+        conn.putheader("Host", host or f"127.0.0.1:{self.port}")
+        for k, v in (headers or {}).items():
+            conn.putheader(k, v)
+        data = body.encode() if isinstance(body, str) else body
+        conn.putheader("Content-Length", str(len(data or b"")))
+        conn.endheaders(data)
+        res = conn.getresponse()
+        out = (res.status, dict(res.getheaders()), res.read())
+        conn.close()
+        return out
+
+    def token(self):
+        return {"X-Pixelator-Token": self.server.token}
+
+    def test_requires_token(self):
+        self.assertEqual(self.request("POST", "/api/pick")[0], 401)
+
+    def test_rejects_foreign_host(self):
+        self.assertEqual(self.request("POST", "/api/pick", host="evil.example")[0], 403)
+
+    def test_serves_page(self):
+        status, headers, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+        self.assertIn(b"Bulk Speed Pixelator", body)
+        self.assertEqual(self.request("GET", "/keep_dates.py")[0], 404)
+
+    def test_stale_session_rejected(self):
+        first = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])["session"]
+        second = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])["session"]
+        self.assertNotEqual(first, second)
+        box = json.dumps({"boxes": [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]})
+        status, _, _ = self.request("POST", f"/api/save?name=IMG_2.jpg&session={first}", body=box,
+                                    headers={**self.token(), "Content-Type": "application/json"})
+        self.assertEqual(status, 409)
+        self.assertFalse((self.folder / "pixelated" / "IMG_2.jpg").exists())
+        self.assertEqual(self.request("GET", f"/api/image?name=IMG_2.jpg&session={first}", headers=self.token())[0], 409)
+        self.assertEqual(self.request("GET", f"/api/image?name=IMG_2.jpg&session={second}", headers=self.token())[0], 200)
+
+    def test_save_keeps_folder_of_its_session(self):
+        other = Path(self.tmp.name) / "other"
+        fx.make_fixtures(other)
+        first = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])["session"]
+        self.server.save_delay = 1.0
+        box = json.dumps({"boxes": [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]})
+        result = {}
+
+        def save():
+            result["status"] = self.request("POST", f"/api/save?name=IMG_2.jpg&session={first}", body=box,
+                                            headers={**self.token(), "Content-Type": "application/json"})[0]
+        worker = threading.Thread(target=save)
+        worker.start()
+        time.sleep(0.3)  # the save is validated and waiting
+        self.server.pick_path = str(other)
+        self.assertEqual(self.request("POST", "/api/pick", headers=self.token())[0], 200)
+        worker.join()
+        self.assertEqual(result["status"], 200)
+        self.assertTrue((self.folder / "pixelated" / "IMG_2.jpg").exists())
+        self.assertFalse((other / "pixelated").exists())
+
+    def test_save_rejects_bad_body(self):
+        status, _, body = self.request("POST", "/api/pick", headers=self.token())
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(body)["files"]), 6)
+        session = json.loads(body)["session"]
+        status, _, body = self.request("POST", f"/api/save?name=IMG_2.jpg&session={session}", body='{"boxes": "x"}',
+                                       headers={**self.token(), "Content-Type": "application/json"})
+        self.assertEqual(status, 400)
+        self.assertEqual(json.loads(body), {"error": "bad boxes"})
+
+
+if __name__ == "__main__":
+    unittest.main()

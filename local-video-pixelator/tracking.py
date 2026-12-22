@@ -1,0 +1,473 @@
+"""Boxes are normalized to the upright preview. Frame indices are inclusive."""
+
+from collections import deque
+from dataclasses import dataclass
+from math import hypot
+
+import cv2
+import numpy as np
+
+HOLD = 4
+GAP_SECONDS = 2.0
+
+
+def upright(frame, turns):
+    return np.ascontiguousarray(np.rot90(frame.to_ndarray(format="rgb24"), turns))
+
+
+def raw_box(box, turns):
+    x, y, w, h = box
+    for _ in range(turns % 4):
+        x, y, w, h = 1 - y - h, x, h, w
+    return x, y, w, h
+
+
+def pad(box):
+    x, y, w, h = box
+    left, top = max(0, x - 0.24 * w), max(0, y - 0.38 * h)
+    return left, top, min(1, x + 1.24 * w) - left, min(1, y + 1.24 * h) - top
+
+
+def distance(a, b):
+    x, y, w, h = a
+    X, Y, W, H = b
+    return hypot(
+        (x + w / 2 - X - W / 2) / max(w, W), (y + h / 2 - Y - H / 2) / max(h, H)
+    )
+
+
+def tracking_image(rgb):
+    scale = min(1.0, 720 / max(rgb.shape[:2]))
+    if scale < 1:
+        rgb = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+
+
+def region(gray, box):
+    height, width = gray.shape
+    x, y, w, h = box
+    return (
+        max(0, round(x * width)),
+        max(0, round(y * height)),
+        min(width, round((x + w) * width)),
+        min(height, round((y + h) * height)),
+    )
+
+
+def follow(previous, current, box):
+    """Estimate translation and zoom from features that survive a round trip."""
+    x0, y0, x1, y1 = region(previous, box)
+    if min(x1 - x0, y1 - y0) < 6:
+        return None
+    corners = cv2.goodFeaturesToTrack(previous[y0:y1, x0:x1], 40, 0.015, 3)
+    if corners is None or len(corners) < 4:
+        return None
+    corners += np.float32([x0, y0])
+    moved, ok, err = cv2.calcOpticalFlowPyrLK(
+        previous, current, corners, None, maxLevel=3
+    )
+    back, valid, _ = cv2.calcOpticalFlowPyrLK(
+        current, previous, moved, None, maxLevel=3
+    )
+    good = (ok & valid).ravel().astype(bool) & (err.ravel() < 28)
+    good &= np.linalg.norm((back - corners).reshape(-1, 2), axis=1) < 1.5
+    if good.sum() < max(4, len(corners) * 0.4):
+        return None
+    matrix, inliers = cv2.estimateAffinePartial2D(
+        corners[good], moved[good], ransacReprojThreshold=2
+    )
+    if matrix is None or inliers.sum() < max(4, good.sum() * 0.6):
+        return None
+    scale = hypot(matrix[0, 0], matrix[1, 0])
+    if not 0.82 <= scale <= 1.22:
+        return None
+    x, y, w, h = box
+    height, width = current.shape
+    cx, cy = matrix @ [(x + w / 2) * width, (y + h / 2) * height, 1]
+    result = (
+        cx / width - w * scale / 2,
+        cy / height - h * scale / 2,
+        w * scale,
+        h * scale,
+    )
+    if not (0 <= cx < width and 0 <= cy < height) or distance(box, result) > 1:
+        return None
+    return result
+
+
+def match_patch(previous, current, box):
+    """Try local template matching when too few corners survive optical flow."""
+    x0, y0, x1, y1 = region(previous, box)
+    w, h = x1 - x0, y1 - y0
+    if min(w, h) < 6:
+        return None
+    patch = previous[y0:y1, x0:x1]
+    if patch.std() < 6:
+        return None
+    left, top = max(0, x0 - w), max(0, y0 - h)
+    area = current[top : y1 + h, left : x1 + w]
+    scores = cv2.matchTemplate(area, patch, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < 0.8:
+        return None
+    return (
+        box[0] + (x + left - x0) / current.shape[1],
+        box[1] + (y + top - y0) / current.shape[0],
+        *box[2:],
+    )
+
+
+def appearance(gray, box):
+    if gray is None:
+        return None
+    lft, top, right, bottom = region(gray, box)
+    if min(right - lft, bottom - top) < 6:
+        return None
+    return cv2.resize(
+        gray[top:bottom, lft:right], (8, 8), interpolation=cv2.INTER_AREA
+    ).astype(np.float32)
+
+
+def overlap(a, b):
+    x, y, w, h = a
+    u, v, s, t = b
+    area = max(0, min(x + w, u + s) - max(x, u)) * max(0, min(y + h, v + t) - max(y, v))
+    return area / (w * h + s * t - area)
+
+
+def assign(costs):
+    """Rectangular Hungarian assignment. Each row has an unmatched column."""
+    if not costs:
+        return {}
+    n, m = len(costs), len(costs[0])
+    rows = [row + [1.65] * n for row in costs]
+    u, v = [0.0] * (n + 1), [0.0] * (m + n + 1)
+    owner = [0] * len(v)
+    parent = [0] * len(v)
+    for i in range(1, n + 1):
+        owner[0] = i
+        j = 0
+        used = set()
+        slack = [float("inf")] * len(v)
+        while owner[j]:
+            used.add(j)
+            r = owner[j]
+            for k, value in enumerate(rows[r - 1], 1):
+                if k not in used and value - u[r] - v[k] < slack[k]:
+                    slack[k] = value - u[r] - v[k]
+                    parent[k] = j
+            delta, next_j = min(
+                (slack[k], k) for k in range(1, len(v)) if k not in used
+            )
+            for k in range(len(v)):
+                if k in used:
+                    u[owner[k]] += delta
+                    v[k] -= delta
+                else:
+                    slack[k] -= delta
+            j = next_j
+        while j:
+            owner[j] = owner[parent[j]]
+            j = parent[j]
+    return {owner[j] - 1: j - 1 for j in range(1, m + 1) if owner[j]}
+
+
+@dataclass
+class Active:
+    box: tuple
+    confirmed: int
+    time: float
+    anchor: tuple
+    detected: float
+    look: np.ndarray | None
+    velocity: tuple = (0.0, 0.0)
+
+
+class Tracker:
+    def __init__(self):
+        self.tracks = []
+        self.active = {}
+        self.history = deque(maxlen=96)
+        self.scene_start = 0
+        self.times = {}
+        self.issues = []
+        self.latest = {}
+
+    def warn(self, k, start, end, reason, evidence):
+        last = self.latest.get((k, reason))
+        if last and last["end"] + 1 >= start:
+            last["end"] = max(last["end"], end)
+            return
+        issue = {
+            "track": k,
+            "start": start,
+            "end": end,
+            "reason": reason,
+            "evidence": evidence,
+        }
+        self.latest[k, reason] = issue
+        self.issues.append(issue)
+
+    def _start(self, i, box, now):
+        k = len(self.tracks)
+        track = {i: pad(box)}
+        # Walk back from a late first detection without retaining the whole video.
+        last = box
+        if self.history:
+            current = self.history[-1][2]
+            for n, _, previous in reversed(list(self.history)[:-1]):
+                last = follow(current, previous, last) or match_patch(
+                    current, previous, last
+                )
+                if last is None:
+                    break
+                track[n] = pad(last)
+                current = previous
+        first = min(track)
+        for n in range(max(self.scene_start, first - HOLD), first):
+            track[n] = track[first]
+        self.tracks.append(dict(sorted(track.items())))
+        if min(track) < i:
+            self.warn(k, min(track), i - 1, "Late first detection", "backward estimate")
+        self.active[k] = Active(
+            box,
+            i,
+            now,
+            box,
+            now,
+            appearance(self.history[-1][2] if self.history else None, box),
+        )
+
+    def add(self, i, boxes, gray=None, seconds=None):
+        now = seconds if seconds is not None else i / 30
+        previous = self.history[-1][2] if self.history else None
+        if previous is not None and (
+            gray is None
+            or previous.shape != gray.shape
+            or cv2.mean(cv2.absdiff(previous, gray))[0] > 60
+        ):
+            for k in self.active:
+                self.warn(k, i, i, "Scene changed", "cut")
+            self.history.clear()
+            self.active.clear()
+            self.scene_start = i
+        if gray is not None:
+            self.history.append((i, now, gray))
+            while self.history and now - self.history[0][1] > GAP_SECONDS:
+                self.history.popleft()
+        # A VFR frame can occupy most of the gap. Weight interpolation by PTS.
+        self.times[i] = now
+        while self.times and now - self.times[next(iter(self.times))] > GAP_SECONDS:
+            del self.times[next(iter(self.times))]
+        predictions = {}
+        for k, state in list(self.active.items()):
+            if now - state.time > GAP_SECONDS:
+                self.warn(k, i, i, "Track lost", "timeout")
+                del self.active[k]
+                continue
+            # After an occlusion use the last reliable image, never seed from
+            # whatever temporarily covered the face.
+            reference = next(
+                (
+                    image
+                    for n, _, image in reversed(self.history)
+                    if n == state.confirmed
+                ),
+                None,
+            )
+            if reference is not None:
+                prediction = follow(reference, gray, state.box) or match_patch(
+                    reference, gray, state.box
+                )
+                if prediction and 0.5 <= prediction[2] / state.anchor[2] <= 2.5:
+                    predictions[k] = prediction
+
+        descriptors = [appearance(gray, b) for b in boxes]
+        keys = list(self.active)
+        costs = []
+        guesses = {}
+        uncertain = set()
+        for k, state in self.active.items():
+            # Limit extrapolation after a dropout. Predictions from a single
+            # high frame-rate step should not travel far across a VFR gap.
+            dt = min(0.25, now - state.time)
+            x, y, w, h = state.box
+            vx, vy = state.velocity
+            motion = (x + vx * dt, y + vy * dt, w, h)
+            if distance(state.box, motion) > 1.5:
+                motion = state.box
+            flow = predictions.get(k)
+            guess = flow if flow and not (vx or vy) else motion
+            guesses[k] = guess
+            row = []
+            for b, d in zip(boxes, descriptors):
+                scale = max(b[2] / w, w / b[2], b[3] / h, h / b[3])
+                change = (
+                    float(np.mean(abs(state.look - d))) / 80
+                    if state.look is not None and d is not None
+                    else 0
+                )
+                error = distance(guess, b)
+                if flow:
+                    error = 0.7 * error + 0.3 * distance(flow, b)
+                if scale > 2 or error > 1.55 or change > 1.45:
+                    row.append(100.0)
+                else:
+                    row.append(
+                        error
+                        + 0.18 * (1 - overlap(guess, b))
+                        + 0.25 * (scale - 1)
+                        + change
+                    )
+            costs.append(row)
+            ranked = sorted(row)
+            if len(row) > 1 and ranked[0] < 1.65 and ranked[1] - ranked[0] < 0.16:
+                uncertain.add(k)
+            if now - state.detected > GAP_SECONDS:
+                self.warn(k, i, i, "Long gap since detection", "prediction")
+        for a, k in enumerate(keys):
+            for other in keys[:a]:
+                if distance(guesses[k], guesses[other]) < 1.1:
+                    self.warn(k, i, i, "Faces crossing", "motion")
+                    self.warn(other, i, i, "Faces crossing", "motion")
+        assigned = {}
+        disputed = set()
+        for a, j in (assign(costs) if boxes else {}).items():
+            k = keys[a]
+            if k in uncertain or any(
+                abs(row[j] - costs[a][j]) < 0.12
+                for n, row in enumerate(costs)
+                if n != a
+            ):
+                # This detection is already contested by active tracks. Starting
+                # a new enabled track for it on every frame duplicates masks.
+                disputed.add(j)
+                self.warn(k, i, i, "Ambiguous match", "motion")
+                continue
+            assigned[k] = j
+        for k, state in self.active.items():
+            track = self.tracks[k]
+            if k in assigned or k in predictions:
+                box = boxes[assigned[k]] if k in assigned else predictions[k]
+                if i > state.confirmed + 1:
+                    self.warn(
+                        k, state.confirmed + 1, i - 1, "Detection gap", "interpolation"
+                    )
+                    back = box
+                    current = gray
+                    for n, _, prev in reversed(list(self.history)[:-1]):
+                        if n < state.confirmed:
+                            break
+                        back = follow(current, prev, back) or match_patch(
+                            current, prev, back
+                        )
+                        if back is None or (
+                            n == state.confirmed and distance(back, state.box) > 0.45
+                        ):
+                            self.warn(
+                                k,
+                                state.confirmed + 1,
+                                i,
+                                "Conflicting motion",
+                                "backward check",
+                            )
+                            break
+                        current = prev
+                # Replace tentative holds with interpolation on reacquisition.
+                for n in range(state.confirmed + 1, i):
+                    t = (
+                        (self.times[n] - state.time) / (now - state.time)
+                        if n in self.times and now > state.time
+                        else (n - state.confirmed) / (i - state.confirmed)
+                    )
+                    track[n] = pad([a + (b - a) * t for a, b in zip(state.box, box)])
+                self.active[k] = Active(
+                    box,
+                    i,
+                    now,
+                    box if k in assigned else state.anchor,
+                    now if k in assigned else state.detected,
+                    descriptors[assigned[k]] if k in assigned else state.look,
+                    tuple(
+                        (box[j] - state.box[j]) / (now - state.time) for j in range(2)
+                    )
+                    if now > state.time
+                    else (0.0, 0.0),
+                )
+                track[i] = pad(box)
+            else:
+                track[i] = pad(state.box)
+                self.warn(k, i, i, "No reliable motion", "held box")
+        for j, box in enumerate(boxes):
+            if j not in assigned.values() and j not in disputed:
+                self._start(i, box, now)
+
+    def finish(self, count):
+        for k in self.active:
+            track = self.tracks[k]
+            end = max(track)
+            for n in range(end + 1, min(count, end + HOLD + 1)):
+                track[n] = track[end]
+        return self.tracks
+
+
+def detect(detector, rgb):
+    if max(rgb.shape[:2]) > 1280:
+        scale = 1280 / max(rgb.shape[:2])
+        rgb = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    boxes = []
+    for face in detector.process(rgb).detections or []:
+        b = face.location_data.relative_bounding_box
+        if b.width > 0 and b.height > 0:
+            boxes.append((b.xmin, b.ymin, b.width, b.height))
+    return boxes
+
+
+def pixelate(frame, boxes, block, turns):
+    # Work directly on planar samples, including padded strides and subsampled chroma.
+    for plane, component in zip(frame.planes, frame.format.components):
+        dtype = np.uint8 if component.bits == 8 else "<u2"
+        pixels = np.ndarray(
+            (plane.height, plane.width),
+            dtype,
+            buffer=plane,
+            strides=(plane.line_size, np.dtype(dtype).itemsize),
+        )
+        for box in boxes:
+            x, y, w, h = raw_box(box, turns)
+            left, top = max(0, int(x * plane.width)), max(0, int(y * plane.height))
+            right, bottom = (
+                int(np.ceil((x + w) * plane.width)),
+                int(np.ceil((y + h) * plane.height)),
+            )
+            roi = pixels[top:bottom, left:right]
+            if not roi.size:
+                continue
+            small = cv2.resize(
+                roi,
+                (
+                    max(1, round(w * frame.width / block)),
+                    max(1, round(h * frame.height / block)),
+                ),
+                interpolation=cv2.INTER_AREA,
+            )
+            roi[:] = cv2.resize(small, roi.shape[::-1], interpolation=cv2.INTER_NEAREST)
+
+
+def full_range_detector():
+    from pathlib import Path
+
+    from mediapipe.modules.face_detection.face_detection_pb2 import FaceDetectionOptions
+    from mediapipe.python.solution_base import SolutionBase
+
+    model = (
+        Path(__file__).resolve().parent
+        / "models/face_detection_full_range_sparse.tflite"
+    )
+    return SolutionBase(
+        binary_graph_path="mediapipe/modules/face_detection/face_detection_full_range_cpu.binarypb",
+        graph_options=FaceDetectionOptions(
+            model_path=model.as_posix(), min_score_thresh=0.45
+        ),
+        outputs=["detections"],
+    )
