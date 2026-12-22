@@ -19,6 +19,7 @@ FOLDERS = [
     "bulk-speed-pixelator/design",
     "bgremover/web/design",
     "red-light-corrector/design",
+    "sorter/design",
 ]
 # Pages with the theme and fonts inside the file, between the START and END lines.
 INLINE = [
@@ -29,6 +30,8 @@ FILES = {
     "launcher/jobfile.py": "job-format/jobfile.py",
     "local-video-pixelator/jobfile.py": "job-format/jobfile.py",
     "bulk-speed-pixelator/jobfile.py": "job-format/jobfile.py",
+    "sorter/jobfile.py": "job-format/jobfile.py",
+    "sorter/jobs.py": "launcher/jobs.py",
     "bgremover/lib/jobfile.mjs": "job-format/jobfile.mjs",
     "red-light-corrector/video/jobfile.mjs": "job-format/jobfile.mjs",
 }

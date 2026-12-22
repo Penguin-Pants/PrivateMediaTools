@@ -10,6 +10,7 @@ Double-click `launcher/Private Media Tools.pyw`. The [launcher](launcher/README.
 
 | Folder | Purpose | Start |
 | --- | --- | --- |
+| [sorter](sorter/README.md) | Keep or reject photos and videos, with similar photos together | Open `media-sorter.pyw` |
 | [local-video-pixelator](local-video-pixelator/README.md) | Find, review and pixelate faces in MP4 and MOV videos | Windows app or `python app.py` |
 | [bulk-speed-pixelator](bulk-speed-pixelator/README.md) | Pixelate faces in a folder of photos | Open `bulk-speed-pixelator.pyw` |
 | [frame-extractor](frame-extractor/README.md) | Extract still frames from a video | Open `index.html` |

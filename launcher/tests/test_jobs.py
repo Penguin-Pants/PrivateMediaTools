@@ -231,6 +231,10 @@ class JobFileTests(Case):
         found = {j["folder"]: j for j in jobs.list_jobs(self.root)}
         self.assertEqual(set(found), {"Party", "Damaged", "List", "Newer"})
         self.assertEqual((found["Party"]["photos"], found["Party"]["checked"]), (1, 0))
+        self.assertEqual(found["Party"]["rejected"], 0)
+        jobs.update_job(self.folder, lambda job: job["items"][0].update(selected=False))
+        party = next(j for j in jobs.list_jobs(self.root) if j["folder"] == "Party")
+        self.assertEqual((party["photos"], party["rejected"]), (0, 1))
         self.assertIn("damaged", found["Damaged"]["error"])
         self.assertIn("damaged", found["List"]["error"])
         self.assertIn("newer", found["Newer"]["error"])

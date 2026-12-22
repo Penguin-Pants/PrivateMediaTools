@@ -1,4 +1,7 @@
-"""Job folders: the verified import. jobfile.py has the format and the safe changes."""
+"""Job folders: the verified import. jobfile.py has the format and the safe changes.
+
+sorter/jobs.py is an exact copy. After a change, run: python3 scripts/sync-design.py
+"""
 import datetime
 import errno
 import hashlib
@@ -264,6 +267,7 @@ def list_jobs(root):
                 "folder": folder.name, "created": str(job.get("created", "")), "state": job.get("state"),
                 "photos": sum(i.get("kind") == "photo" for i in items),
                 "videos": sum(i.get("kind") == "video" for i in items),
+                "rejected": len(job["items"]) - len(items),
                 "checked": sum(i.get("status", "new") != "new" for i in items),
                 "problems": job.get("problems", [])})
         except JobError as err:

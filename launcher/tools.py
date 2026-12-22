@@ -1,4 +1,4 @@
-"""Start the five tools. Each tool also starts without the launcher."""
+"""Start the tools. Each tool also starts without the launcher."""
 import json
 import os
 import shutil
@@ -23,6 +23,8 @@ VIDEO_ID = "video"
 FRAMES = "frame-extractor/index.html"
 
 TOOLS = [
+    # kind None: photos and videos
+    {"id": "sort", "kind": None, "name": "Media Sorter", "about": "Keep or reject each photo and video"},
     {"id": VIDEO_ID, "kind": "video", "name": "Local Video Pixelator", "about": "Cover faces in a video"},
     {"id": "photo", "kind": "photo", "name": "Bulk Speed Pixelator", "about": "Cover faces in a folder of photos"},
     {"id": "red-photo", "kind": "photo", "name": "Red Light Corrector: photos", "about": "Correct photos taken in red light"},
@@ -114,6 +116,10 @@ def start_photo(repo, program, job, page):
     spawn([sys.executable, "bulk-speed-pixelator.pyw"], repo / "bulk-speed-pixelator", job)
 
 
+def start_sort(repo, program, job, page):
+    spawn([sys.executable, "media-sorter.pyw"], repo / "sorter", job)
+
+
 def start_frames(repo, program, job, page):
     """The tool is one page and has no local program. For a job, the launcher reads and saves its files."""
     if job:
@@ -179,6 +185,7 @@ def start_red_light(repo, name, job):
 
 STARTERS = {
     VIDEO_ID: start_video,
+    "sort": start_sort,
     "photo": start_photo,
     "frames": start_frames,
     "background": start_background,
@@ -192,8 +199,10 @@ def start(tool, program=None, repo=REPO, job=None, page=""):
     found = next((t for t in TOOLS if t["id"] == tool), None)
     if not found:
         raise JobError("This tool is unknown.")
-    if job and not jobfile.items(jobfile.open_ready(job), found["kind"]):
-        raise JobError(f"This job has no {found['kind']}s for {found['name']}. Choose a different job.")
+    # Media Sorter also opens rejected files, because the user can change a choice there.
+    find = jobfile.items_all if tool == "sort" else lambda data: jobfile.items(data, found["kind"])
+    if job and not find(jobfile.open_ready(job)):
+        raise JobError(f"This job has no {found['kind'] or 'file'}s for {found['name']}. Choose a different job.")
     try:
         STARTERS[tool](repo, program, job, page)
     except OSError as err:

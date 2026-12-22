@@ -1,6 +1,6 @@
 # Private Media Tools launcher
 
-One page that makes job folders and opens the five tools. It runs on your computer only. It has no network access of its own.
+One page that makes job folders and opens the tools. It runs on your computer only. It has no network access of its own.
 
 ![Launcher with one synthetic job](docs/launcher.png)
 
@@ -31,6 +31,7 @@ Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a
 
 | Tool | What you need |
 | --- | --- |
+| Media Sorter | Its [Python packages](../sorter/README.md). They are part of the packages for Bulk Speed Pixelator. |
 | Local Video Pixelator | Click **Choose program** once and select `Local Video Pixelator.exe`. An older download ignores the job. Get a new one. A source setup in `.venv` also works. |
 | Bulk Speed Pixelator | Its [Python packages](../bulk-speed-pixelator/README.md) |
 | Red Light Corrector | Node.js 22 or later. The first start builds the app and needs a network connection. It builds again after an update. Videos also need [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
@@ -41,9 +42,10 @@ BGremover and Red Light Corrector open a second window. Close it to stop the too
 
 Under **Files for the tools**, select the job. A new job is selected for you. Then open the tools in this order:
 
-1. **Red Light Corrector**, if the light was red. Check only the files that need it.
-2. **Frame Extractor**, to make photos from a video. **BGremover**, to make cutouts.
-3. **Bulk Speed Pixelator** for the photos and **Local Video Pixelator** for the videos.
+1. **Media Sorter**, to keep or reject each file. The other tools skip the rejected files. Nothing is deleted.
+2. **Red Light Corrector**, if the light was red. Check only the files that need it.
+3. **Frame Extractor**, to make photos from a video. **BGremover**, to make cutouts.
+4. **Bulk Speed Pixelator** for the photos and **Local Video Pixelator** for the videos.
 
 Each tool opens the newest version of each file. Corrected files, frames and cutouts go in the `edited` folder of the job. Files with covered faces go in `covered`. The files in `originals` never change. The job list shows how many files are checked for faces.
 
