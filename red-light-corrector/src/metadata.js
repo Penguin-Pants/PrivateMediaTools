@@ -291,6 +291,10 @@ globalThis.RlcMetadata = (() => {
       // Old previews, and the claim that the file has an HDR gain map.
       xml = xml.replace(/<((?:[\w.-]+:)?Thumbnails)\b[^>]*\/>|<((?:[\w.-]+:)?Thumbnails)\b[^>]*>.*?<\/\2\s*>/gs, '')
         .replace(/\shdrgm:Version\s*=\s*("[^"]*"|'[^']*')/g, '');
+      // Depth maps and second images show the source pixels.
+      const single = xml.replace(/\s(?:GImage|GDepth):\w+\s*=\s*(?:"[^"]*"|'[^']*')|<((?:GImage|GDepth):\w+)\b[^>]*(?:\/>|>.*?<\/\1\s*>)/gs, '');
+      if (single !== xml) warnings.push('Extra images in XMP were omitted.');
+      xml = single;
       if (!keepExtended) xml = xml.replace(/\sxmpNote:HasExtendedXMP\s*=\s*("[^"]*"|'[^']*')/g, '');
       return utf8.encode(xml);
     } catch {

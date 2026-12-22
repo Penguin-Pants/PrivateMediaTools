@@ -90,7 +90,8 @@ function cleanXmp(xmp, width, height) {
   }
   // The cutout has no extended XMP block.
   text = text.replace(/\sxmpNote:HasExtendedXMP\s*=\s*("[^"]*"|'[^']*')/g, "");
-  // Previews still show the background.
+  // Depth maps, second images and previews still show the background.
+  text = text.replace(/\s(?:GImage|GDepth):\w+\s*=\s*(?:"[^"]*"|'[^']*')|<((?:GImage|GDepth):\w+)\b[^>]*(?:\/>|>.*?<\/\1\s*>)/gs, "");
   return Buffer.from(text.replace(/<((?:[\w.-]+:)?Thumbnails)\b[^>]*\/>|<((?:[\w.-]+:)?Thumbnails)\b[^>]*>.*?<\/\2\s*>/gs, ""));
 }
 

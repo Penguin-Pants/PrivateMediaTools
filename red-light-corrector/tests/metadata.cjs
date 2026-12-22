@@ -66,6 +66,12 @@ require('../src/presets.js');
   const kept = await inspect(await bytesOf(attach(jpeg, { xmp: phoneXmp, warnings: [] }, 200, 300)));
   assert.equal(new TextDecoder().decode(kept.xmp), '<rdf:RDF><rdf:Description tiff:Orientation="1" exif:DateTimeOriginal="2024-05-06T07:08:09">'
     + '<exif:PixelXDimension>200</exif:PixelXDimension></rdf:Description></rdf:RDF>');
+  const auxiliary = '<rdf:RDF><rdf:Description GImage:Mime="image/jpeg" GImage:Data="OLD+/=" dc:format="x" >'
+    + '<GDepth:Data>OLD\nOLD</GDepth:Data><GDepth:Near/><dc:title>T</dc:title></rdf:Description></rdf:RDF>';
+  const noImages = attach(jpeg, { xmp: encoder.encode(auxiliary), warnings: [] }, 200, 300);
+  assert.equal(new TextDecoder().decode((await inspect(await bytesOf(noImages))).xmp),
+    '<rdf:RDF><rdf:Description dc:format="x" ><dc:title>T</dc:title></rdf:Description></rdf:RDF>');
+  assert.deepEqual(noImages.warnings, ['Extra images in XMP were omitted.']);
   const entity = encoder.encode('<!DOCTYPE x><rdf:RDF></rdf:RDF>');
   assert.match(attach(jpeg, { xmp: entity, warnings: [] }, 200, 300).warnings[0], /Malformed/);
   const extended = attach(jpeg, { xmp: phoneXmp, extendedXmp: [encoder.encode('AB more')], warnings: [] }, 200, 300);
