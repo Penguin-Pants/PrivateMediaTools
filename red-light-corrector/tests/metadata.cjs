@@ -49,6 +49,16 @@ require('../src/presets.js');
   assert.match(broken.warnings[0], /EXIF was invalid/);
   assert.equal(broken.taken, null);
 
+  // IFD0 is empty. IFD1 holds two uncompressed strips, with SHORT sizes and LONG offsets.
+  const u16 = (...values) => Buffer.from(new Uint16Array(values).buffer);
+  const u32 = (...values) => Buffer.from(new Uint32Array(values).buffer);
+  const strips = Buffer.concat([Buffer.from('II*\0'), u32(8), u16(0), u32(14),
+    u16(2), u16(0x0111, 4), u32(2, 44), u16(0x0117, 3), u32(2), u16(8, 7), u32(0),
+    u32(52, 60), Buffer.from('STRIP-01STRIP02')]);
+  const erased = writeExif(strips, 200, 300, thumbnail);
+  assert.match(erased.warnings[0], /thumbnail was omitted/);
+  assert.equal(Buffer.from(erased.output).includes('STRIP'), false);
+
   // XMP with a rotation or a capture date stays, with the fields of the new pixels.
   const phoneXmp = encoder.encode('<rdf:RDF><rdf:Description tiff:Orientation="6" exif:DateTimeOriginal="2024-05-06T07:08:09" hdrgm:Version="1.0" xmpNote:HasExtendedXMP="AB">'
     + '<exif:PixelXDimension>999</exif:PixelXDimension><xmp:Thumbnails><rdf:Alt>OLD</rdf:Alt></xmp:Thumbnails></rdf:Description></rdf:RDF>');
@@ -76,6 +86,9 @@ require('../src/presets.js');
   const asJpeg = attach(jpeg, asPng, 1, 1);
   assert.deepEqual(inspect(await bytesOf(asJpeg)).comments, [comment]);
   assert.match(asJpeg.warnings[0], /no JPEG form/);
+  const latin = Buffer.from('....tEXtDescripci\xf3n\0caf\xe9....', 'latin1');
+  const accented = inspect(await bytesOf(attach(jpeg, { chunks: [latin], comments: [], warnings: [] }, 1, 1)));
+  assert.equal(Buffer.from(accented.comments[0]).toString('latin1'), 'Descripci\xf3n: caf\xe9');
   const oldPreview = Buffer.from('3842494d040c00000000000401020304', 'hex');
   const segment = Buffer.concat([Buffer.from([255, 216, 255, 237, 0, 0]), Buffer.from('Photoshop 3.0\0'), oldPreview, iptc, Buffer.from([255, 217])]);
   segment.writeUInt16BE(2 + 14 + oldPreview.length + iptc.length, 4);

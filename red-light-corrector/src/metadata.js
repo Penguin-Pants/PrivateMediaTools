@@ -130,6 +130,15 @@ globalThis.RlcMetadata = (() => {
       if (u16(at + 2) === 3) view.setUint16(at + 8, value, little);
       else if (u16(at + 2) === 4) view.setUint32(at + 8, value, little);
     }
+    function numbers({ fields }, tag) {
+      const at = fields.get(tag);
+      if (at === undefined) return [];
+      const [read, size] = u16(at + 2) === 3 ? [u16, 2] : [u32, 4];
+      const count = u32(at + 4);
+      const start = count * size > 4 ? u32(at + 8) : at + 8;
+      if (start + count * size > output.length) throw new Error('Invalid EXIF');
+      return Array.from({ length: count }, (_, index) => read(start + index * size));
+    }
     function string({ fields }, tag) {
       const at = fields.get(tag);
       if (at === undefined) return '';
@@ -185,6 +194,9 @@ globalThis.RlcMetadata = (() => {
         set(second, 0x0100, thumbnail.width);
         set(second, 0x0101, thumbnail.height);
       } else {
+        // Uncompressed previews are in strips.
+        const sizes = numbers(second, 0x0117);
+        numbers(second, 0x0111).forEach((from, index) => output.fill(0, from, from + (sizes[index] || 0)));
         view.setUint32(root.next, 0);
         warnings.push('The embedded thumbnail was omitted.');
       }
@@ -303,8 +315,8 @@ globalThis.RlcMetadata = (() => {
         const end = body.indexOf(0);
         if (kind === 'tEXt' && end > 0 && !text(body, 0, end).startsWith('Raw profile type ')) {
           const keyword = text(body, 0, end);
-          const label = keyword === 'Comment' ? '' : keyword + ': ';
-          add(254, label, body.subarray(end + 1), 'A PNG text field');
+          const value = body.subarray(end + 1);
+          add(254, '', keyword === 'Comment' ? value : joined(body.subarray(0, end), utf8.encode(': '), value), 'A PNG text field');
         } else if (kind !== 'pHYs') warnings.push('A PNG text or time field has no JPEG form and was omitted.');
       }
     } else {
