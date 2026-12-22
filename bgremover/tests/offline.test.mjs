@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, copyFile, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -15,7 +15,9 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
+import { copyMetadata } from "../lib/metadata.mjs";
 import { MODEL_ID } from "../lib/model.mjs";
 import { installFile } from "../scripts/setup.mjs";
 
@@ -132,10 +134,160 @@ test("the CLI applies the rotation that a phone stores in the photo", async () =
   await assertCutout(path.join(tmp, "out", "phone-no-bg.png"));
 });
 
+// A little-endian TIFF block with the fields of a phone photo. Returns the block and the place of the maker note.
+function phoneExif(preview) {
+  const parts = [];
+  let end = 8;
+  const put = (bytes) => {
+    const at = end;
+    parts.push(bytes);
+    end += bytes.length;
+    return at;
+  };
+  const u16 = (...values) => Buffer.from(new Uint16Array(values).buffer);
+  const u32 = (...values) => Buffer.from(new Uint32Array(values).buffer);
+  const ascii = (tag, text) => [tag, 2, text.length + 1, put(Buffer.from(`${text}\0`))];
+  const directory = (fields, next = 0) =>
+    put(Buffer.concat([u16(fields.length), ...fields.sort((a, b) => a[0] - b[0]).map(([tag, type, count, value]) => Buffer.concat([u16(tag, type), u32(count, value)])), u32(next)]));
+  const note = Buffer.from("Apple iOS\0maker note bytes");
+  const noteAt = put(note);
+  const exif = directory([
+    ascii(0x9003, "2024:05:06 07:08:09"), ascii(0x9011, "+02:00"), [0x9291, 2, 4, Buffer.from("123\0").readUInt32LE()],
+    [0x927c, 7, note.length, noteAt], [0xa001, 3, 1, 0xffff], [0xa002, 4, 1, 999], [0xa003, 4, 1, 999],
+  ]);
+  const gps = directory([[1, 2, 2, "N".charCodeAt(0)], [2, 5, 3, put(u32(52, 1, 5, 1, 6, 1))]]);
+  const second = directory([[0x0201, 4, 1, put(preview)], [0x0202, 4, 1, preview.length]]);
+  const root = directory([ascii(0x010f, "Apple"), [0x0112, 3, 1, 6], [0x8769, 4, 1, exif], [0x8825, 4, 1, gps]], second);
+  return { tiff: Buffer.concat([Buffer.from("II*\0"), u32(root), ...parts]), note, noteAt };
+}
+
+function jpegWith(jpeg, segments) {
+  const encoded = segments.map(([marker, ...parts]) => {
+    const body = Buffer.concat(parts.map((part) => Buffer.from(part)));
+    const head = Buffer.from([0xff, marker, 0, 0]);
+    head.writeUInt16BE(body.length + 2, 2);
+    return Buffer.concat([head, body]);
+  });
+  return Buffer.concat([jpeg.subarray(0, 2), ...encoded, jpeg.subarray(2)]);
+}
+
+const TAKEN = Date.parse("2024-05-06T07:08:09.123+02:00");
+const PREVIEW = Buffer.from("PREVIEW WITH THE BACKGROUND");
+
+async function phonePhotoWithMetadata() {
+  const { tiff, note, noteAt } = phoneExif(PREVIEW);
+  const xmp = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" tiff:Orientation="6" xmp:Rating="4"><xmp:Thumbnails><rdf:Alt>${PREVIEW}</rdf:Alt></xmp:Thumbnails></rdf:Description></rdf:RDF></x:xmpmeta>`;
+  const caption = Buffer.concat([Buffer.from("8BIM\x04\x04\0\0\0\0\0\x0a\x1c\x02\x78\0\x05Disc!", "latin1")]);
+  const pixels = await sharp(await sharp(photo).rotate(270).toBuffer()).jpeg().toBuffer();
+  const jpeg = jpegWith(pixels, [
+    [0xe1, "Exif\0\0", tiff],
+    [0xe1, "http://ns.adobe.com/xap/1.0/\0", xmp],
+    [0xed, "Photoshop 3.0\0", caption],
+    [0xfe, "A comment"],
+  ]);
+  return { jpeg, note, noteAt };
+}
+
+test("an uncompressed preview does not show the background", async () => {
+  const cutout = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#fff" } }).png().toBuffer();
+  const u16 = (...values) => Buffer.from(new Uint16Array(values).buffer);
+  const u32 = (...values) => Buffer.from(new Uint32Array(values).buffer);
+  // IFD0 is empty. IFD1 holds two strips, with SHORT sizes and LONG offsets.
+  const second = 14;
+  const lists = second + 2 + 2 * 12 + 4;
+  const tiff = Buffer.concat([
+    Buffer.from("II*\0"), u32(8), u16(0), u32(second),
+    u16(2), u16(0x0111, 4), u32(2, lists), u16(0x0117, 3), u32(2), u16(8, 7), u32(0),
+    u32(lists + 8, lists + 16), Buffer.from("STRIP-01STRIP02"),
+  ]);
+  const source = jpegWith(await sharp(cutout).jpeg().toBuffer(), [[0xe1, "Exif\0\0", tiff]]);
+  const { png } = await copyMetadata(source, cutout);
+  assert.ok((await sharp(png).metadata()).exif, "the EXIF data must stay");
+  assert.ok(!png.includes("STRIP"), "the preview pixels must go");
+});
+
+test("a PNG profile loses its preview, and XMP can give the capture date", async () => {
+  const cutout = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#fff" } }).png().toBuffer();
+  const caption = "3842494d04040000000000061c0278000141";
+  const hex = `3842494d040c00000000000401020304${caption}`;
+  const profile = Buffer.from(`\niptc\n      ${hex.length / 2}\n${hex}\n`);
+  const chunk = (type, ...parts) => {
+    const body = Buffer.concat([Buffer.from(type), ...parts]);
+    const [size, check] = [Buffer.alloc(4), Buffer.alloc(4)];
+    size.writeUInt32BE(body.length - 4);
+    check.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, check]);
+  };
+  const xmp = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description exif:DateTimeOriginal="2024-05-06T07:08:09+02:00" GImage:Data="OLD+/="><GDepth:Data>OLD</GDepth:Data></rdf:Description></rdf:RDF>';
+  const title = Buffer.from("Raw profile type iptc\0");
+  for (const added of [chunk("tEXt", title, profile), chunk("zTXt", title, Buffer.from([0]), deflateSync(profile))]) {
+    const source = Buffer.concat([
+      cutout.subarray(0, 33), chunk("iTXt", Buffer.from("XML:com.adobe.xmp\0\0\0\0\0"), Buffer.from(xmp)), added, cutout.subarray(33),
+    ]);
+    const { png, taken } = await copyMetadata(source, cutout);
+    const profiles = (await sharp(png).metadata()).comments.filter(({ keyword }) => keyword === "Raw profile type iptc");
+    assert.deepEqual(profiles.map(({ text }) => text.trim().split("\n").slice(2).join("")), [caption]);
+    assert.equal(taken, Date.parse("2024-05-06T07:08:09+02:00"));
+    assert.doesNotMatch((await sharp(png).metadata()).xmp.toString(), /GImage|GDepth|OLD/);
+  }
+});
+
+test("XMP with renamed fields is left out", async () => {
+  const cutout = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#fff" } }).png().toBuffer();
+  const xmp = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:im="http://ns.google.com/photos/1.0/image/" im:Data="OLD"/></rdf:RDF>';
+  const source = await sharp(cutout).jpeg().withXmp(xmp).toBuffer();
+  assert.ok((await sharp(source).metadata()).xmp);
+  const { png } = await copyMetadata(source, cutout);
+  assert.equal((await sharp(png).metadata()).xmp, undefined);
+});
+
+async function assertMetadata(png, { note, noteAt }) {
+  const { exif, xmp, comments, orientation, width, height } = await sharp(png).metadata();
+  assert.ok(exif, "the cutout must have EXIF data");
+  const tiff = exif.toString("latin1", 0, 4) === "Exif" ? exif.subarray(6) : exif;
+  assert.deepEqual([width, height, orientation], [320, 240, 1]);
+  assert.deepEqual(tiff.subarray(noteAt, noteAt + note.length), note, "the maker note must stay in place");
+  assert.ok(tiff.includes("2024:05:06 07:08:09"));
+  assert.ok(tiff.includes(Buffer.from(new Uint32Array([52, 1, 5, 1, 6, 1]).buffer)), "the position must stay");
+  assert.ok(!png.includes(PREVIEW), "a preview must not show the background");
+  assert.match(xmp.toString(), /tiff:Orientation="1" xmp:Rating="4"/);
+  assert.ok(comments.some(({ keyword, text }) => keyword === "Comment" && text === "A comment"));
+  const iptc = comments.find(({ keyword }) => keyword === "Raw profile type iptc").text;
+  assert.ok(Buffer.from(iptc.trim().split("\n").slice(2).join(""), "hex").includes("Disc!"));
+}
+
+test("the CLI keeps the metadata and the date of the photo", async () => {
+  await installModel();
+  const { jpeg, ...expected } = await phonePhotoWithMetadata();
+  const input = path.join(tmp, "IMG_0001.jpg");
+  await writeFile(input, jpeg);
+  await runCli(input, "--out", path.join(tmp, "out"));
+  const output = path.join(tmp, "out", "IMG_0001-no-bg.png");
+  await assertCutout(output);
+  await assertMetadata(await readFile(output), expected);
+  assert.equal(Math.round((await stat(output)).mtimeMs), TAKEN);
+});
+
+test("the CLI uses the file date when the photo has no capture date", async () => {
+  await installModel();
+  await utimes(photo, 1_600_000_000, 1_600_000_000);
+  await runCli(photo, "--out", path.join(tmp, "out"));
+  assert.equal((await stat(path.join(tmp, "out", "disc-no-bg.png"))).mtimeMs, 1_600_000_000_000);
+});
+
+test("the CLI makes a cutout when the metadata is damaged", async () => {
+  await installModel();
+  const input = path.join(tmp, "damaged.jpg");
+  const pixels = await sharp(photo).jpeg().toBuffer();
+  await writeFile(input, jpegWith(pixels, [[0xe1, "Exif\0\0II*\0\xff\xff\0\0"], [0xed, "Photoshop 3.0\x008BIM\x04\x04\xff\0\0\0\0\0"]]));
+  await runCli(input, "--out", path.join(tmp, "out"));
+  await assertCutout(path.join(tmp, "out", "damaged-no-bg.png"));
+});
+
 test("the browser app makes a cutout with no network", { timeout: 180_000 }, async () => {
   await installModel();
   const server = spawn(process.execPath, ["--import", pathToFileURL(blocker).href, path.join(app, "scripts", "serve.mjs")], {
-    env: { ...process.env, PORT: String(PORT) },
+    env: { ...process.env, PORT: String(PORT), BGREMOVER_OUTPUT_DIR: path.join(tmp, "saved") },
     stdio: ["ignore", "pipe", "inherit"],
   });
   let browser;
@@ -148,6 +300,8 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     assert.equal((await fetch(`${origin}/..%2f..%2fdisc.png`)).status, 404, "files outside web/ must not be served");
     const foreign = await fetch(`${origin}/cutout`, { method: "POST", headers: { origin: "https://example.com" }, body: "x" });
     assert.equal(foreign.status, 403, "other websites must not use the server");
+    const foreignSave = await fetch(`${origin}/save?name=x&date=1`, { method: "POST", headers: { origin: "https://example.com" }, body: "x" });
+    assert.equal(foreignSave.status, 403, "other websites must not save files");
 
     browser = await chromium.launch();
     const context = await browser.newContext();
@@ -161,6 +315,12 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     );
     const page = await context.newPage();
     await page.goto(origin);
+    const look = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const style = getComputedStyle(document.documentElement);
+      return [style.colorScheme, style.backgroundColor, [...document.fonts].some((f) => f.status === "loaded" && f.family.includes("Inter"))];
+    });
+    assert.deepEqual(look, ["dark", "rgb(21, 16, 25)", true], "the page is dark in a light browser and uses the local font");
     await page.setInputFiles("#file-input", photo);
     await page.waitForFunction(() => /^(failed|\d+x\d+)/.test(document.querySelector("#status").textContent), null, {
       timeout: 170_000,
@@ -170,6 +330,49 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     assert.match(status, /^320x240/);
     const dataUrl = await page.evaluate(() => document.querySelector("#cv").toDataURL("image/png"));
     await assertCutout(Buffer.from(dataUrl.split(",")[1], "base64"));
+
+    const { jpeg, ...expected } = await phonePhotoWithMetadata();
+    const phonePhoto = path.join(tmp, "My.Photo 1.jpg");
+    await writeFile(phonePhoto, jpeg);
+    await page.setInputFiles("#file-input", phonePhoto);
+    await page.waitForFunction(() => !document.querySelector("#save").disabled);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#dl")]);
+    assert.equal(download.suggestedFilename(), "My.Photo 1-no-bg.png");
+    await assertMetadata(await readFile(await download.path()), expected);
+    for (const name of ["My.Photo 1-no-bg.png", "My.Photo 1-no-bg (2).png"]) {
+      await page.click("#save");
+      await page.waitForFunction((end) => document.querySelector("#status").textContent.endsWith(end), name);
+      const saved = path.join(tmp, "saved", name);
+      await assertMetadata(await readFile(saved), expected);
+      assert.equal(Math.round((await stat(saved)).mtimeMs), TAKEN);
+    }
+
+    // A job: the launcher sends the folder, the page chooses a photo and saves the cutout in the job.
+    const job = path.join(tmp, "Garden & party");
+    await mkdir(path.join(job, "originals"), { recursive: true });
+    await writeFile(path.join(job, "originals/IMG_1.jpg"), jpeg);
+    const item = (id, file, extra) => ({ id, kind: "photo", current: `originals/${file}`, covered: null, selected: true, status: "covered", ...extra });
+    await writeFile(path.join(job, "job.json"), JSON.stringify({
+      format: "private-media-tools-job", version: 1, state: "ready",
+      items: [item("one", "IMG_1.jpg"), item("gone", "IMG_2.jpg"), item("movie", "a.mov", { kind: "video" }), item("no", "no.jpg", { selected: false })],
+    }));
+    const opened = (from) => fetch(`${origin}/api/job`, { method: "POST", headers: { origin: from }, body: JSON.stringify({ folder: job }) });
+    assert.equal((await opened("https://example.com")).status, 403, "other websites must not open a job");
+    const { job: id } = await (await opened(origin)).json();
+    await page.goto(`${origin}/?job=${id}`);
+    await page.getByLabel("Photo from the job Garden & party").selectOption("one");
+    assert.deepEqual(await page.locator("#job-file option").allTextContents(), ["Choose a photo", "IMG_1.jpg", "IMG_2.jpg (file not found)"]);
+    await page.waitForFunction(() => !document.querySelector("#save").disabled);
+    await page.click("#save");
+    await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Saved:"));
+    const cutout = path.join(job, "edited/IMG_1-no-bg.png");
+    await assertMetadata(await readFile(cutout), expected);
+    assert.equal(Math.round((await stat(cutout)).mtimeMs), TAKEN);
+    const { items } = JSON.parse(await readFile(path.join(job, "job.json"), "utf8"));
+    assert.equal(items[0].status, "covered", "the photo itself does not change");
+    assert.deepEqual([items[4].made_from, items[4].current, items[4].status], ["one", "edited/IMG_1-no-bg.png", "new"]);
+    await page.goto(`${origin}/?job=closed`);
+    await page.getByText("This job is not open.").waitFor();
 
     const notes = path.join(tmp, "notes.png");
     await writeFile(notes, "not an image");

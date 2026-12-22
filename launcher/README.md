@@ -1,0 +1,74 @@
+# Private Media Tools launcher
+
+One page that makes job folders and opens the five tools. It runs on your computer only. It has no network access of its own.
+
+![Launcher with one synthetic job](docs/launcher.png)
+
+## Start
+
+1. Install Python 3.10 or newer from python.org. Keep "tcl/tk and IDLE" checked. The launcher needs no other packages.
+2. Double-click `Private Media Tools.pyw`. The page opens in Chrome or Edge.
+
+The launcher stops 5 minutes after you close the page. It never stops during a copy.
+
+## New job
+
+1. Enter a name. Click **Add folder** or **Add files**. Subfolders are included.
+2. Open the list of files that are not in the job. The launcher shows why it cannot use each one.
+3. Click **Create job**.
+
+The launcher copies each photo and video, reads the copy again and compares it with the source (SHA-256). It keeps the file dates. Your files stay where they are and do not change.
+
+- Supported: JPG, JPEG, PNG, HEIC, HEIF, MP4 and MOV.
+- Two files with the same name are both copied. The second one gets a number.
+- If a file cannot be copied, the job shows it. The other files are still copied.
+- **Cancel** deletes the new job folder. Your files stay. If a copy cannot be deleted, the page shows the folder.
+- The check can read from the memory of the computer, not from the disk. It finds copy errors, but not each disk error.
+
+Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a larger drive. Do not use a folder that a cloud service synchronizes.
+
+## Tools
+
+| Tool | What you need |
+| --- | --- |
+| Local Video Pixelator | Click **Choose program** once and select `Local Video Pixelator.exe`. An older download ignores the job. Get a new one. A source setup in `.venv` also works. |
+| Bulk Speed Pixelator | Its [Python packages](../bulk-speed-pixelator/README.md) |
+| Red Light Corrector | Node.js 22 or later. The first start builds the app and needs a network connection. It builds again after an update. Videos also need [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
+| Frame Extractor | Nothing. For a job, keep the launcher open. |
+| BGremover | Node.js 20 or later. The first start downloads the model (about 340 MB). On macOS and Linux, run `npm ci` and `npm run setup` in its folder first. |
+
+BGremover and Red Light Corrector open a second window. Close it to stop the tool.
+
+Under **Files for the tools**, select the job. A new job is selected for you. Then open the tools in this order:
+
+1. **Red Light Corrector**, if the light was red. Check only the files that need it.
+2. **Frame Extractor**, to make photos from a video. **BGremover**, to make cutouts.
+3. **Bulk Speed Pixelator** for the photos and **Local Video Pixelator** for the videos.
+
+Each tool opens the newest version of each file. Corrected files, frames and cutouts go in the `edited` folder of the job. Files with covered faces go in `covered`. The files in `originals` never change. The job list shows how many files are checked for faces.
+
+If you correct a file again, its covered copy is deleted, because it shows the old picture. Cover it again.
+
+To use a tool without a job, select **No job. I choose files in the tool.** Do not open files in the `originals` folder of a job this way.
+
+## Limits
+
+- Copy files from the phone to the computer first. The folder dialog does not show a phone that is connected by USB.
+- An import that stopped cannot continue. Create the job again with a new name.
+
+## Files
+
+- [Job folder format](../docs/job-format.md): the rules for all tools
+- [Decisions](docs/decision-log.md)
+- [Shared design](../design/README.md): the dark theme, the fonts and the logo. Keep the `design` folder next to the `launcher` folder.
+- Settings: `%LOCALAPPDATA%\PrivateMediaTools\settings.json`
+
+## Test
+
+```text
+python -m unittest discover -s tests -v
+node tests/launcher.e2e.cjs
+node tests/frames.e2e.cjs
+```
+
+The last two tests need Node.js and Playwright with Chromium. `frames.e2e.cjs` also needs FFmpeg.

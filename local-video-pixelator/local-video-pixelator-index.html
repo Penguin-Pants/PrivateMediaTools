@@ -2,22 +2,21 @@
 <html lang="en">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#151019" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="design/theme.css" />
   <title>Pixelator · Local video editor</title>
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    /* Colors, fonts and base components come from design/theme.css. This block holds the layout.
+       Controls are compact (36px) on wide screens, so that 14 faces fit without a scroll bar. */
     body {
-      margin: 0;
+      --control-height: 36px;
+      --thumb: 16px;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
-      background: #f5f6fa;
-      color: #1b2031;
-      font:
-        14px "Segoe UI",
-        Arial,
-        sans-serif;
+      font-size: 0.875rem;
     }
     header,
     .row,
@@ -30,37 +29,26 @@
       gap: 10px;
     }
     header {
-      height: 46px;
-      background: white;
-      border-bottom: 1px solid #dfe2eb;
+      min-height: 44px;
+      border-bottom: 1px solid var(--ui-border);
       padding: 0 max(16px, calc(50vw - 740px));
       justify-content: space-between;
     }
     .brand {
-      font-size: 19px;
-      font-weight: 750;
-      letter-spacing: -0.7px;
+      font: 700 1.5rem/1.2 var(--font-heading);
     }
     .brand svg {
       width: 28px;
       height: 28px;
+      stroke: none;
     }
     .online {
       font-weight: 600;
-      color: #287253;
-      background: #e8f7ef;
-      border-radius: 20px;
-      padding: 4px 12px;
-      font-size: 12px;
-    }
-    .online:before {
-      content: "";
-      display: inline-block;
-      background: #23a56f;
-      border-radius: 50%;
-      width: 7px;
-      height: 7px;
-      margin-right: 7px;
+      color: var(--ui-success);
+      background: var(--ui-success-bg);
+      border-radius: var(--radius-sm);
+      padding: 4px 10px;
+      font-size: 0.75rem;
     }
     main {
       width: calc(100% - 32px);
@@ -71,11 +59,6 @@
       flex-direction: column;
       gap: 8px;
     }
-    h1,
-    h2,
-    p {
-      margin: 0;
-    }
     .sr {
       position: absolute;
       width: 1px;
@@ -84,61 +67,36 @@
       clip-path: inset(50%);
       white-space: nowrap;
     }
-    :focus-visible {
-      outline: 3px solid #6146e8;
-      outline-offset: 1px;
-    }
     h2 {
-      font-size: 15px;
-      letter-spacing: -0.25px;
+      font-size: 1.375rem;
     }
     p,
     small,
     footer {
-      color: #626b80;
-      line-height: 1.55;
+      color: var(--ui-text-muted);
     }
     small,
     footer {
-      font-size: 12px;
+      font-size: 0.75rem;
     }
     .between,
     footer {
       justify-content: space-between;
     }
     button {
-      border: 1px solid #dfe2eb;
-      background: white;
-      color: inherit;
-      font-size: 13px;
-      font-family: inherit;
-      font-weight: 600;
-      cursor: pointer;
-      border-radius: 9px;
-      padding: 11px 15px;
+      padding: 6px 14px;
+      font-size: 0.875rem;
       justify-content: center;
       white-space: nowrap;
     }
-    button:hover:enabled {
-      background: #eeeaff;
-      color: #5235cc;
-    }
-    button:disabled {
-      opacity: 0.48;
-      cursor: default;
-    }
-    .primary,
-    .primary:hover:enabled {
-      color: white;
-      background: #6146e8;
-      border-color: #6146e8;
-    }
-    .primary:hover:enabled {
-      background: #5135d4;
+    label {
+      margin: 0;
+      font-size: 0.875rem;
     }
     svg {
       width: 18px;
       height: 18px;
+      flex: none;
       fill: none;
       stroke: currentColor;
       stroke-width: 1.8;
@@ -154,12 +112,8 @@
     .toolbar .row {
       flex-wrap: wrap;
     }
-    .toolbar button {
-      padding: 8px 12px;
-    }
     .toolbar #error {
       flex: 1 1 100%;
-      font-size: 13px;
     }
     #recovery {
       flex: 0 1 auto;
@@ -176,41 +130,38 @@
     }
     .workspace {
       /* --time comes from the longest time in the clip. */
-      --row: calc(2 * var(--time, 80px) + 172px);
+      --row: calc(2 * var(--time, 80px) + 174px);
       flex: 1;
       display: grid;
       grid-template-columns: minmax(0, 1fr) calc(var(--row) + 22px);
       gap: 12px;
     }
-    .card,
-    aside {
-      background: white;
-      border: 1px solid #dfe2eb;
-      border-radius: 16px;
-      box-shadow: 0 3px 8px #1b203106;
-      overflow: hidden;
-    }
     .card {
+      padding: 0;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
     }
     .tools {
-      padding: 6px 12px;
-      min-height: 42px;
+      padding: 4px 12px;
+      min-height: 44px;
       justify-content: space-between;
-    }
-    .tools button {
-      padding: 6px 10px;
-      font-size: 12px;
     }
     #title {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    #limit {
+      font-weight: 400;
+    }
+    #endFrame {
+      width: 7em;
+      padding: 4px 8px;
+    }
     .stage {
       position: relative;
-      background: #141722;
+      background: var(--ui-surface-inset);
       min-height: 290px;
       /* Keep the seek bar in view when many lanes make the page taller. */
       max-height: max(290px, calc(100vh - 280px));
@@ -220,37 +171,22 @@
     }
     #empty {
       text-align: center;
-      color: #fff;
       position: absolute;
       inset: 0;
+      padding: 16px;
       display: grid;
       place-content: center;
       justify-items: center;
       gap: 12px;
-      background:
-        radial-gradient(ellipse, #292943 0, transparent 71%),
-        radial-gradient(#303348 1px, transparent 1px);
-      background-size:
-        auto,
-        20px 20px;
-    }
-    #empty p {
-      color: #bfc2d4;
-      font-size: 13px;
+      background: var(--ui-surface-inset);
     }
     #empty h2 {
-      font-size: 21px;
-      letter-spacing: -0.65px;
+      font-size: 1.625rem;
     }
     #empty button {
-      margin-top: 9px;
-      padding: 13px 22px;
-    }
-    #portrait {
-      width: 120px;
-      height: 120px;
-      margin-bottom: 8px;
-      image-rendering: pixelated;
+      min-height: 44px;
+      margin-top: 8px;
+      padding: 8px 20px;
     }
     #screen {
       position: absolute;
@@ -266,22 +202,24 @@
       padding: 6px 12px 4px;
     }
     .transport button {
+      min-width: var(--control-height);
       padding: 7px;
-      border: 0;
+      border-color: transparent;
     }
     input {
-      accent-color: #6146e8;
       cursor: pointer;
       margin: 0;
     }
-    input[type="range"],
-    progress {
+    input[type="range"] {
+      appearance: none;
+      display: block;
       width: 100%;
+      height: 20px;
+      background: none;
     }
     #timeline {
       /* Lanes and slider share one travel area: thumb centre to thumb centre. */
       --gutter: 44px;
-      --thumb: 16px;
       position: relative;
       margin-bottom: 2px;
     }
@@ -289,37 +227,37 @@
       padding-left: var(--gutter);
       height: 20px;
     }
-    #seek {
-      appearance: none;
-      display: block;
-      height: 20px;
-      background: none;
-    }
-    #seek::-webkit-slider-runnable-track {
+    input[type="range"]::-webkit-slider-runnable-track {
       height: 6px;
       border-radius: 3px;
-      background: #626b80;
+      background: var(--ui-control-border);
     }
-    #seek::-webkit-slider-thumb {
+    input[type="range"]::-webkit-slider-thumb {
       appearance: none;
       width: var(--thumb);
       height: var(--thumb);
       margin-top: -5px;
       border: 0;
       border-radius: 50%;
-      background: #6146e8;
+      background: var(--ui-primary);
     }
-    #seek::-moz-range-track {
+    input[type="range"]::-moz-range-track {
       height: 6px;
       border-radius: 3px;
-      background: #626b80;
+      background: var(--ui-control-border);
     }
-    #seek::-moz-range-thumb {
+    input[type="range"]::-moz-range-thumb {
       width: var(--thumb);
       height: var(--thumb);
       border: 0;
       border-radius: 50%;
-      background: #6146e8;
+      background: var(--ui-primary);
+    }
+    input[type="range"]:disabled::-webkit-slider-thumb {
+      background: var(--ui-disabled-text);
+    }
+    input[type="range"]:disabled::-moz-range-thumb {
+      background: var(--ui-disabled-text);
     }
     #strip,
     .lane {
@@ -329,26 +267,26 @@
       height: 13px;
     }
     .transport .lane {
+      min-height: 0;
       padding: 0;
       border: 0;
       border-radius: 3px;
       background: none;
-      color: #1b2031;
-      font-size: 12px;
+      font-size: 0.75rem;
       line-height: 13px;
       text-align: left;
     }
     .transport .lane:hover {
-      background: #f5f6fa;
+      background: var(--ui-surface-raised);
     }
     .transport .lane.selected {
-      background: #eeeaff;
-      outline: 1px solid #1b2031;
+      background: var(--ui-selected-bg);
+      outline: 1px solid var(--ui-selected-text);
       outline-offset: -1px;
     }
     .transport .lane:focus-visible {
       z-index: 2;
-      outline: 2px solid #6146e8;
+      outline: 2px solid var(--ui-focus);
       outline-offset: 0;
     }
     .lane b {
@@ -379,12 +317,12 @@
       border-radius: 2px;
     }
     .off .bar {
-      background: white;
+      background: var(--ui-surface-inset);
     }
     .doubt {
       bottom: 1px;
       height: 3px;
-      background: #b86e00;
+      background: var(--ui-warning);
     }
     #strip .doubt {
       bottom: 3px;
@@ -398,7 +336,7 @@
       top: 0;
       bottom: 0;
       width: 2px;
-      background: #1b2031;
+      background: var(--ui-text);
     }
     #manual {
       display: flex;
@@ -406,53 +344,43 @@
       gap: 4px;
     }
     .transport #manual button {
-      border: 1px solid #626b80;
+      border-color: var(--ui-control-border);
       padding: 3px 8px;
-      font-size: 12px;
+      font-size: 0.75rem;
     }
     time,
     output,
     #position {
-      font:
-        12px ui-monospace,
-        Consolas,
-        monospace;
+      font: 0.75rem var(--font-mono);
     }
-    aside {
-      padding: 8px 10px;
-    }
-    aside button {
+    aside.panel {
       padding: 6px 10px;
-      font-size: 12px;
-    }
-    aside p {
-      font-size: 13px;
+      overflow: hidden;
     }
     #problem {
       /* Room for the longest reason, so that a jump never moves the rows. */
       margin: 4px 0 2px;
-      min-height: 66px;
-      font-size: 12px;
+      min-height: 64px;
+      font-size: 0.75rem;
       line-height: 16px;
-      color: #626b80;
     }
     #columns,
     #tracks ul {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 4px 12px;
+      gap: 3px 12px;
       margin: 0;
       padding: 0;
       list-style: none;
     }
     #columns {
       height: 17px;
-      margin-top: 3px;
+      margin-top: 2px;
       grid-auto-rows: 17px;
       overflow: clip;
-      font-size: 12px;
+      font-size: 0.75rem;
       font-weight: 600;
-      color: #626b80;
+      color: var(--ui-text-muted);
     }
     #columns div,
     .times {
@@ -470,19 +398,18 @@
       flex-wrap: wrap;
       align-items: center;
       min-height: 34px;
-      border: 1px solid #dfe2eb;
+      border: 1px solid var(--ui-border);
       border-left: 4px solid var(--face);
-      border-radius: 9px;
+      border-radius: var(--radius-sm);
     }
     .face.off {
       border-style: dashed;
       border-left-style: double;
     }
     .face.selected {
-      background: #eeeaff;
-      color: inherit;
-      outline: 1px solid #1b2031;
-      border-color: #1b2031;
+      background: var(--ui-selected-bg);
+      outline: 1px solid var(--ui-selected-text);
+      border-color: var(--ui-selected-text);
       border-left-color: var(--face);
     }
     .identity {
@@ -492,19 +419,22 @@
       padding-left: 7px;
     }
     .identity input {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       flex: none;
     }
     .face .who {
       flex: 1;
+      min-height: 30px;
       justify-content: flex-start;
       gap: 6px;
       padding: 1px 4px;
       margin: 0 2px;
       border: 0;
       background: none;
-      font-size: 13px;
+    }
+    .face .who:hover {
+      background: var(--ui-surface-raised);
     }
     .portrait {
       position: relative;
@@ -516,8 +446,7 @@
       overflow: hidden;
       border: 1px solid var(--face);
       border-radius: 5px;
-      background: #f5f6fa;
-      color: #1b2031;
+      background: var(--ui-surface-inset);
     }
     .portrait img {
       position: absolute;
@@ -529,32 +458,43 @@
     }
     .state {
       margin-left: auto;
-      font-size: 12px;
+      font-size: 0.75rem;
     }
     .state.warn {
       display: flex;
-      color: #b86e00;
-    }
-    .time {
-      font-variant-numeric: tabular-nums;
+      color: var(--ui-warning);
     }
     aside .time {
       width: var(--time);
+      min-height: 28px;
       padding: 4px 0;
-      border-color: #626b80;
-      font:
-        12px ui-monospace,
-        Consolas,
-        monospace;
+      font: 0.75rem var(--font-mono);
+      font-variant-numeric: tabular-nums;
     }
     .badge,
     output {
       padding: 4px 8px;
-      border-radius: 6px;
-      color: #5235cc;
-      background: #eeeaff;
+      border-radius: var(--radius-sm);
+      color: var(--ui-selected-text);
+      background: var(--ui-selected-bg);
       font-weight: 600;
-      font-size: 12px;
+      font-size: 0.75rem;
+    }
+    .badge {
+      font-family: var(--font-body);
+      vertical-align: middle;
+    }
+    #job {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+    #job label {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    #job select {
+      width: auto;
+      max-width: 260px;
     }
     #files {
       flex: 1 1 170px;
@@ -576,40 +516,52 @@
     #files small {
       font-weight: 400;
     }
-    .selected {
-      background: #eeeaff;
-      color: #5235cc;
+    button.selected,
+    button.selected:hover {
+      background: var(--ui-selected-bg);
+      color: var(--ui-selected-text);
     }
-    #status, #heading, #problem { overflow-wrap: anywhere; }
-    footer .row { flex-wrap: wrap; }
-    #error {
+    #status,
+    #heading,
+    #problem {
       overflow-wrap: anywhere;
-      color: #b23939;
     }
     footer {
       flex-wrap: wrap;
     }
-    progress {
+    footer .row {
+      flex-wrap: wrap;
+    }
+    #error {
+      padding: 8px 12px;
+    }
+    footer progress {
       width: 240px;
-      accent-color: #6146e8;
     }
     dialog {
-      border: none;
-      border-radius: 14px;
       width: min(760px, 92vw);
+      padding: 24px;
       color: inherit;
+      background: var(--ui-surface-raised);
+      border: 1px solid var(--ui-control-border);
+      border-radius: var(--radius-md);
     }
     dialog::backdrop {
-      background: #12142199;
+      background: color-mix(in srgb, var(--ui-surface-inset) 72%, transparent);
     }
     pre {
+      font: 0.8125rem/1.5 var(--font-mono);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
-    [hidden] {
-      display: none !important;
-    }
     @media (max-width: 959.98px) {
+      body {
+        --control-height: 44px;
+      }
+      .face .who,
+      aside .time {
+        min-height: 44px;
+      }
       .workspace {
         grid-template-columns: minmax(0, 1fr);
         align-content: start;
@@ -665,13 +617,13 @@
   </svg>
   <header>
     <div class="brand">
-      <svg viewBox="0 0 36 36" stroke="none" style="stroke: none">
-        <rect width="36" height="36" rx="10" fill="#6146e8" />
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="6" fill="var(--ui-primary)" />
         <path
-          fill="white"
+          fill="var(--ui-on-primary)"
           d="M8 8h6v6H8zM16 8h6v6h-6zM8 16h6v6H8zM16 16h6v6h-6zM8 24h6v5H8z"
         />
-        <path fill="#bcb0ff" d="M24 8h5v6h-5zM24 16h5v6h-5z" /></svg
+        <path fill="var(--ui-text)" d="M24 8h5v6h-5zM24 16h5v6h-5z" /></svg
       >Pixelator
     </div>
     <span class="online">Offline mode</span>
@@ -679,6 +631,10 @@
   <main>
     <h1 class="sr">Video workspace</h1>
     <div class="toolbar">
+      <div id="job" class="row" hidden>
+        <label id="jobName" for="jobVideo">Job</label>
+        <select id="jobVideo"></select>
+      </div>
       <div id="files"><p>No video loaded</p></div>
       <small id="recovery" role="status"></small>
       <button id="forget" hidden>Delete saved edits</button>
@@ -702,15 +658,15 @@
           >Export video
         </button>
       </div>
-      <p id="error" role="alert" hidden></p>
+      <p id="error" class="note danger" role="alert" hidden></p>
     </div>
     <div class="workspace">
-      <div class="card">
+      <div class="card panel">
         <div class="tools">
           <h2 id="title">Preview</h2>
           <div class="row">
             <label id="limit" hidden>Track through frame
-              <input id="endFrame" type="number" step="1" style="width:7em">
+              <input id="endFrame" type="number" step="1">
             </label>
             <button id="follow" class="primary" hidden>Track forward</button>
             <button id="undo" disabled>
@@ -739,12 +695,6 @@
             hidden
           ></canvas>
           <div id="empty">
-            <canvas
-              id="portrait"
-              width="96"
-              height="96"
-              aria-hidden="true"
-            ></canvas>
             <h2 id="heading">Open a video to get started</h2>
             <p id="hint">
               Choose an MP4 or MOV. Your video stays on this device.
@@ -786,7 +736,7 @@
           </div>
         </div>
       </div>
-      <aside>
+      <aside class="panel">
         <div class="row between">
           <h2>Face tracks <span class="badge" id="faces">0</span></h2>
           <button id="images">Hide images</button>
@@ -812,12 +762,12 @@
         ><progress id="progress" max="1" hidden></progress
         ><button id="cancel" hidden>Cancel</button>
       </div>
-      <span>Originals stay unchanged · Copies go to <b>pixelated/</b></span>
+      <span>Originals stay unchanged · Copies go to <b id="outName">pixelated/</b></span>
     </footer>
   </main>
-  <dialog id="dialog">
+  <dialog id="dialog" aria-labelledby="dialogTitle">
     <div class="row between">
-      <h2>Video details · original → saved copy</h2>
+      <h2 id="dialogTitle">Video details · original → saved copy</h2>
       <button onclick="this.closest('dialog').close()">Close</button>
     </div>
     <p>File sizes and locations can change. Check for location and device details before sharing.</p>
@@ -829,40 +779,6 @@
     const $ = (id) => document.getElementById(id),
       screenCanvas = $("screen"),
       ctx = screenCanvas.getContext("2d");
-    const art = $("portrait").getContext("2d");
-    const palette = [
-      "",
-      "#8278cb",
-      "#c1b6ff",
-      "#9281ed",
-      "#ebe6ff",
-      "#55429f",
-      "#7860ed",
-    ];
-    [
-      "00333300",
-      "03222330",
-      "03244230",
-      "01322310",
-      "00123100",
-      "00011000",
-      "00566500",
-      "05633650",
-    ].forEach((row, y) =>
-      [...row].forEach((v, x) => {
-        if (+v) {
-          art.fillStyle = palette[v];
-          art.fillRect(16 + x * 8, 16 + y * 8, 8, 8);
-        }
-      }),
-    );
-    for (let i = 0; i < 4; i++) {
-      art.fillStyle = "#ab9aff";
-      art.fillRect(4, 4, 19, 3);
-      art.fillRect(4, 4, 3, 19);
-      art.translate(96, 0);
-      art.rotate(Math.PI / 2);
-    }
     let key = location.hash.slice(1);
     try {
       key ||= sessionStorage.session;
@@ -904,7 +820,7 @@
           headers: { "Content-Type": "application/json", "X-Session": key || "" },
           body: JSON.stringify({
             index, frame, block: +$("block").value,
-            revision: ["open","info","cancel","activity","status"].includes(action) ? undefined : info?.revision,
+            revision: ["open","info","cancel","activity","status","job"].includes(action) ? undefined : info?.revision,
             ...data,
           }),
         });
@@ -996,7 +912,7 @@
         busy ||
         !info ||
         !files.some((f) => ["Ready", "Export failed"].includes(f.status));
-      $("pick").disabled = $("start").disabled = $("block").disabled = busy;
+      $("pick").disabled = $("start").disabled = $("block").disabled = $("jobVideo").disabled = busy;
       $("cancel").hidden = $("progress").hidden = !busy;
       $("diagnostic").hidden = busy || files[index]?.status !== "Export failed";
       $("forget").hidden = busy || !(info?.saved || info?.saveError);
@@ -1068,15 +984,15 @@
         }),
       );
     }
-    // A tested palette without amber, which is reserved for warnings.
+    // A tested palette for the dark surface without amber, which is reserved for warnings.
     const faceColors = [
-      "#6146e8", "#0b7a75", "#c2185b", "#1565c0", "#2e7d32", "#8e24aa", "#0080ab",
-      "#b71c1c", "#455a64", "#d0349f", "#1b2a6b", "#558000", "#6d4c5b", "#008a60",
+      "#ff71b3", "#4fd1c5", "#8cb4ff", "#a3d65c", "#c79bff", "#3dbbf0", "#ff8577",
+      "#5fd68a", "#b8b0ba", "#e57bee", "#7f8cff", "#d98fa8", "#00a88f", "#9fd8e8",
     ];
     function faceColor(k) {
       if (k < faceColors.length) return faceColors[k];
       const hue = 80 + ((k * 137.508) % 270); // Skips red-orange to yellow.
-      return "hsl(" + hue.toFixed(1) + " 70% " + (k % 2 ? 22 : 31) + "%)";
+      return "hsl(" + hue.toFixed(1) + " 70% " + (k % 2 ? 68 : 80) + "%)";
     }
     // Portraits stay in memory only. An entry that left the map is outdated.
     const portraits = new Map(), portraitLimit = 64;
@@ -1462,6 +1378,7 @@
       message(s.message);
       $("progress").value = s.progress;
       files = s.files;
+      $("outName").textContent = files[index]?.job ? "covered/" : "pixelated/";
       list();
       controls();
       if (busy) {
@@ -1478,6 +1395,7 @@
       $("heading").textContent = "Open a video to get started";
       $("hint").textContent =
         "Choose an MP4 or MOV. Your video stays on this device.";
+      if (!$("job").hidden) showJob();
       if (files.length)
         await select(Math.min(index, files.length - 1), keepFrame);
     }
@@ -1489,7 +1407,9 @@
         const warning = info.issues.length ? "Check the amber marks for missed faces. " : "";
         if (!confirm(selected
           ? warning + "Only the selected tracks and drawn boxes will be pixelated. Save this video?"
-          : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
+          : files[index].job
+            ? "No faces or boxes are selected. Mark this video as checked in the job, with all faces visible?"
+            : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
       }
       if (
         action === "open" &&
@@ -1497,8 +1417,11 @@
         !confirm(
           "Open another video? Only edits saved on this device will be available when you return.",
         )
-      )
+      ) {
+        if (data.item) $("jobVideo").value = jobOpen;
         return;
+      }
+      if (action === "open") jobOpen = $("jobVideo").value = data.item || "";
       pause();
       serial++;
       drawMode(false);
@@ -1516,6 +1439,35 @@
         await poll(action === "follow");
       }
     }
+    let jobOpen = ""; // The job video that was opened last.
+    const jobStates = { covered: "covered", clear: "checked", approved: "approved" };
+    async function showJob() {
+      let job;
+      try {
+        job = await api("job");
+      } catch (error) {
+        $("job").hidden = false;
+        $("jobVideo").hidden = true;
+        $("jobName").textContent = error instanceof EditorProblem ? error.message : "The job could not be opened.";
+        return;
+      }
+      $("job").hidden = !job.name;
+      if (!job.name) return;
+      $("jobName").textContent = "Job " + job.name;
+      $("jobVideo").replaceChildren(
+        new Option(job.items.length ? "Choose a video" : "No videos in this job", ""),
+        ...job.items.map((v) => {
+          const state = v.missing ? "file not found" : jobStates[v.status],
+            option = new Option(v.name + (state ? " · " + state : ""), v.id);
+          option.disabled = v.missing;
+          return option;
+        }),
+      );
+      $("jobVideo").value = jobOpen;
+    }
+    $("jobVideo").onchange = () => {
+      if ($("jobVideo").value) start("open", { item: $("jobVideo").value });
+    };
     $("follow").onclick = () => {
       const field = $("endFrame");
       if (!field.value || !field.validity.valid) {
@@ -1662,11 +1614,15 @@
     screenCanvas.onpointermove = (e) => {
       if (!drag) return;
       ctx.drawImage(img, 0, 0);
-      ctx.strokeStyle = "#bcffb5";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(
-        ...box(e).map((v, i) => v * (i % 2 ? img.height : img.width)),
-      );
+      const area = box(e).map((v, i) => v * (i % 2 ? img.height : img.width)),
+        pixel = img.width / screenCanvas.getBoundingClientRect().width,
+        theme = getComputedStyle(document.documentElement);
+      // A light line on a wider dark line shows on every video, at each video size.
+      for (const [color, width] of [["--ui-surface-inset", 7], ["--ui-text", 3]]) {
+        ctx.strokeStyle = theme.getPropertyValue(color);
+        ctx.lineWidth = width * pixel;
+        ctx.strokeRect(...area);
+      }
     };
     screenCanvas.onpointerup = (e) => {
       if (!drag) return;
@@ -1684,5 +1640,6 @@
         }
       });
     poll();
+    showJob();
   </script>
 </html>

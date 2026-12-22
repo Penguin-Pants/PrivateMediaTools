@@ -20,9 +20,9 @@
   let current;
   let preview;
   let active;
+  const jobId = new URLSearchParams(location.search).get('job');
   let shared = { preset: 'Natural', ...presets.Natural };
   byId('video-app').hidden = false;
-  if (typeof window.showDirectoryPicker !== 'function') byId('video-destination').value = 'downloads';
 
   function say(message) {
     byId('video-status').textContent = message;
@@ -60,7 +60,6 @@
       };
       const open = document.createElement('button');
       open.type = 'button';
-      open.className = 'secondary';
       open.disabled = Boolean(active);
       open.textContent = item.file.name + (item.override ? ' · Override' : '');
       open.setAttribute('aria-current', String(item === current));
@@ -148,14 +147,15 @@
   }
 
   async function requestVideo(action, item, correction, signal) {
-    const response = await fetch('/api/' + action, {
+    const target = item.inJob ? '?' + new URLSearchParams({ job: jobId, item: item.inJob.id }) : '';
+    const response = await fetch('/api/' + action + target, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/octet-stream',
         'X-RLC-Video': '1',
         'X-RLC-Settings': JSON.stringify(correction),
       },
-      body: item.file,
+      body: item.inJob ? null : item.file,
       signal,
     });
     const result = await response.json();
@@ -194,27 +194,16 @@
     return output;
   }
 
-  async function exportDirectory() {
-    if (typeof window.showDirectoryPicker !== 'function') throw new Error('Folder access is unavailable. Choose Prepare downloads.');
-    const parent = await window.showDirectoryPicker({ mode: 'readwrite' });
-    const name = 'Red Light Corrector Videos ' + crypto.randomUUID();
-    const directory = await parent.getDirectoryHandle(name, { create: true });
-    for await (const key of directory.keys()) {
-      if (key) throw new Error('The dedicated output folder is not empty.');
-    }
-    return { directory, name };
-  }
-
-  async function saveOutput(directory, name, result, signal) {
-    for await (const key of directory.keys()) {
-      if (key.toLowerCase() === name.toLowerCase()) throw new Error('That output already exists.');
-    }
-    const file = await directory.getFileHandle(name, { create: true });
-    if ((await file.getFile()).size) throw new Error('That output already exists.');
-    const response = await fetch(result.corrected, { signal });
-    if (!response.ok || !response.body) throw new Error('The corrected file is not available.');
-    const writer = await file.createWritable({ mode: 'exclusive' });
-    await response.body.pipeTo(writer, { signal });
+  // A video of the job goes back to the job. Other videos go to the output folder.
+  async function saveOutput(name, result, { file, inJob }, signal) {
+    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current } : {};
+    const response = await fetch('/api/media/' + result.id + '/save?' + new URLSearchParams({ name, date: file.lastModified, ...target }), {
+      method: 'POST', headers: { 'X-RLC-Video': '1' }, signal,
+    });
+    const saved = await response.json();
+    if (!response.ok) throw new Error(saved.error);
+    if (inJob) inJob.current = saved.current;
+    return saved.path;
   }
 
   function exportChecked() {
@@ -223,9 +212,8 @@
     }));
     if (!chosen.length) return;
     const outputList = byId('video-output');
-    const saveFolder = byId('video-destination').value === 'folder';
     return operation(async (signal) => {
-      const target = saveFolder ? await exportDirectory() : null;
+      const target = byId('video-destination').value === 'folder';
       const used = new Set(Array.from(outputList.querySelectorAll('a[download]'), (link) => link.download.toLowerCase()));
       let done = 0;
       let failed = 0;
@@ -238,11 +226,12 @@
         let result;
         try {
           result = await requestVideo('export', item.video, item.settings, signal);
-          const { color, copiedAudio, convertedAudio } = result.notes;
-          const notes = color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted.';
+          const { color, copiedAudio, convertedAudio, omitted } = result.notes;
+          const notes = color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted. Metadata kept.'
+            + (omitted.length ? ' Left out: ' + omitted.join(', ') + '.' : '');
           if (target) {
-            await saveOutput(target.directory, name, result, signal);
-            row.textContent = name + ' saved in ' + target.name + '. ' + notes;
+            const path = await saveOutput(name, result, item.video, signal);
+            row.textContent = 'Saved as ' + path + '. ' + notes;
             await discard(result.id);
           } else {
             const link = document.createElement('a');
@@ -268,6 +257,28 @@
       }
       say(done + ' videos ' + (target ? 'saved' : 'ready to download') + ', ' + failed + ' failed.');
     });
+  }
+
+  async function openJob() {
+    byId('video-job').hidden = false;
+    byId('photo-link').href = 'index.html?job=' + encodeURIComponent(jobId);
+    byId('video-destination').options[0].textContent = 'Save to the job';
+    try {
+      const response = await fetch('/api/job/files?' + new URLSearchParams({ job: jobId, kind: 'video' }));
+      const job = await response.json();
+      if (!response.ok) throw new Error(job.error);
+      const missing = job.items.filter((item) => item.missing).length;
+      byId('video-job-name').textContent = 'Job: ' + job.name + (missing ? ' · ' + missing + ' files not found' : '');
+      for (const { id, name, current: file, size, modified } of job.items.filter((item) => !item.missing)) {
+        // Most videos of a job do not need a correction, so the user checks them.
+        videos.push({ file: { name, size, lastModified: modified }, inJob: { id, current: file }, checked: false, override: null });
+      }
+      current ||= videos[0];
+      render();
+      say(videos.length ? 'Check the videos that need a correction. The originals do not change.' : 'This job has no videos.');
+    } catch (error) {
+      byId('video-job-name').textContent = error.message;
+    }
   }
 
   byId('video-files').onchange = ({ target }) => {
@@ -335,4 +346,5 @@
   };
   byId('video-export').onclick = exportChecked;
   render();
+  if (jobId) void openJob();
 })();

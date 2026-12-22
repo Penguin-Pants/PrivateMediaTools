@@ -174,6 +174,10 @@ def layout(e):
     clip.status = "Ready"
     page.evaluate("poll()")
     page.wait_for_selector("#report", state="hidden")
+    # The page stays dark on a light system and uses only its own fonts.
+    assert page.evaluate("matchMedia('(prefers-color-scheme: light)').matches")
+    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == "rgb(21, 16, 25)"
+    assert page.evaluate("document.fonts.check('700 16px Rajdhani') && document.fonts.check('14px Inter')")
     # Zoom of 200% on the reference window gives half as many CSS pixels.
     for width, height in [
         (1440, 900),
@@ -254,8 +258,7 @@ def thumb_centre(page):
     clip = page.evaluate(THUMB)
     data = np.frombuffer(page.screenshot(clip=clip), np.uint8)
     picture = cv2.imdecode(data, cv2.IMREAD_COLOR)[:, :, ::-1].astype(int)
-    found = np.abs(picture - (0x61, 0x46, 0xE8)).sum(2).max(0) >= 0
-    found &= (np.abs(picture - (0x61, 0x46, 0xE8)).sum(2) < 12).any(0)
+    found = (np.abs(picture - (0xE8, 0x2D, 0x87)).sum(2) < 12).any(0)
     xs = np.flatnonzero(found)
     return clip["x"] + (xs[0] + xs[-1] + 1) / 2 / (picture.shape[1] / clip["width"])
 
@@ -299,18 +302,18 @@ def lanes(e):
     page.set_viewport_size({"width": 700, "height": 900})
     assert abs(thumb_centre(page) - page.evaluate(CENTRE, "#playhead i")) <= 1
     page.set_viewport_size(REFERENCE)
-    # Colors are distinct, never amber and visible on white.
+    # Colors are distinct, never amber and visible on a normal and a selected lane.
     colors = page.evaluate(
         """()=>{const c=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
         return [...Array(60).keys()].map(k=>{c.fillStyle=faceColor(k);c.fillRect(0,0,1,1);return [...c.getImageData(0,0,1,1).data].slice(0,3)})}"""
     )
     assert len({tuple(c) for c in colors}) == 60
+    surface, selected, warning = (0x24, 0x1D, 0x29), (0x41, 0x23, 0x39), (0xF2, 0xCB, 0x75)
     for c in colors:
-        assert contrast(c, (255, 255, 255)) >= 3, c
+        assert contrast(c, surface) >= 3 and contrast(c, selected) >= 3, c
         hue = cv2.cvtColor(np.uint8([[c]]), cv2.COLOR_RGB2HSV)[0, 0, 0] * 2
         assert not 20 <= hue <= 60, (c, hue)
-    assert contrast((0xB8, 0x6E, 0), (255, 255, 255)) >= 3
-    assert contrast((0xB8, 0x6E, 0), (0xEE, 0xEA, 0xFF)) >= 3
+    assert contrast(warning, surface) >= 3 and contrast(warning, selected) >= 3
     assert page.locator(".lane b").all_inner_texts() == [str(k + 1) for k in range(14)]
     # A warning without a face goes to its own strip and selects nobody.
     page.click('.who[data-track="4"]')
@@ -343,6 +346,27 @@ def contrast(a, b):
 
 
 STATE = "()=>[frame,playing,info.revision,info.disabled.length,serial]"
+
+
+def drawn_box(e):
+    """The box shows while you draw it, on black, white, magenta and cream video."""
+    page = e.open("Colors.mov", faces=0, device_scale_factor=2)
+    page.click("#draw")
+    rect = page.locator("#screen").bounding_box()
+    y = rect["y"] + rect["height"] / 2
+    page.mouse.move(rect["x"] + 10, rect["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(rect["x"] + rect["width"] - 10, y)
+    e.shot("drawing")
+    for part in range(4):
+        x = rect["x"] + rect["width"] * (part + 0.5) / 4
+        shot = page.screenshot(clip={"x": x, "y": y - 12, "width": 2, "height": 24})
+        column = cv2.imdecode(np.frombuffer(shot, np.uint8), 1)[:, 1, ::-1].astype(int)
+        best = max(contrast(c, column[0]) for c in column)
+        print("video color", column[0], "box contrast", round(best, 1))
+        assert best >= 3, (part, column.tolist())
+    page.mouse.up()
+    page.wait_for_selector("#manual button")
 
 
 def behaviour(e):
@@ -586,6 +610,7 @@ CHECKS = {
     "hours": hours,
     "uneven": uneven,
     "lanes": lanes,
+    "drawn_box": drawn_box,
     "behaviour": behaviour,
     "portraits": portraits,
 }
@@ -597,6 +622,12 @@ if __name__ == "__main__":
         root = Path(folder)
         encode = ("-c:v", "libx264", "-pix_fmt", "yuv420p")
         make(root / "Demo.mov", "testsrc2=s=640x360:r=30:d=8", *encode)
+        # A large video, because the preview is shown smaller than its real size.
+        stripes = "".join(
+            f",drawbox=x={n}*iw/4:w=iw/4:h=ih:t=fill:c={c}"
+            for n, c in enumerate(("black", "white", "0xE82D87", "0xFFF0DD"))
+        )
+        make(root / "Colors.mov", "color=s=3840x2160:r=10:d=0.5" + stripes, *encode)
         make(root / "Other.mov", "testsrc2=s=320x180:r=30:d=1", *encode)
         make(root / "One.mov", "testsrc2=s=320x180:r=30", "-frames:v", "1", *encode)
         make(root / "Hour.mov", "testsrc2=s=160x90:r=1/10:d=3660", *encode)

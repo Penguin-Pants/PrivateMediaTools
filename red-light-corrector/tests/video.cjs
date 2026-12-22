@@ -3,14 +3,55 @@
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { request } = require('node:http');
-const { mkdir, mkdtemp, readFile, readdir, rm, writeFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { setTimeout: delay } = require('node:timers/promises');
 const { promisify } = require('node:util');
 const { chromium } = require('playwright');
+const { phoneExif, withExif } = require('./fixtures.cjs');
 const exec = promisify(execFile);
+
+// ExifTool is only a test dependency. It reads the result independently of the code under test.
+async function descriptiveTags(path) {
+  const { stdout } = await exec('exiftool', ['-j', '-G1', '-a', '-s', '-n', path]);
+  return Object.fromEntries(Object.entries(JSON.parse(stdout)[0]).filter(([name]) => /^(Keys|UserData|ItemList|XMP)/.test(name)
+    || /^(QuickTime|Track\d+):.*(Create|Modify)Date$/.test(name)));
+}
+
+async function streams(path) {
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-show_chapters', '-show_packets',
+    '-show_data_hash', 'sha256', '-of', 'json', path]);
+  const data = JSON.parse(stdout);
+  return {
+    ...data,
+    data: data.packets.filter((packet) => packet.codec_type === 'data').map((packet) => [packet.pts_time, packet.duration_time, packet.data_hash]),
+  };
+}
+
+// An iPhone-like clip: rotated picture, location, camera, dates, chapters, a time code track and a tag with an unknown name.
+async function describedClip(root, source) {
+  const chapters = join(root, 'chapters.txt');
+  const base = join(root, 'base.mov');
+  const path = join(root, 'described.mov');
+  await writeFile(chapters, ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=900\ntitle=First\n'
+    + '[CHAPTER]\nTIMEBASE=1/1000\nSTART=900\nEND=2000\ntitle=Second\n');
+  await exec('ffmpeg', ['-v', 'error', '-i', source, '-i', chapters, '-map', '0', '-map_chapters', '1', '-c', 'copy',
+    '-metadata:s:a:0', 'language=fra', base]);
+  await exec('ffmpeg', ['-v', 'error', '-display_rotation', '90', '-i', base, '-map', '0:v', '-map', '0:a', '-c', 'copy',
+    '-timecode', '01:02:03:04', path]);
+  const config = join(root, 'exiftool.config');
+  await writeFile(config, "%Image::ExifTool::UserDefined = ('Image::ExifTool::QuickTime::Keys' => {"
+    + "'custom.thing' => { Name => 'CustomThing', Writable => 'string' } }); 1;\n");
+  await exec('exiftool', ['-config', config, '-q', '-overwrite_original', '-Keys:CustomThing=hello', '-Keys:Make=Apple', '-Keys:Model=iPhone 15 Pro',
+    '-Keys:GPSCoordinates=48.8584, 2.2945, 35', '-Keys:CreationDate=2024:05:06 09:08:09+02:00', '-Keys:LocationAccuracyHorizontal=4.5',
+    '-UserData:Comment=Party', '-ItemList:Title=Red room', '-XMP-dc:Subject=red',
+    '-QuickTime:CreateDate=2024:05:06 07:08:09', '-QuickTime:ModifyDate=2024:05:07 01:02:03',
+    '-Track1:TrackCreateDate=2024:05:06 07:08:10', '-Track1:TrackModifyDate=2024:05:06 07:08:11',
+    '-Track1:MediaCreateDate=2024:05:06 07:08:12', '-Track2:MediaModifyDate=2024:05:06 07:08:13', path]);
+  return path;
+}
 
 async function test() {
   const root = await mkdtemp(join(tmpdir(), 'rlc-video-test-'));
@@ -21,23 +62,30 @@ async function test() {
   const source = join(root, 'red.mp4');
   const pcm = join(root, 'red.mov');
   const hdr = join(root, 'hdr.mp4');
+  const outputFolder = join(root, 'saved');
   let server;
   let browser;
   try {
     await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xa83922:s=160x96:r=12',
       '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000', '-t', '2', '-threads', '2',
-      '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p', source]);
-    await exec('ffmpeg', ['-v', 'error', '-i', source, '-c:v', 'copy', '-c:a', 'pcm_s16le', pcm]);
+      '-c:v', 'libx264', '-c:a', 'aac', '-pix_fmt', 'yuv420p',
+      '-metadata', 'creation_time=2024-05-06T05:08:09Z', source]);
+    await exec('ffmpeg', ['-v', 'error', '-i', source, '-c:v', 'copy', '-c:a', 'pcm_s16le', '-map_metadata', '-1', pcm]);
+    await utimes(pcm, 1600000000, 1600000000);
     await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xa83922:s=160x96:r=12',
       '-t', '1', '-threads', '2', '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1',
       '-x265-params', 'pools=none:frame-threads=1:log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc',
       '-movflags', '+write_colr', hdr]);
-    server = await startVideoServer({ assetsRoot, tempRoot: work });
+    server = await startVideoServer({ assetsRoot, tempRoot: work, outputFolder });
     const { origin } = server;
     const headers = { Origin: origin, 'X-RLC-Video': '1' };
     const body = await readFile(source);
     const rejected = await fetch(origin + '/api/export', { method: 'POST', body });
     assert.equal(rejected.status, 403);
+    assert.equal((await fetch(origin + '/api/save?name=a.jpg&date=1', { method: 'POST', body })).status, 403);
+    for (const query of ['name=..%2Fa.jpg&date=1', 'name=a.exe&date=1', 'name=a.jpg', 'name=a.jpg&date=x']) {
+      assert.equal((await fetch(origin + '/api/save?' + query, { method: 'POST', headers, body: 'x' })).status, 400, query);
+    }
     const bad = await fetch(origin + '/api/export', { method: 'POST', headers, body: Buffer.from('not a video') });
     assert.equal(bad.status, 422);
 
@@ -119,6 +167,49 @@ async function test() {
     const { stdout: transfer } = await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
       '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0', hdrOutput]);
     assert.equal(transfer.trim(), 'bt709');
+
+    const described = await describedClip(root, source);
+    const kept = await prepare(described, 'export', {});
+    const keptPath = await download(kept, 'described.mp4');
+    const expectedTags = await descriptiveTags(described);
+    assert.equal(expectedTags['Keys:CustomThing'], 'hello');
+    assert.equal(expectedTags['Keys:Make'], 'Apple');
+    assert.deepEqual(await descriptiveTags(keptPath), expectedTags);
+    assert.deepEqual(kept.notes.omitted, []);
+    const [before, after] = [await streams(described), await streams(keptPath)];
+    assert.deepEqual(after.chapters, before.chapters);
+    assert.equal(before.data.length, 1);
+    assert.deepEqual(after.data, before.data);
+    assert.deepEqual(after.streams.map((stream) => stream.codec_type), before.streams.map((stream) => stream.codec_type));
+    const formatTags = Object.fromEntries(Object.entries(before.format.tags).filter(([name]) => !/brand|minor_version/.test(name)));
+    assert.equal(formatTags['com.apple.quicktime.make'], 'Apple');
+    assert.partialDeepStrictEqual(after.format.tags, formatTags);
+    assert.equal(after.streams[0].tags.timecode, '01:02:03:04');
+    assert.equal(after.streams[1].tags.language, 'fra');
+    // The pixels are already upright, so the old rotation must not come back.
+    assert.deepEqual([after.streams[0].width, after.streams[0].height, after.streams[0].side_data_list], [96, 160, undefined]);
+    await exec('ffmpeg', ['-v', 'error', '-xerror', '-i', keptPath, '-map', '0:v', '-map', '0:a', '-f', 'null', '-']);
+
+    // The same clip with its time code track relabeled as an Apple timed metadata track, and a second video track.
+    const timed = join(root, 'timed.mov');
+    const relabeled = await readFile(described);
+    for (const [marker, distance, label] of [['mhlrtmcd', 4, 'meta'], ['dhlrtmcd', 4, 'meta']]) {
+      const at = relabeled.indexOf(marker);
+      if (at >= 0) relabeled.write(label, at + distance, 'latin1');
+    }
+    const sampleEntry = relabeled.lastIndexOf('tmcd', relabeled.lastIndexOf('stts'));
+    relabeled.write('mebx', sampleEntry, 'latin1');
+    await writeFile(timed, relabeled);
+    const timedPath = await download(await prepare(timed, 'export', {}), 'timed.mp4');
+    const tagsOf = (data) => data.streams.map((stream) => stream.codec_tag_string);
+    assert.ok(tagsOf(await streams(timed)).includes('mebx'));
+    assert.ok(tagsOf(await streams(timedPath)).includes('mebx'));
+    assert.deepEqual((await streams(timedPath)).data, (await streams(timed)).data);
+
+    const twoVideos = join(root, 'two.mp4');
+    await exec('ffmpeg', ['-v', 'error', '-i', source, '-map', '0:v', '-map', '0:v', '-map', '0:a', '-c', 'copy', twoVideos]);
+    assert.deepEqual((await prepare(twoVideos, 'export', {})).notes.omitted, ['1 extra video track']);
+
     const clear = await fetch(origin + '/api/media/' + preview.id, { method: 'DELETE', headers });
     assert.equal(clear.status, 200);
     assert.equal((await fetch(origin + preview.corrected)).status, 404);
@@ -167,33 +258,124 @@ async function test() {
     await page.getByRole('link', { name: 'Download red_corrected.mp4', exact: true }).click();
     assert.equal((await received).suggestedFilename(), 'red_corrected.mp4');
 
-    await page.evaluate(() => {
-      window.folderWrites = [];
-      window.showDirectoryPicker = async () => ({
-        getDirectoryHandle: async () => ({
-          async *keys() {},
-          getFileHandle: async (name) => ({
-            getFile: async () => new Blob([]),
-            createWritable: async () => {
-              let total = 0;
-              return new WritableStream({
-                write(chunk) { total += chunk.byteLength; },
-                close() { window.folderWrites.push([name, total]); },
-              });
-            },
-          }),
-        }),
-      });
-    });
+    // The second clip has no capture date and came from memory, so its file date is the date of the drop.
+    await page.locator('#videos input').nth(1).uncheck();
+    await page.locator('#video-files').setInputFiles(pcm);
     await page.locator('#video-destination').selectOption('folder');
     await page.getByRole('button', { name: 'Export checked' }).click();
     await page.getByText('2 videos saved, 0 failed.', { exact: true }).waitFor();
-    const folderWrites = await page.evaluate(() => window.folderWrites);
-    assert.equal(folderWrites.length, 2);
-    assert.ok(folderWrites.every(([, bytes]) => bytes > 0));
+    assert.deepEqual((await readdir(outputFolder)).sort(), ['red_corrected_3.mp4', 'red_corrected_4.mp4']);
+    const dates = async (name) => Math.round((await stat(join(outputFolder, name))).mtimeMs);
+    assert.equal(await dates('red_corrected_3.mp4'), Date.parse('2024-05-06T05:08:09Z'));
+    assert.equal(await dates('red_corrected_4.mp4'), 1600000000000);
     await page.getByRole('button', { name: 'Clear videos' }).click();
     await page.getByText('Videos cleared.', { exact: true }).waitFor();
     assert.equal(await page.locator('#videos li').count(), 0);
+
+    await page.goto(origin);
+    const pixels = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 56;
+      canvas.getContext('2d').fillStyle = '#bc482c';
+      canvas.getContext('2d').fillRect(0, 0, 96, 56);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    const phone = phoneExif(Buffer.concat([Buffer.from([255, 216]), Buffer.from('OLD PREVIEW')]));
+    const photo = join(root, 'IMG_1.jpg');
+    await writeFile(photo, withExif(Buffer.from(pixels, 'base64'), phone.tiff));
+    await page.locator('#files').setInputFiles(photo);
+    await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'));
+    for (const name of ['IMG_1_natural.jpg', 'IMG_1_natural (2).jpg']) {
+      await page.getByRole('button', { name: 'Save to folder' }).click();
+      await page.locator('#export-log').filter({ hasText: name }).waitFor();
+      await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      const saved = await readFile(join(outputFolder, name));
+      assert.ok(saved.includes(phone.note), 'The maker note must stay.');
+      assert.equal(saved.includes('OLD PREVIEW'), false);
+      assert.equal(await dates(name), Date.parse('2024-05-06T07:08:09.123+02:00'));
+    }
+
+    // A job: the launcher sends the folder. The pages open its files and save the result in the job.
+    const job = join(root, 'Garden & party');
+    for (const name of ['originals', 'edited', 'covered']) await mkdir(join(job, name), { recursive: true });
+    const originals = { 'IMG_1.jpg': await readFile(photo), 'IMG_2.jpg': Buffer.from(pixels, 'base64'), 'red.mp4': body };
+    for (const [name, data] of Object.entries(originals)) await writeFile(join(job, 'originals', name), data);
+    await writeFile(join(job, 'covered/IMG_1.jpg'), 'old copy');
+    const item = (id, name, kind, extra) => ({ id, kind, current: 'originals/' + name, covered: null, selected: true, status: 'new', boxes: [], ...extra });
+    await writeFile(join(job, 'job.json'), JSON.stringify({ format: 'private-media-tools-job', version: 1, state: 'ready', items: [
+      item('one', 'IMG_1.jpg', 'photo', { covered: 'covered/IMG_1.jpg', status: 'covered' }), item('two', 'IMG_2.jpg', 'photo'), item('clip', 'red.mp4', 'video'),
+    ] }));
+    const readItems = async () => JSON.parse(await readFile(join(job, 'job.json'), 'utf8')).items;
+    const openJob = (from, folder = job) => fetch(origin + '/api/job', {
+      method: 'POST', headers: { ...headers, Origin: from }, body: JSON.stringify({ folder }),
+    });
+    assert.equal((await openJob('https://example.com')).status, 403);
+    assert.equal((await openJob(origin, root)).status, 409);
+    const { job: id } = await (await openJob(origin)).json();
+    await page.goto(origin + '/index.html?job=' + id);
+    await page.getByText('Job: Garden & party').waitFor();
+    await page.getByText('Analysis complete. 2 processed, 0 failed.').waitFor();
+    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg' }).check();
+    await page.getByRole('checkbox', { name: 'Balanced' }).check();
+    await page.getByRole('button', { name: 'Save to job' }).click();
+    await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+    let items = await readItems();
+    assert.partialDeepStrictEqual(items[0], { current: 'edited/IMG_1_natural.jpg', covered: null, status: 'new', boxes: [],
+      corrected: { from: 'originals/IMG_1.jpg', to: 'edited/IMG_1_natural.jpg' } });
+    assert.partialDeepStrictEqual(items[3], { kind: 'photo', made_from: 'one', current: 'edited/IMG_1_balanced.jpg', status: 'new',
+      corrected: { from: 'originals/IMG_1.jpg', to: 'edited/IMG_1_balanced.jpg' } });
+    assert.equal(items[1].current, 'originals/IMG_2.jpg');
+    assert.deepEqual(await readdir(join(job, 'covered')), []);
+    assert.equal(Math.round((await stat(join(job, 'edited/IMG_1_natural.jpg'))).mtimeMs), Date.parse('2024-05-06T07:08:09.123+02:00'));
+
+    // A second correction after a new start uses the original again and replaces the first one.
+    await page.goto(origin + '/index.html?job=' + id);
+    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg (saved as IMG_1_balanced.jpg)' }).waitFor();
+    await page.getByRole('checkbox', { name: 'Check IMG_1.jpg (saved as IMG_1_natural.jpg)' }).check();
+    await page.getByText('Analysis complete. 3 processed, 0 failed.').waitFor();
+    await page.getByRole('checkbox', { name: 'Natural', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Aggressive' }).check();
+    await page.getByRole('button', { name: 'Save to job' }).click();
+    await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+    assert.deepEqual((await readdir(join(job, 'edited'))).sort(), ['IMG_1_aggressive.jpg', 'IMG_1_balanced.jpg']);
+
+    await page.getByRole('link', { name: 'Video' }).click();
+    await page.getByText('Job: Garden & party').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Export checked' }).isDisabled(), true);
+    await page.getByRole('checkbox', { name: 'Check red.mp4' }).check();
+    await page.getByRole('button', { name: 'Preview 8 seconds' }).click();
+    await page.getByText('Preview ready.', { exact: true }).waitFor();
+    for (let run = 0; run < 2; run += 1) {
+      await page.getByRole('button', { name: 'Export checked' }).click();
+      await page.getByText('1 videos saved, 0 failed.', { exact: true }).waitFor();
+      await page.locator('#video-output li').nth(run).filter({ hasText: 'Saved as' }).waitFor();
+    }
+    items = await readItems();
+    assert.partialDeepStrictEqual(items[2], { status: 'new', boxes: null, corrected: { from: 'originals/red.mp4' } });
+    assert.deepEqual((await readdir(join(job, 'edited'))).filter((name) => name.endsWith('.mp4')), [items[2].current.slice(7)]);
+    assert.equal(Math.round((await stat(join(job, items[2].current))).mtimeMs), Date.parse('2024-05-06T05:08:09Z'));
+
+    // Another tool changed the photo while this page was open.
+    const conflict = await fetch(origin + '/api/save?' + new URLSearchParams({ name: 'a.jpg', date: 1, job: id, item: 'one', current: 'originals/IMG_1.jpg' }), {
+      method: 'POST', headers, body: 'x',
+    });
+    assert.equal(conflict.status, 409);
+    assert.match((await conflict.json()).error, /Another tool changed/);
+    assert.equal((await fetch(origin + '/api/job/file?job=' + id + '&item=other')).status, 409);
+    for (const [name, data] of Object.entries(originals)) assert.deepEqual(await readFile(join(job, 'originals', name)), data);
+    assert.equal((await readdir(join(job, 'originals'))).length, 3);
+    await page.goto(origin + '/index.html?job=closed');
+    await page.getByText('This job is not open.').waitFor();
+
+    // Photos do not need FFmpeg.
+    const photosOnly = await startVideoServer({ assetsRoot, tempRoot: work, outputFolder, ffmpeg: 'no-ffmpeg' });
+    assert.equal(photosOnly.videoTools, false);
+    const noVideo = await fetch(photosOnly.origin + '/api/export', { method: 'POST', headers: { ...headers, Origin: photosOnly.origin }, body });
+    assert.equal(noVideo.status, 503);
+    assert.match((await noVideo.json()).error, /FFmpeg/);
+    await photosOnly.stop();
+
     assert.deepEqual(await readFile(source), body);
     assert.deepEqual(requests, []);
   } finally {

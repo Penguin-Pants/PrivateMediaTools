@@ -13,6 +13,12 @@
   let previewTimer;
   let correctedURL;
   let lastExport = null;
+  // The launcher can save files with their dates. A page that was opened from disk cannot.
+  const launcherFolder = location.protocol === 'file:' ? Promise.resolve(null)
+    : fetch('api/output').then((response) => (response.ok ? response.json() : null)).then((result) => result?.folder ?? null).catch(() => null);
+
+  const jobId = location.protocol === 'file:' ? null : new URLSearchParams(location.search).get('job');
+  const jobFiles = []; // photos of the job that are not imported yet
 
   function objectURL(blob) {
     const url = URL.createObjectURL(blob);
@@ -100,6 +106,7 @@
       label.textContent = photo.label;
       const status = document.createElement('span');
       status.className = 'file-status';
+      status.dataset.status = photo.status;
       status.textContent = fileState(photo);
       label.append(status);
       button.append(icon, label);
@@ -189,14 +196,14 @@
     byId('progress').hidden = false;
     byId('progress').max = Math.max(1, count);
     byId('progress').value = 0;
-    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip', 'retry', 'retry-export']) byId(id).disabled = true;
+    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip', 'retry', 'retry-export', 'job-next']) byId(id).disabled = true;
     byId('cancel').disabled = false;
     return controller;
   }
 
   function end() {
     state.busy = null;
-    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip']) byId(id).disabled = false;
+    for (const id of ['folder', 'files', 'clear', 'save-folder', 'save-zip', 'job-next']) byId(id).disabled = false;
     byId('cancel').disabled = true;
     byId('retry').disabled = !state.photos.some((photo) => ['pending', 'failed', 'cancelled'].includes(photo.status));
     const retry = byId('retry-export');
@@ -249,7 +256,7 @@
         others += 1;
         continue;
       }
-      const label = file.webkitRelativePath || file.name;
+      const label = file.inJob?.label || file.webkitRelativePath || file.name;
       const key = JSON.stringify([batchKey, label, file.size, file.lastModified]);
       if (existing.has(key)) continue;
       if (state.photos.length >= 100) {
@@ -297,6 +304,7 @@
       job.row = document.createElement('li');
       byId('export-log').append(job.row);
     }
+    job.row.dataset.status = status;
     job.row.textContent = job.name + ' · ' + status + (detail ? ' · ' + detail : '');
   }
 
@@ -323,6 +331,19 @@
       await stream.abort().catch(() => {});
       throw error;
     }
+  }
+
+  // A photo of the job goes back to the job. Other photos go to the output folder.
+  async function saveWithDate(job, blob, date, signal) {
+    const { inJob } = job.photo.file;
+    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current, ...(job.extra && { extra: 1 }), ...(!job.size && { boxes: 1 }) } : {};
+    const response = await fetch('api/save?' + new URLSearchParams({ name: job.name, date, ...target }), {
+      method: 'POST', headers: { 'X-RLC-Video': '1' }, body: blob, signal,
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    if (inJob) inJob.current = result.current;
+    return result.path;
   }
 
   async function handoff(volume, part, signal) {
@@ -362,8 +383,8 @@
     const type = byId('format').value;
     const size = Number(byId('size').value);
     const used = new Set();
-    return photos.flatMap((photo) => modes.map((mode) => ({
-      status: 'pending', photo, recipe: photo.recipes[mode], manual: { ...photo.manual }, type, size,
+    return photos.flatMap((photo) => modes.map((mode, index) => ({
+      extra: index > 0, status: 'pending', photo, recipe: photo.recipes[mode], manual: { ...photo.manual }, type, size,
       name: RlcZip.filename(photo.file.name, mode, type, used),
     })));
   }
@@ -374,7 +395,9 @@
     let staged = [];
     let volume = new RlcZip.Volume();
     try {
-      if (chooseFolder) {
+      const folder = await launcherFolder;
+      if (chooseFolder && !folder) {
+        if (!window.showDirectoryPicker) throw new Error('Folder saving is unavailable in this context. Use Export ZIP.');
         const root = await window.showDirectoryPicker({ mode: 'readwrite' });
         signal.throwIfAborted();
         plan.destination = await createDestination(root);
@@ -384,15 +407,19 @@
         logExport(job, 'Rendering');
         say('Preparing output ' + (index + 1) + ' of ' + jobs.length + '.');
         try {
-          const { blob, warnings } = await runWorker({
+          const { blob, warnings, taken } = await runWorker({
             action: 'export', file: job.photo.file, fingerprint: job.photo.fingerprint,
             recipe: job.recipe, manual: job.manual, type: job.type, size: job.size,
           }, signal);
           signal.throwIfAborted();
           job.notes = warnings.join(' ');
-          if (plan.destination) {
+          const date = taken ?? job.photo.file.lastModified;
+          if (plan.direct && folder) {
+            const path = await saveWithDate(job, blob, date, signal);
+            logExport(job, 'saved', [path, job.notes].filter(Boolean).join(' · '));
+          } else if (plan.destination) {
             await saveFile(plan.destination, job.name, blob);
-            logExport(job, 'saved', job.notes);
+            logExport(job, 'saved', ('The file date is the export date. ' + job.notes).trim());
           } else {
             if (!volume.fits(job.name, blob) && staged.length) {
               await handoff(volume, plan.part++, signal);
@@ -400,7 +427,7 @@
               staged = [];
               volume = new RlcZip.Volume();
             }
-            await volume.add(job.name, blob);
+            await volume.add(job.name, blob, date);
             signal.throwIfAborted();
             staged.push(job);
             logExport(job, 'staged', job.notes);
@@ -426,10 +453,6 @@
 
   function startExport(direct) {
     if (state.busy) return;
-    if (direct && !window.showDirectoryPicker) {
-      say('Folder saving is unavailable in this context. Use Export ZIP.');
-      return;
-    }
     const jobs = planExport();
     if (!jobs.length) {
       say('Select at least one ready photo and one output mode.');
@@ -438,6 +461,57 @@
     byId('export-log').replaceChildren();
     lastExport = { jobs, part: 1, destination: null, direct };
     void performExport(lastExport, jobs, direct);
+  }
+
+  const jobBatch = 100; // the same limit as for an import
+
+  async function openJob() {
+    byId('job').hidden = byId('job-help').hidden = false;
+    byId('video-link').href = 'video.html?job=' + encodeURIComponent(jobId);
+    byId('save-folder').textContent = 'Save to job';
+    byId('export-scope').value = 'selected'; // most photos of a job do not need a correction
+    try {
+      const response = await fetch('api/job/files?' + new URLSearchParams({ job: jobId, kind: 'photo' }));
+      const job = await response.json();
+      if (!response.ok) throw new Error(job.error);
+      const missing = job.items.filter((item) => item.missing).length;
+      byId('job-name').textContent = 'Job: ' + job.name + (missing ? ' · ' + missing + ' files not found' : '');
+      jobFiles.push(...job.items.filter((item) => !item.missing));
+      await nextJobPhotos();
+    } catch (error) {
+      byId('job-name').textContent = error.message;
+    }
+  }
+
+  async function nextJobPhotos() {
+    const { signal } = begin(1);
+    const batch = jobFiles.splice(0, jobBatch);
+    const files = [];
+    let failed = 0;
+    for (const [index, { id, name, current, modified }] of batch.entries()) {
+      say('Opening ' + (index + 1) + ' of ' + batch.length + ' photos of the job.');
+      try {
+        const response = await fetch('api/job/file?' + new URLSearchParams({ job: jobId, item: id }), { signal });
+        if (!response.ok) throw new Error('The photo could not be opened.');
+        const file = new File([await response.blob()], name, { lastModified: modified });
+        // The photo is the input of the correction. Two versions can have the same one.
+        const saved = current.split('/').pop();
+        file.inJob = { id, current, label: saved === name ? name : name + ' (saved as ' + saved + ')' };
+        files.push(file);
+      } catch {
+        if (signal.aborted) {
+          jobFiles.unshift(...batch.slice(index));
+          break;
+        }
+        failed += 1;
+      }
+    }
+    end();
+    byId('job-next').hidden = !jobFiles.length;
+    byId('job-next').textContent = 'Next ' + Math.min(jobFiles.length, jobBatch) + ' of ' + jobFiles.length + ' photos';
+    if (files.length && state.photos.length + files.length > jobBatch) byId('clear').click();
+    importFiles(files, false);
+    if (failed) byId('job-name').textContent += ' · ' + failed + ' photos could not be opened';
   }
 
   function refreshPresets() {
@@ -468,6 +542,7 @@
     event.preventDefault();
     if (!state.busy) importFiles(event.dataTransfer.files, false);
   });
+  byId('job-next').onclick = nextJobPhotos;
   byId('clear').onclick = () => {
     if (state.busy) return;
     for (const photo of state.photos) {
@@ -568,4 +643,5 @@
   if (!prefs.available) byId('preset-status').textContent = 'Preferences are available for this session only.';
   refreshPresets();
   updateOutputs();
+  if (jobId) void openJob();
 })();

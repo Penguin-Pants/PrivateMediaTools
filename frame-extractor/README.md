@@ -1,12 +1,12 @@
 # Frame Extractor (single file)
 
-Extract individual frames from a video — entirely in your browser. One `index.html`, no dependencies, no server, no uploads.
+Extract individual frames from a video — entirely in your browser. One `index.html` plus a `decoder` folder. No installation, no server, no uploads.
 
 ## Privacy guarantee
 - Your video is read with `URL.createObjectURL` and decoded locally by the browser. It is **never** uploaded.
-- By default there are **zero** network requests at runtime — JSZip is inlined, and there is no analytics, no error tracking, no CDN, no fonts.
+- There are **zero** network requests at runtime. JSZip is inlined and the universal decoder is in the `decoder` folder. There is no analytics, no error tracking, no CDN and no font from the network. The fonts are inside `index.html`.
 - Works fully offline. Open `index.html` from disk with your network disconnected and it still works.
-- **One opt-in exception:** the *universal decoder* (see below) downloads ffmpeg.wasm (~30 MB) **only if you explicitly click to enable it**. Even then your video is processed locally and never uploaded. If you never click that button, the page makes no network requests at all.
+- Keep the `decoder` folder next to `index.html`. Without it, everything except the universal decoder still works.
 
 ## How to verify the privacy claim yourself
 1. Open `index.html` in your browser.
@@ -15,7 +15,7 @@ Extract individual frames from a video — entirely in your browser. One `index.
 4. The Network tab stays empty (or shows only the local `index.html`). Nothing leaves your machine.
 
 ## How it works
-Hidden `<video>` → seek to each timestamp → wait for `seeked` + two animation frames → `drawImage` onto a `<canvas>` at the video's original resolution → `canvas.toBlob`. Each frame is shown as a thumbnail immediately and kept in memory so you can download it individually, or zip a selection / all of them in-memory with JSZip and save via a generated link.
+Hidden `<video>` → seek to each timestamp → wait for `seeked` (however slow the seek is) + two animation frames → `drawImage` onto a `<canvas>` at the video's original resolution → `canvas.toBlob`. Each frame is shown as a thumbnail immediately and kept in memory so you can download it individually, or zip a selection / all of them in-memory with JSZip and save via a generated link.
 
 ## Usage
 Open `index.html`, drop in a video, set the interval/format, click **Extract frames**. Thumbnails appear live as each frame is captured. When it finishes you can:
@@ -26,6 +26,9 @@ Open `index.html`, drop in a video, set the interval/format, click **Extract fra
 Frame files are named after the video, for example `Videotest.mov` gives `Videotest_frame_001_0.00s.jpg`.
 
 Nothing downloads automatically — you choose what to save.
+
+### With a job
+Select a job in the [launcher](../launcher/README.md) and open Frame Extractor there. Select a video of the job, extract the frames, then click **Save selected to job**. The frames go in the `edited` folder of the job with the date of the movie plus the time of the frame. The page then talks to the launcher on your own computer only. Keep the launcher open. The zero requests promise above is for the page from disk.
 
 ## Video format & codec support
 The container (`.mp4`, `.mov`, `.webm`, …) barely matters — the **codec inside** is what counts, and the default path can only decode what your browser's `<video>` element supports:
@@ -44,12 +47,36 @@ The container (`.mp4`, `.mov`, `.webm`, …) barely matters — the **codec insi
 
 When a file won't decode, the tool **parses the file and tells you the exact codec** (e.g. "Detected codec: HEVC / H.265 (hvc1)") instead of failing silently, and offers the universal decoder.
 
-## Universal decoder (opt-in)
-If your browser can't decode a file, click **Enable universal decoder**. This loads [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (a WebAssembly build of ffmpeg, ~30 MB, downloaded once) and uses it to transcode the video to browser-safe H.264 **entirely on your machine** — the file is still never uploaded. This handles HEVC, ProRes, AVI, and most other formats.
+## Metadata
+Each saved frame gets all metadata of the movie. JPEG, PNG and WebP work the same way.
 
-Trade-offs: the one-time download needs a network connection, transcoding is slower than native decoding, and very large files are memory-bound. The default (native) path remains 100% offline and zero-network unless you opt in.
+| In the movie | In the frame |
+|---|---|
+| Capture date and time zone, camera make and model, lens, software, GPS position, altitude and accuracy, title, author, copyright | Standard EXIF fields, where photo programs look |
+| XMP | The same XMP fields. Dates get the time of the frame added |
+| Every tag that can be read, by its original name | XMP list `movie:Tags` |
+| Movie file name, file date, capture date, creation date, modification date, time of the frame | XMP fields `movie:FileName`, `movie:FileModifyDate`, `movie:CaptureDate`, `movie:CreateDate`, `movie:ModifyDate`, `movie:FrameTime` |
+| Timed metadata tracks (for example the per-frame data of an iPhone) | The entry that applies at the time of the frame, as exact bytes in `movie:TimedMetadata` |
+| All movie, track, codec, color and HDR descriptions, also tags with no known meaning | Exact bytes of the movie header in `movie:Header` (gzip, base64) |
+
+- The date of a frame is the date of the movie plus the time of the frame, with milliseconds. A frame at 0:10 is dated 10 seconds later, so programs can sort the frames by date. The `movie:` date fields keep the original dates of the movie.
+- If the movie has only a UTC date, the frame has that UTC date with the time zone `+00:00`.
+- The frame has no rotation tag, because the picture is already upright.
+- The sample index of the movie (the positions of the pictures and sound in the file) is not copied. It has no meaning in an image.
+- The frame name starts with the movie name. Files in the ZIP have the file date of the movie plus the time of the frame. A ZIP keeps file dates in steps of 2 seconds, so frames that are close together can have the same file date. The dates in the images are exact. A single download gets the date of the download, because a web page cannot set a file date.
+- WebM, MKV and AVI tags are read with the included decoder. Subtitles, cover pictures and attached files in these types are not copied, and the page shows a message.
+- If metadata cannot be copied, the page shows a message. This includes the timed metadata of a fragmented MP4, which some recording apps make.
+
+## Universal decoder (opt-in)
+If your browser can't decode a file, click **Enable universal decoder**. This loads [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (a WebAssembly build of ffmpeg, 16 MB) from the `decoder` folder and uses it to transcode the video to browser-safe H.264 **entirely on your machine**, with no network connection. This handles HEVC, ProRes, AVI, and most other formats. See [decoder/README.md](decoder/README.md) for its license and source.
+
+Trade-offs: transcoding is slower than native decoding, and the converted video is held in memory.
+
+## Tests
+`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and ExifTool. `node tests/app.cjs "metadata"` runs only the tests with that text in the name. It fails if the app makes a network request.
 
 ## Limitations
+- If the browser cannot complete a seek in 30 seconds, extraction stops with an error. The frames before it stay available. The tool never saves a frame from an incomplete seek.
 - The default path only decodes codecs your browser's `<video>` element supports (see table above); use the universal decoder for the rest.
 - Very long/high-res runs are memory-bound — raise the interval or lower max frames if a tab runs out of memory.
 

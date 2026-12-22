@@ -2,25 +2,32 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve as resolvePath } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { readMetadata, restoreMetadata } from './metadata.mjs';
 import { checkTools, encode, outputNotes, probe, settings } from './transcode.mjs';
+import { correctionSource, JobError, OpenJobs } from './jobfile.mjs';
+import { saveInJob, saveNew } from './save.mjs';
 
 const maxInput = 8 * 1024 ** 3;
+const maxPhoto = 512 * 1024 ** 2;
 const maxStored = 32 * 1024 ** 3;
 const assets = new Map([
   ['/', 'index.html'],
   ['/index.html', 'index.html'],
   ['/video.html', 'video.html'],
   ['/styles.css', 'styles.css'],
+  ['/design/theme.css', 'design/theme.css'],
+  ...['inter-latin-wght', 'inter-latin-ext-wght', 'rajdhani-latin-700', 'rajdhani-latin-ext-700']
+    .map((font) => 'design/fonts/' + font + '-normal.woff2').map((file) => ['/' + file, file]),
   ['/video.css', 'video.css'],
   ['/decoder-source.js', 'decoder-source.js'],
   ['/worker-source.js', 'worker-source.js'],
   ...['app.js', 'metadata.js', 'presets.js', 'zip.js'].map((file) => ['/src/' + file, 'src/' + file]),
   ['/video/app.js', 'video/app.js'],
 ]);
-const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' };
 
 function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -61,10 +68,28 @@ async function serveFile(req, res, path, type, { ranges = false, attachment = fa
   await pipeline(createReadStream(path, { start, end }), res);
 }
 
+// The launcher sends {"folder": "<job folder>"}.
+async function readFolder(req) {
+  let text = '';
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 100000) break;
+  }
+  try {
+    return JSON.parse(text).folder;
+  } catch {
+    throw new JobError('The job folder is not valid.');
+  }
+}
+
 export async function startVideoServer({
   assetsRoot, ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', tempRoot = tmpdir(), port = 0,
+  outputFolder = join(homedir(), 'Red Light Corrector'),
 }) {
-  await checkTools(ffmpeg, ffprobe);
+  // Photos do not need FFmpeg.
+  let videoTools = await checkTools(ffmpeg, ffprobe).then(() => true, () => false);
+  const jobs = new OpenJobs();
+  const folder = resolvePath(outputFolder);
   const workspace = await mkdtemp(join(tempRoot, 'red-light-video-'));
   const results = new Map();
   let stored = 0;
@@ -74,9 +99,19 @@ export async function startVideoServer({
   let closing;
 
   async function processVideo(req, res, preview) {
-    if (active) return json(res, 409, { error: 'One video is already running. Wait for it or cancel it.' });
+    if (!videoTools) {
+      try {
+        await checkTools(ffmpeg, ffprobe);
+        videoTools = true;
+      } catch (error) {
+        return json(res, 503, { error: error.message });
+      }
+    }
+    const query = new URL(req.url, origin).searchParams;
+    // A video of a job stays in its place. Other videos come from the page.
+    const inJob = query.has('job') ? (await jobs.item(query.get('job'), query.get('item'), correctionSource)).path : null;
     const size = Number(req.headers['content-length']);
-    if (!Number.isSafeInteger(size) || size < 1 || size > maxInput) {
+    if (!inJob && (!Number.isSafeInteger(size) || size < 1 || size > maxInput)) {
       return json(res, 413, { error: 'Choose a video file between 1 byte and 8 GiB.' });
     }
     let correction;
@@ -86,11 +121,12 @@ export async function startVideoServer({
       return json(res, 400, { error: 'Invalid correction settings.' });
     }
     if (stored >= maxStored) return json(res, 507, { error: 'Clear the prepared exports before continuing.' });
+    if (active) return json(res, 409, { error: 'One video is already running. Wait for it or cancel it.' });
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4 * 60 * 60 * 1000)]);
     const id = randomUUID();
     const directory = join(workspace, id);
-    const input = join(directory, 'source.mov');
+    const input = inJob ?? join(directory, 'source.mov');
     let response;
     let status;
     let retained = false;
@@ -103,15 +139,25 @@ export async function startVideoServer({
     res.once('close', cancel);
     try {
       await mkdir(directory);
-      await pipeline(req, createWriteStream(input, { flags: 'wx' }), { signal });
+      if (!inJob) await pipeline(req, createWriteStream(input, { flags: 'wx' }), { signal });
       const info = await probe(ffprobe, input, signal);
       const start = Math.min(correction.start, Math.max(0, info.duration - 0.05));
       const output = join(directory, 'corrected.mp4');
       if (preview) {
         await encode(ffmpeg, input, join(directory, 'original.mp4'), info, null, signal, { preview, start });
       }
-      await encode(ffmpeg, input, output, info, correction, signal, { preview, start });
-      await rm(input);
+      let omitted = [];
+      if (preview) await encode(ffmpeg, input, output, info, correction, signal, { preview, start });
+      else {
+        const encoded = join(directory, 'encoded.mp4');
+        const metadata = await readMetadata(input);
+        await encode(ffmpeg, input, encoded, info, correction, signal, { timescale: metadata.timescale });
+        const ids = [info.video, ...info.audio].map((stream) => Number(stream.id));
+        ({ omitted } = await restoreMetadata(metadata, encoded, output, ids, signal));
+        await rm(encoded);
+        await probe(ffprobe, output, signal);
+      }
+      if (!inJob) await rm(input);
       const bytes = (await stat(output)).size + (preview ? (await stat(join(directory, 'original.mp4'))).size : 0);
       if (stored + bytes > maxStored) {
         status = 507;
@@ -120,13 +166,13 @@ export async function startVideoServer({
       }
       signal.throwIfAborted();
       const base = '/api/media/' + id + '/';
-      results.set(id, { directory, bytes, preview });
+      results.set(id, { directory, bytes, preview, taken: info.taken });
       stored += bytes;
       retained = true;
       status = 200;
       response = {
         id, original: preview ? base + 'original' : null, corrected: base + 'corrected',
-        download: preview ? null : base + 'download', start, duration: info.duration, notes: outputNotes(info),
+        download: preview ? null : base + 'download', start, duration: info.duration, notes: outputNotes(info, omitted),
       };
     } catch (error) {
       if (!res.destroyed) {
@@ -148,11 +194,37 @@ export async function startVideoServer({
     }
   }
 
+  // `taken` is the capture time from the file. The date in the address is the file date of the source.
+  async function save(req, res, source, taken = null) {
+    const query = new URL(req.url, origin).searchParams;
+    const name = query.get('name') || '';
+    const date = taken ?? Number(query.get('date') || NaN);
+    if (!/^[^<>:"/\\|?*\u0000-\u001f]{1,200}\.(jpg|png|mp4)$/.test(name) || Number.isNaN(new Date(date).getTime())) {
+      return json(res, 400, { error: 'The file name or date is not valid.' });
+    }
+    const target = query.has('job') ? {
+      ...await jobs.item(query.get('job'), query.get('item'), correctionSource),
+      current: query.get('current') ?? '', extra: query.has('extra'), keepBoxes: query.has('boxes'),
+    } : null;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    res.once('close', cancel);
+    try {
+      const saved = target ? await saveInJob(target, name, source(), date, controller.signal)
+        : { path: await saveNew(folder, name, source(), date, controller.signal) };
+      res.removeListener('close', cancel);
+      json(res, 200, saved);
+    } catch (error) {
+      if (error instanceof JobError) throw error;
+      if (!res.destroyed) json(res, 500, { error: 'Could not save the file in ' + (target?.folder ?? folder) + (error.code ? ' (' + error.code + ')' : '') + '.' });
+    }
+  }
+
   const server = createServer({ requestTimeout: 0 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src blob:; worker-src blob:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src blob:; worker-src blob:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     if (req.headers.host !== host || !req.url?.startsWith('/') || req.url.startsWith('//')) {
       return json(res, 403, { error: 'Only the local app address is allowed.' });
     }
@@ -168,7 +240,26 @@ export async function startVideoServer({
         await processVideo(req, res, path.endsWith('preview'));
         return;
       }
-      const media = /^\/api\/media\/([0-9a-f-]{36})(?:\/(original|corrected|download))?$/.exec(path);
+      if (req.method === 'GET' && path === '/api/output') return json(res, 200, { folder });
+      if (req.method === 'POST' && path === '/api/save') {
+        const size = Number(req.headers['content-length']);
+        if (!(size > 0 && size <= maxPhoto)) return json(res, 413, { error: 'The photo is too large to save.' });
+        await save(req, res, () => req);
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/job') {
+        return json(res, 200, { job: await jobs.open(await readFolder(req)) });
+      }
+      const query = new URL(req.url, origin).searchParams;
+      if (req.method === 'GET' && path === '/api/job/files') {
+        return json(res, 200, await jobs.list(query.get('job'), query.get('kind'), correctionSource));
+      }
+      if (req.method === 'GET' && path === '/api/job/file') {
+        const { path: file } = await jobs.item(query.get('job'), query.get('item'), correctionSource);
+        await serveFile(req, res, file, 'application/octet-stream');
+        return;
+      }
+      const media = /^\/api\/media\/([0-9a-f-]{36})(?:\/(original|corrected|download|save))?$/.exec(path);
       if (media) {
         const result = results.get(media[1]);
         if (!result) return json(res, 404, { error: 'This result is no longer available.' });
@@ -177,7 +268,11 @@ export async function startVideoServer({
           if (results.delete(media[1])) stored -= result.bytes;
           return json(res, 200, { removed: true });
         }
-        if ((req.method === 'GET' || req.method === 'HEAD') && media[2]
+        if (req.method === 'POST' && media[2] === 'save' && !result.preview) {
+          await save(req, res, () => createReadStream(join(result.directory, 'corrected.mp4')), result.taken);
+          return;
+        }
+        if ((req.method === 'GET' || req.method === 'HEAD') && media[2] && media[2] !== 'save'
             && (result.preview || media[2] !== 'original') && (!result.preview || media[2] !== 'download')) {
           const name = media[2] === 'original' ? 'original.mp4' : 'corrected.mp4';
           await serveFile(req, res, join(result.directory, name), 'video/mp4', { ranges: true, attachment: media[2] === 'download' });
@@ -190,8 +285,9 @@ export async function startVideoServer({
         return;
       }
       json(res, 404, { error: 'Page not found.' });
-    } catch {
-      if (!res.headersSent && !res.destroyed) json(res, 500, { error: 'The local operation failed.' });
+    } catch (error) {
+      if (error instanceof JobError && !res.headersSent && !res.destroyed) json(res, 409, { error: error.message });
+      else if (!res.headersSent && !res.destroyed) json(res, 500, { error: 'The local operation failed.' });
       else if (!res.destroyed) res.destroy();
     }
   });
@@ -209,6 +305,8 @@ export async function startVideoServer({
   origin = 'http://' + host;
   return {
     origin,
+    outputFolder: folder,
+    videoTools,
     stop() {
       closing ||= (async () => {
         const job = active;

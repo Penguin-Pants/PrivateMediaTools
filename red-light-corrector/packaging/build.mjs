@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, copyFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, copyFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -40,15 +40,21 @@ if (!bundle || sha256(bundle) !== bundleHash) throw new Error('The HEIC worker b
 
 await mkdir(join(destination, 'src'), { recursive: true });
 await mkdir(join(destination, 'video'), { recursive: true });
+await mkdir(join(destination, 'design', 'fonts'), { recursive: true });
+const design = ['theme.css', ...(await readdir(join(root, 'design', 'fonts'))).map((name) => 'fonts/' + name)].map((name) => 'design/' + name);
 const files = [
   ['index.html', 'index.html'],
   ['styles.css', 'styles.css'],
+  ...design.map((name) => [name, name]),
   ['video.html', 'video.html'],
   ['video.css', 'video.css'],
   ['launch.mjs', 'launch.mjs'],
   ['video/app.js', 'video/app.js'],
+  ['video/metadata.mjs', 'video/metadata.mjs'],
   ['video/server.mjs', 'video/server.mjs'],
   ['video/transcode.mjs', 'video/transcode.mjs'],
+  ['video/save.mjs', 'video/save.mjs'],
+  ['video/jobfile.mjs', 'video/jobfile.mjs'],
   ['src/app.js', 'src/app.js'],
   ['src/metadata.js', 'src/metadata.js'],
   ['src/presets.js', 'src/presets.js'],

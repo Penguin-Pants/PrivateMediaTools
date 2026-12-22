@@ -10,6 +10,7 @@ FULL = ROOT / "dist/Local-Video-Pixelator-Windows-x64.zip"
 UPDATE = DOWNLOADS / "Reliability-update.zip"
 FILES = (
     "app.py",
+    "jobfile.py",
     "media.py",
     "recovery.py",
     "tracking.py",
@@ -17,6 +18,11 @@ FILES = (
     "local-video-pixelator-index.html",
     "README.md",
     "portable.py",
+    *sorted(
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "design").rglob("*")
+        if p.is_file()
+    ),
 )
 
 

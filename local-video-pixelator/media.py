@@ -185,6 +185,8 @@ class Clip:
     # Unlike the revision, this stays the same while the video is open.
     identity: str = field(default_factory=lambda: uuid.uuid4().hex)
     known_ranges: list = field(default_factory=list, repr=False)
+    # The job folder, the item and its current file, if the video belongs to a job.
+    job: tuple | None = None
 
     def coverage(self):
         """Covered ranges of every track, enabled or not. Reuse unchanged tracks."""
@@ -228,6 +230,14 @@ class Clip:
     def signature(self):
         s = self.path.stat()
         return s.st_size, s.st_mtime_ns, s.st_ino
+
+    def check_source(self):
+        """Stop if the file is not the one that was scanned."""
+        if self.signature() != self.stamp:
+            raise Notice(
+                "Original changed. Scan again.",
+                "The original video changed. Open it again and review your edits.",
+            )
 
     @property
     def turns(self):
@@ -1346,38 +1356,20 @@ def assemble(clip, encoded, target, stop, progress, physical):
     quicktime.repair(clip.path, target, stop)
     restore_tracks(clip, target, stop)
     progress(0.82)
-    stage(
-        progress,
-        stop,
-        free_space(folder, target.stat().st_size, "Copying tags"),
-    )
-    exiftool(
-        stop,
-        "-api",
-        "LargeFileSupport=1",
-        "-overwrite_original",
-        "-TagsFromFile",
-        clip.path,
-        "-all:all",
-        "-Keys:all",
-        "-UserData:all",
-        "-ItemList:all",
-        "-QuickTime:CreateDate",
-        "-QuickTime:ModifyDate",
-        target,
-    )
+    stage(progress, stop, "Copying tags")
+    quicktime.restore_tags(clip.path, target, stop)
 
 
-def export(clip, block, stop, progress):
+def export(clip, block, stop, progress, folder=None, publish=None):
+    """Save the copy in pixelated/ next to the original.
+
+    For a job, folder is its covered/ folder. publish moves the finished file to its final name.
+    """
     clip.diagnostic = {}
     clip.repair_status = {}
-    if clip.signature() != clip.stamp:
-        raise Notice(
-            "Original changed. Scan again.",
-            "The original video changed. Open it again and review your edits.",
-        )
+    clip.check_source()
     # Normalize the parent first, including Windows short path aliases.
-    folder = clip.path.parent.resolve(strict=True) / "pixelated"
+    folder = folder or clip.path.parent.resolve(strict=True) / "pixelated"
     if (
         folder.is_symlink()
         or folder.is_junction()
@@ -1385,11 +1377,11 @@ def export(clip, block, stop, progress):
     ):
         raise Notice(
             "Unsafe output directory",
-            "Choose a folder where pixelated is a regular folder, not a shortcut or link.",
+            f"Choose a folder where {folder.name} is a regular folder, not a shortcut or link.",
         )
     folder.mkdir(exist_ok=True)
     final = folder / clip.path.name
-    if final.exists():
+    if not publish and final.exists():
         raise FileExistsError("Output exists. Move it before exporting again.")
     revision = clip.revision
     stat = clip.path.stat()
@@ -1472,7 +1464,9 @@ def export(clip, block, stop, progress):
                 "Original or edits changed during export",
                 "The video or edits changed during export. Reopen the video and check your edits.",
             )
-        if os.name == "nt":
+        if publish:
+            publish(target)
+        elif os.name == "nt":
             target.rename(final)  # Windows rename fails if the destination exists.
         else:
             os.link(target, final)

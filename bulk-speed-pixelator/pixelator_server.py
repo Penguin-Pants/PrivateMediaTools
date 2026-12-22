@@ -26,6 +26,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import heic_grid
+import jobfile
+from jobfile import JobError
+from photos import FolderPhotos, JobPhotos, boxes_dir, job_of
 
 warnings.filterwarnings("ignore", module="jpeglib")
 
@@ -48,6 +51,9 @@ APP1_LIMIT = 65533
 MAX_BOXES = 200
 MIN_BLOCKS, MAX_BLOCKS = 3, 64
 PAGE = "bulk-speed-pixelator-index.html"
+DESIGN = Path(__file__).resolve().parent / "design"
+DESIGN_TYPES = {".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
+DESIGN_FILES = {"/design/" + p.relative_to(DESIGN).as_posix(): p for p in DESIGN.rglob("*") if p.suffix in DESIGN_TYPES}
 EPOCH_AS_FILETIME = 116_444_736_000_000_000  # 1970-01-01 in 100 ns units since 1601-01-01
 MAX_BODY = 1_000_000
 if Image is not None:
@@ -227,11 +233,11 @@ def display_png(path, suggestions=None):
 
 # ---------- Pixelation ----------
 
-def validate_boxes(value):
+def validate_boxes(value, least=1):
     def number(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
-    if not isinstance(value, list) or not 1 <= len(value) <= MAX_BOXES:
+    if not isinstance(value, list) or not least <= len(value) <= MAX_BOXES:
         raise ValueError("bad boxes")
     for box in value:
         if not (isinstance(box, dict) and all(number(box.get(k)) for k in ("x", "y", "w", "h"))
@@ -239,7 +245,7 @@ def validate_boxes(value):
                 and isinstance(box.get("n"), int) and not isinstance(box.get("n"), bool)
                 and MIN_BLOCKS <= box["n"] <= MAX_BLOCKS and box.get("shape") in ("rect", "ellipse")):
             raise ValueError("bad boxes")
-    return value
+    return [{key: box[key] for key in ("x", "y", "w", "h", "n", "shape")} for box in value]
 
 
 def pixelate(src_img, boxes):
@@ -668,41 +674,54 @@ def encode_copy(src, fmt, boxes):
     return save_heif(src, boxes)
 
 
-def save_copy(folder, name, boxes, setter=None):
-    folder = Path(folder)
-    src = folder / name
-    if "/" in name or "\\" in name or name not in {i["name"] for i in list_images(folder)}:
-        raise ValueError("unknown photo")
+def write_copy(src, out, boxes, place, setter=None):
+    """Write the covered copy of src in the folder out. place(partial) gives it its name."""
     boxes = validate_boxes(boxes)
     # D-020: read the dates first, so a date problem cannot leave a half-finished save.
     taken = date_taken_ns(src)
-    data = encode_copy(src, image_type(name), boxes)
-    out = folder / OUT_DIR
+    data = encode_copy(src, image_type(src.name), boxes)
     out.mkdir(exist_ok=True)
     # D-001: never write originals, even through a link.
     if (out.is_symlink() or not out.is_dir()
-            or os.path.realpath(out) != os.path.join(os.path.realpath(folder), OUT_DIR)
-            or os.path.samefile(out, folder)):
-        raise ValueError("The pixelated folder must be a normal subfolder.")
+            or os.path.realpath(out) != os.path.join(os.path.realpath(out.parent), out.name)
+            or os.path.samefile(out, src.parent)):
+        raise ValueError(f"The {out.name} folder must be a normal subfolder.")
     tmp = out / f".partial-{secrets.token_hex(8)}"  # short: a long photo name must still fit
     try:
-        if os.path.lexists(tmp):
-            os.remove(tmp)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        os.replace(tmp, out / name)
-    except BaseException:
+        # D-020: the copy's file dates are the photo's Date taken; without one, the original's file dates.
+        if taken is not None:
+            times = (taken, taken, taken)
+        else:
+            st = src.stat()
+            times = (created_ns(st), st.st_atime_ns, st.st_mtime_ns)
+        (setter or default_setter())(tmp, *times)  # the rename keeps them
+        place(tmp)
+    finally:
         if os.path.lexists(tmp):
             os.remove(tmp)
-        raise
-    # D-020: the copy's file dates are the photo's Date taken; without one, the original's file dates.
-    if taken is not None:
-        times = (taken, taken, taken)
-    else:
-        st = src.stat()
-        times = (created_ns(st), st.st_atime_ns, st.st_mtime_ns)
-    (setter or default_setter())(out / name, *times)
+
+
+def save_copy(folder, name, boxes, setter=None):
+    folder = Path(folder)
+    if "/" in name or "\\" in name or name not in {i["name"] for i in list_images(folder)}:
+        raise ValueError("unknown photo")
+    out = folder / OUT_DIR
+    write_copy(folder / name, out, boxes, lambda tmp: os.replace(tmp, out / name), setter)
+
+
+def open_photos(path, boxes_folder):
+    """Return the photos of a job or of a plain folder, with their saved boxes."""
+    folder = Path(path)
+
+    def check(boxes):
+        return validate_boxes(boxes, 0)
+    if job := job_of(folder):
+        return JobPhotos(job, check, write_copy)
+    return FolderPhotos(folder, [i["name"] for i in list_images(folder)], saved_names(folder),
+                        check, save_copy, boxes_folder)
 
 
 # ---------- HTTP server ----------
@@ -737,29 +756,40 @@ class Handler(BaseHTTPRequestHandler):
         return url
 
     def photo_path(self, url):
-        """Return the photo path for this request's session, or None after an error reply."""
+        """Return (photos, photo id) for this request's session, or None after an error reply."""
         query = parse_qs(url.query)
-        name = query.get("name", [""])[0]
-        # Read the state once: /api/pick replaces it in one step, so folder and session always match.
-        session, folder, names = self.server.state
+        photo = query.get("id", [""])[0]
+        # Read the state once: opening a folder replaces it in one step, so photos and session always match.
+        session, photos = self.server.state
         # A tab that opened an earlier folder must not read or write the current one.
         if session is None or query.get("session", [""])[0] != session:
             self.send_json(409, {"error": "another folder was opened in a different tab. Reload this tab"})
             return None
-        if name not in names:
+        if photo not in photos.paths:
             self.send_json(404, {"error": "unknown photo"})
             return None
-        return folder, name
+        return photos, photo
+
+    def open_photos(self, path):
+        """Open a folder for this tab. Returns the reply for the page."""
+        srv = self.server
+        photos = open_photos(path, srv.boxes_dir)
+        session = secrets.token_hex(8)
+        files = [{**file, "type": image_type(file["name"])} for file in photos.listing()]
+        srv.state = (session, photos)
+        return {"job": isinstance(photos, JobPhotos), "folder": photos.title, "out": photos.out.name, "files": files, "session": session,
+                "warning": photos.warning}
 
     def do_GET(self):
         url = self.checked()
         if url is None:
             return
         srv = self.server
-        if url.path in ("/", "/" + PAGE):
-            body = (Path(__file__).resolve().parent / PAGE).read_bytes()
+        if url.path in ("/", "/" + PAGE) or url.path in DESIGN_FILES:
+            file = DESIGN_FILES.get(url.path) or Path(__file__).resolve().parent / PAGE
+            body = file.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", DESIGN_TYPES.get(file.suffix, "text/html; charset=utf-8"))
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -771,7 +801,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 suggestions = {} if parse_qs(url.query).get("faces") == ["1"] else None
                 with srv.preview_lock:
-                    body = display_png(photo[0] / photo[1], suggestions)
+                    body = display_png(photo[0].paths[photo[1]], suggestions)
             except Exception as err:  # noqa: BLE001 - reported to the page
                 self.send_json(500, {"error": str(err)})
                 return
@@ -804,14 +834,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"cancelled": True})
                 return
             try:
-                folder = Path(path)
-                files = list_images(folder)
-                session = secrets.token_hex(8)
-                saved = saved_names(folder)
-                srv.state = (session, folder, frozenset(f["name"] for f in files))
-                self.send_json(200, {"folder": str(folder), "files": files, "saved": saved, "session": session})
-            except OSError as err:
+                self.send_json(200, self.open_photos(path))
+            except (OSError, JobError) as err:
                 self.send_json(500, {"error": str(err)})
+        elif url.path == "/api/start":
+            reply = {"boxes": str(srv.boxes_dir)}
+            if srv.job:
+                try:
+                    reply["opened"] = self.open_photos(srv.job)
+                except (OSError, JobError) as err:
+                    reply["error"] = f"The job could not be opened. {err}"
+            self.send_json(200, reply)
+        elif url.path == "/api/boxes":
+            photo = self.photo_path(url)
+            if photo is None:
+                return
+            try:
+                value = json.loads(body)
+                boxes, checked = validate_boxes(value["boxes"], 0), value.get("checked") is True
+            except (ValueError, KeyError, TypeError):
+                self.send_json(400, {"error": "bad boxes"})
+                return
+            try:
+                photo[0].set_boxes(photo[1], boxes, checked and not boxes)
+            except (OSError, JobError) as err:
+                self.send_json(500, {"error": str(err)})
+                return
+            self.send_json(200, {"ok": True})
         elif url.path == "/api/save":
             photo = self.photo_path(url)
             if photo is None:
@@ -824,29 +873,31 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with srv.save_lock:
                     time.sleep(srv.save_delay)
-                    save_copy(photo[0], photo[1], boxes)
+                    warning = photo[0].save(photo[1], boxes)
             except Exception as err:  # noqa: BLE001 - reported to the page
                 self.send_json(500, {"error": str(err)})
                 return
-            self.send_json(200, {"ok": True})
+            self.send_json(200, {"ok": True, "warning": warning})
         elif url.path == "/api/open-output":
-            folder = srv.state[1]
-            if os.name == "nt" and folder is not None and (folder / OUT_DIR).is_dir():
-                os.startfile(folder / OUT_DIR)  # noqa: S606 - opens Explorer on the output folder
+            photos = srv.state[1]
+            if os.name == "nt" and photos is not None and photos.out.is_dir():
+                os.startfile(photos.out)  # noqa: S606 - opens Explorer on the output folder
             self.send_json(204)
         else:
             self.send_json(404, {"error": "not found"})
 
 
-def make_server(pick=None, port=0, idle_exit=300, save_delay=0.0):
+def make_server(pick=None, port=0, idle_exit=300, save_delay=0.0, boxes=None):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.daemon_threads = True
     srv.token = secrets.token_hex(16)
-    srv.state = (None, None, frozenset())  # (session, folder, photo names), replaced as one value
+    srv.state = (None, None)  # (session, photos), replaced as one value
+    srv.boxes_dir = Path(boxes) if boxes else boxes_dir()
     srv.save_lock = threading.Lock()
     srv.preview_lock = threading.Lock()
     srv.last_ping = time.monotonic()
     srv.pick_path = pick
+    srv.job = jobfile.from_environment()
     srv.idle_exit = idle_exit
     srv.save_delay = save_delay
     srv.pick_requests = queue.Queue()
@@ -872,6 +923,7 @@ def main(argv=None):
     parser.add_argument("--pick", metavar="PATH")
     parser.add_argument("--idle-exit", metavar="SECONDS", type=int, default=300)
     parser.add_argument("--save-delay", metavar="SECONDS", type=float, default=0.0, help="testing only")
+    parser.add_argument("--boxes-dir", metavar="PATH", help="testing only")
     args = parser.parse_args(argv)
     if sys.version_info < (3, 10):
         sys.exit("Bulk Speed Pixelator needs Python 3.10 or newer.")
@@ -887,7 +939,7 @@ def main(argv=None):
             say(msg)
         sys.exit(1)
 
-    srv = make_server(args.pick, args.port, args.idle_exit, args.save_delay)
+    srv = make_server(args.pick, args.port, args.idle_exit, args.save_delay, args.boxes_dir)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/#t={srv.token}"
     say(f"Bulk Speed Pixelator: {url}")

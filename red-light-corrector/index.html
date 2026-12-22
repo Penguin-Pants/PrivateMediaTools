@@ -3,8 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src blob:; img-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#151019">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; worker-src blob:; img-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Red Light Corrector</title>
+  <link rel="stylesheet" href="design/theme.css">
   <link rel="stylesheet" href="styles.css">
   <script defer src="decoder-source.js"></script>
   <script defer src="worker-source.js"></script>
@@ -18,31 +21,35 @@
     <div><h1>Red Light Corrector</h1><p>Review and correct red-lit photos on this device.</p></div>
     <nav class="actions" aria-label="Media type">
       <a href="index.html" aria-current="page">Photos</a>
-      <a href="video.html">Video</a>
+      <a id="video-link" href="video.html">Video</a>
     </nav>
     <div class="actions">
-      <label class="button">Import folder<input type="file" id="folder" webkitdirectory multiple></label>
-      <label class="button secondary">Import files<input type="file" id="files" accept=".heic,.heif,.jpg,.jpeg,.png" multiple></label>
-      <button id="clear" class="secondary" type="button">Clear photos</button>
+      <label class="button primary">Import folder<input type="file" id="folder" webkitdirectory multiple></label>
+      <label class="button">Import files<input type="file" id="files" accept=".heic,.heif,.jpg,.jpeg,.png" multiple></label>
+      <button id="clear" class="quiet" type="button">Clear photos</button>
     </div>
   </header>
+  <div id="job" class="activity" hidden>
+    <p id="job-name"></p>
+    <button id="job-next" type="button" hidden>Next photos</button>
+  </div>
   <div class="activity">
     <p id="status" role="status" aria-live="polite">Drop photos anywhere on this page or use an import button.</p>
-    <progress id="progress" max="1" value="0" hidden></progress>
+    <progress id="progress" aria-labelledby="status" max="1" value="0" hidden></progress>
     <button id="cancel" type="button" disabled>Cancel</button>
     <button id="retry" type="button" disabled>Retry unfinished</button>
   </div>
   <main>
-    <aside class="gallery">
+    <aside class="gallery panel">
       <h2>Photos</h2>
       <div class="actions">
-        <button id="select-all" class="secondary" type="button" title="Check all imported photos, including photos hidden by the filter" disabled>Select all</button>
-        <button id="select-none" class="secondary" type="button" title="Uncheck all imported photos" disabled>Select none</button>
+        <button id="select-all" type="button" title="Check all imported photos, including photos hidden by the filter" disabled>Select all</button>
+        <button id="select-none" type="button" title="Uncheck all imported photos" disabled>Select none</button>
       </div>
       <label><input id="filter" type="checkbox"> Low confidence only</label>
       <ul id="photos" aria-label="Imported photos"></ul>
     </aside>
-    <section class="workspace" aria-labelledby="photo-title">
+    <section class="workspace panel" aria-labelledby="photo-title">
       <h2 id="photo-title">No photo selected</h2>
       <div class="comparison">
         <figure><figcaption>Original</figcaption><img id="original" alt="Original preview" hidden></figure>
@@ -52,7 +59,7 @@
       <p id="clipping" class="warning"></p>
       <p id="color-warning" class="warning"></p>
     </section>
-    <aside class="adjustments">
+    <aside class="adjustments panel">
       <h2>Adjustments</h2>
       <label>Mode
         <select id="mode"><option>Natural</option><option>Balanced</option><option>Aggressive</option></select>
@@ -67,19 +74,19 @@
         <label>Saturation <output for="saturation"></output><input id="saturation" type="range" min="-1" max="1" step=".05" value="0"></label>
         <label>Contrast <output for="contrast"></output><input id="contrast" type="range" min="-.5" max=".5" step=".05" value="0"></label>
       </details>
-      <button id="apply" type="button">Apply adjustments</button>
-      <button id="reset" class="secondary" type="button">Reset adjustments</button>
+      <button id="apply" class="primary" type="button">Apply adjustments</button>
+      <button id="reset" type="button">Reset adjustments</button>
       <details>
         <summary>Saved presets</summary>
         <label>Preset name<input id="preset-name" maxlength="60" type="text"></label>
         <button id="save-preset" type="button">Save preset</button>
         <label>Existing presets<select id="presets"></select></label>
-        <button id="load-preset" class="secondary" type="button">Load preset</button>
-        <button id="delete-preset" class="secondary" type="button">Delete preset</button>
+        <button id="load-preset" type="button">Load preset</button>
+        <button id="delete-preset" type="button">Delete preset</button>
         <p id="preset-status" role="status"></p>
       </details>
     </aside>
-    <section class="exports" aria-labelledby="export-title">
+    <section class="exports panel" aria-labelledby="export-title">
       <h2 id="export-title">Export</h2>
       <div class="export-options">
         <label>Photos<select id="export-scope"><option value="all">All ready photos</option><option value="selected">Checked photos</option><option value="photo">This photo</option></select></label>
@@ -92,12 +99,13 @@
         <label>Longest side<select id="size"><option value="0">Original size</option><option value="4096">4096 px</option><option value="2048">2048 px</option><option value="1024">1024 px</option></select></label>
       </div>
       <div class="actions">
-        <button id="save-folder" type="button">Save to folder</button>
-        <button id="save-zip" class="secondary" type="button">Export ZIP</button>
-        <button id="download" type="button" hidden>Download ZIP</button>
-        <button id="retry-export" class="secondary" type="button" hidden>Retry incomplete exports</button>
+        <button id="save-folder" class="primary" type="button">Save to folder</button>
+        <button id="save-zip" type="button">Export ZIP</button>
+        <button id="download" class="primary" type="button" hidden>Download ZIP</button>
+        <button id="retry-export" type="button" hidden>Retry incomplete exports</button>
       </div>
-      <p>Exports can retain GPS and other compatible EXIF fields. Metadata changes appear below.</p>
+      <p id="job-help" hidden>Save to job makes the corrected photo the one that the next tool opens. The original does not change. With more than one mode, the first mode is that photo and the other modes are added to the job. Check only the photos that need a correction.</p>
+      <p>Exports keep the metadata of the photo, including GPS. Items that could not be kept appear below. To save files with the date of the photo, open the app through the launcher or use Export ZIP.</p>
       <ul id="export-log" aria-label="Export results"></ul>
     </section>
   </main>

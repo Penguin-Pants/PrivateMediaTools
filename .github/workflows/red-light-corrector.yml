@@ -16,6 +16,25 @@ permissions:
   contents: read
 
 jobs:
+  windows-dates:
+    name: File dates on Windows
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+
+      - name: Test the file dates
+        working-directory: red-light-corrector
+        run: node tests/save.mjs
+
   test:
     name: Unit and browser tests
     runs-on: ubuntu-24.04
@@ -38,6 +57,7 @@ jobs:
         run: |
           node tests/correction.cjs
           node tests/metadata.cjs
+          node tests/save.mjs
 
       - name: Build and check the offline package
         run: |
@@ -50,6 +70,9 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/rlc-ci" --no-audit --no-fund --no-package-lock playwright@1.62.1
           "$RUNNER_TEMP/rlc-ci/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Test the look of the pages from disk
+        run: NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules" node tests/look.cjs
 
       - name: Test the packaged app
         run: |
@@ -66,9 +89,9 @@ jobs:
 
       - name: Test video preview and export
         run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v exiftool >/dev/null; then
             sudo apt-get update
-            sudo apt-get install -y ffmpeg
+            sudo apt-get install -y ffmpeg libimage-exiftool-perl
           fi
           export NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules"
           node tests/video.cjs

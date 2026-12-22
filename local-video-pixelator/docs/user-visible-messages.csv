@@ -90,7 +90,7 @@ app.py · STAGES,Encoding progress,"Encoding · {required} MiB needed, {free} Mi
 app.py · STAGES,Encoding progress with an NVIDIA card,Applying pixelation,Medium,Applying pixelation with the graphics card,VERIFIED,tests/test_gpu_export.py · test_processor_finishes_when_the_card_fails
 app.py · STAGES,Remuxing progress,"Remuxing · {required} MiB needed, {free} MiB available",Medium,Combining the video with its original sound and other tracks,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Repairing track headers progress,"Repairing track headers · {required} MiB needed, {free} MiB available",Medium,Restoring video details,VERIFIED,tests/test_messages.py · test_stage_labels
-app.py · STAGES,Copying tags progress,"Copying tags · {required} MiB needed, {free} MiB available",Medium,Copying the original video details,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Copying tags progress,Copying tags,Medium,Copying the original video details,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Copying progress,"Copying · {required} MiB needed, {free} MiB available",Medium,Copying the video without pixelation,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Verifying tracks and frames progress,Verifying tracks and frames,Medium,"Checking the picture, sound and timing",VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Comparing metadata and dates progress,Comparing metadata and dates,Medium,Checking video details and file dates,VERIFIED,tests/test_messages.py · test_stage_labels
@@ -236,3 +236,10 @@ local-video-pixelator-index.html · jump,Review position for a range,{position}/
 app.py · REASONS,Unknown tracking reason,{reason} ({evidence}),Medium,Check that the face is covered.,BLOCKED,Blocked · No unknown reason produced by the current tracker.
 local-video-pixelator-index.html · select,Jump to first sighting,{time},Low,{time},VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · report,Present metadata value,{JSON value},Low,{value},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled report
+app.py · job_file,Picked file is an old file of the job,,Medium,This is not the current file of a video in the job. Choose the video from the job.,VERIFIED,tests/test_job.py
+app.py · save_job,Export with boxes in a job,,Low,Saved in the covered folder of the job. Review the video before sharing.,VERIFIED,tests/test_job.py
+app.py · save_job,Export without boxes in a job,,Medium,"Marked as checked in the job. All faces remain visible, so there is no covered copy.",VERIFIED,tests/test_job.py
+app.py · command,Open a video of the job,,Low,Opening the video…,IMPLEMENTED,Seen in a browser run with a synthetic job
+app.py · JobError,A job file cannot be read or changed,,Medium,{message of jobfile.py},VERIFIED,tests/test_job.py
+local-video-pixelator-index.html · start,Export without boxes in a job,,Medium,"No faces or boxes are selected. Mark this video as checked in the job, with all faces visible?",IMPLEMENTED,Seen in a browser run with a synthetic job
+local-video-pixelator-index.html · showJob,The job list could not load,,Medium,The job could not be opened.,IMPLEMENTED,Not checked in a browser

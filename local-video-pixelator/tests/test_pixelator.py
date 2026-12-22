@@ -293,6 +293,10 @@ class ExportTests(unittest.TestCase):
         tags = metadata(result, noop)
         self.assertEqual(tags["Keys:ContentIdentifier"], "TEST-ID")
         self.assertEqual(tags["Keys:Make"], "Example")
+        self.assertEqual(
+            {k for k in tags if k.startswith(("Keys:", "UserData:", "ItemList:"))},
+            {k for k in metadata(path, noop) if k.startswith(("Keys:", "UserData:", "ItemList:"))},
+        )
         self.assertTrue(clip.report)
         with av.open(str(path)) as src, av.open(str(result)) as dst:
             for i, (before, after) in enumerate(

@@ -3,49 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#151019">
 <link rel="icon" href="data:,">
 <title>Bulk Speed Pixelator</title>
+<link rel="stylesheet" href="design/theme.css">
 <style>
-  :root {
-    --bg: #121212; --panel: #1d1d1d; --text: #ececec; --muted: #a8a8a8;
-    --accent: #ffc107; --ok: #3ecf6e; --warn-bg: #4a3b00; --err-bg: #5c1515;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
-  [hidden] { display: none !important; }
-  button { font: inherit; color: #111; background: var(--accent); border: 0; border-radius: 6px;
-    padding: 10px 18px; cursor: pointer; font-weight: 600; }
-  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-  .screen { height: 100%; display: flex; flex-direction: column; align-items: center;
-    justify-content: center; gap: 12px; padding: 24px; text-align: center; }
-  .screen h1 { margin: 0 0 4px; font-size: 28px; }
-  .fine { color: var(--muted); max-width: 46em; font-size: 13px; }
-  #startMsg { color: #ff8a80; min-height: 1.4em; margin: 0; }
+  html, body { height: 100%; }
+  label:has(input) { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); margin: 0; cursor: pointer; }
+  input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+  .screen { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: var(--space-3); padding: var(--space-6) var(--space-4); text-align: center; }
+  .screen > p { max-width: var(--reading-max); }
+  .fine { color: var(--ui-text-muted); font-size: 0.875rem; }
+  #startMsg { min-height: 1.5em; color: var(--ui-danger); }
   #viewer { height: 100%; display: flex; flex-direction: column; }
-  #status { display: flex; align-items: center; gap: 12px; padding: 8px 12px;
-    background: var(--panel); border-bottom: 1px solid #2c2c2c; white-space: nowrap; }
-  #fname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  #pos { color: var(--muted); font-variant-numeric: tabular-nums; }
-  #savedBadge { background: var(--ok); color: #062; font-weight: 700; font-size: 12px;
-    padding: 2px 8px; border-radius: 10px; }
-  #folder { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-  button.secondary { background: #333; color: #eee; }
-  #busy { color: var(--accent); font-weight: 600; }
-  #info { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .banner { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
-  .banner.warn { background: var(--warn-bg); }
-  .banner.error { background: var(--err-bg); }
-  .banner button { padding: 4px 10px; margin-left: auto; background: #eee; }
+  #status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4);
+    font-size: 0.875rem; background: var(--ui-surface); border-bottom: 1px solid var(--ui-border); }
+  #fname { min-width: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+  #pos, #folder, #info { color: var(--ui-text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #savedBadge { padding: 2px var(--space-2); font-weight: 600; color: var(--ui-success); background: var(--ui-success-bg); border-radius: var(--radius-sm); }
+  #busy { font-weight: 600; color: var(--ui-warning); }
+  #info { margin-left: auto; }
+  .banner { display: flex; align-items: center; gap: var(--space-3); border-radius: 0; }
+  .banner button { margin-left: auto; }
   #stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center;
-    justify-content: center; overflow: hidden; }
+    justify-content: center; overflow: hidden; background: var(--ui-surface-inset); }
   #canvas { display: block; cursor: crosshair; touch-action: none; }
-  #stageMsg { position: absolute; color: var(--muted); pointer-events: none; }
-  #legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 12px;
-    background: var(--panel); border-top: 1px solid #2c2c2c; color: var(--muted); font-size: 12px; }
-  kbd { font: 600 11px/1 ui-monospace, monospace; color: var(--text); background: #333;
-    border: 1px solid #4a4a4a; border-radius: 4px; padding: 2px 5px; }
+  #stageMsg { position: absolute; color: var(--ui-text-muted); pointer-events: none; }
+  #legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding: var(--space-2) var(--space-4);
+    font-size: 0.875rem; color: var(--ui-text-muted); background: var(--ui-surface); border-top: 1px solid var(--ui-border); }
+  kbd { padding: 2px 6px; font: 600 0.8125rem/1 var(--font-mono); color: var(--ui-text); background: var(--ui-surface-raised);
+    border: 1px solid var(--ui-control-border); border-radius: 4px; }
 </style>
 </head>
 <body>
@@ -55,9 +45,9 @@
   <p>Review each photo for missed faces. Adjust the boxes, then press Right Arrow to save and advance.</p>
   <label><input id="autoFaces" type="checkbox" checked> Suggest face boxes locally</label>
   <p class="fine">Detection may miss faces or suggest extra boxes. Only the next photo is prepared in advance.</p>
-  <button id="openBtn" type="button">Open folder</button>
+  <button id="openBtn" class="primary" type="button">Open folder</button>
   <p id="startMsg" role="alert"></p>
-  <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies go in the pixelated subfolder and retain GPS data. HEIC compression can affect nearby pixels.<br>HDR and depth data and hidden previews are not copied, because they show faces.</p>
+  <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies go in the pixelated subfolder and retain GPS data. HEIC compression can affect nearby pixels.<br>HDR and depth data and hidden previews are not copied, because they show faces.<br>Your boxes are saved as you work, so you can stop and continue later. They stay on this computer<span id="boxesDir"></span>.</p>
 </main>
 
 <div id="viewer" hidden>
@@ -65,12 +55,13 @@
     <span id="fname"></span>
     <span id="savedBadge" hidden>Saved</span>
     <span id="pos"></span>
-    <span id="folder" class="m"></span>
+    <span id="folder"></span>
     <span id="busy" hidden>Saving…</span>
     <span id="info"></span>
   </header>
-  <div id="warn" class="banner warn" role="status" hidden></div>
-  <div id="error" class="banner error" role="alert" hidden>
+  <div id="resumed" class="banner note" role="status" hidden></div>
+  <div id="warn" class="banner note warning" role="status" hidden></div>
+  <div id="error" class="banner note danger" role="alert" hidden>
     <span id="errorText"></span>
     <button id="errorClose" type="button">Dismiss</button>
   </div>
@@ -93,8 +84,9 @@
 <main id="done" class="screen" hidden>
   <h1>Done</h1>
   <p>Saved: <strong id="savedCount">0</strong> · Skipped: <strong id="skippedCount">0</strong></p>
-  <button id="openOutBtn" type="button">Open pixelated folder</button>
-  <button id="againBtn" type="button" class="secondary">Open another folder</button>
+  <p id="leftText" class="note warning" hidden></p>
+  <button id="openOutBtn" class="primary" type="button">Open <span id="outName">pixelated</span> folder</button>
+  <button id="againBtn" type="button">Open another folder</button>
   <p class="fine">Press Left Arrow to go back to the last photo.</p>
 </main>
 
@@ -105,7 +97,6 @@ const DEFAULT_BLOCKS = 12;          // blocks across the longest box side
 const MIN_BLOCKS = 3, MAX_BLOCKS = 64;
 const MIN_BOX_PX = 4;               // smaller boxes (image pixels) count as a click
 const IMAGE_EXT = /\.(jpe?g|png|heic|heif)$/i;
-const OUT_DIR = "pixelated";        // edited copies go here; originals are never written
 
 const TOKEN = new URLSearchParams(location.hash.slice(1)).get("t");
 async function api(path, options = {}) {
@@ -119,7 +110,7 @@ async function api(path, options = {}) {
 }
 
 // The session id binds each request to the folder this tab opened.
-const photoUrl = (path, name) => `${path}?name=${encodeURIComponent(name)}&session=${encodeURIComponent(S.session)}`;
+const photoUrl = (path, id) => `${path}?id=${encodeURIComponent(id)}&session=${encodeURIComponent(S.session)}`;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("canvas");
@@ -129,28 +120,31 @@ const tctx = tmp.getContext("2d");
 
 const S = {
   view: "start",
-  folder: "",                // the folder the user picked
+  job: false,                // true if a job is open, not a plain folder
+  folder: "",                // the folder or job for the status bar
   session: "",               // server id of that folder selection
-  files: [],                 // { name, type: "jpeg" | "png" | "heif" }
+  out: "",                   // name of the folder for the copies; originals are never written
+  files: [],                 // { id, name, type: "jpeg" | "png" | "heif" }
   index: 0,
   bitmap: null,              // ImageBitmap of the current photo (oriented)
   loading: false,
   busy: false,               // true while a write is in progress
   token: 0,                  // guards against stale async loads
   detection: new Map(),
-  boxesByName: new Map(),    // name -> [{ x, y, w, h, n, shape }] in image pixels
+  boxesById: new Map(),      // id -> [{ x, y, w, h, n, shape }] in image pixels
   draft: null,
   blocks: DEFAULT_BLOCKS,
   shape: "rect",
-  saved: new Set(),          // names with a copy in the output folder
-  savedBoxes: new Map(),     // name -> JSON of the boxes in that copy (this session)
-  skipped: new Set(),
+  saved: new Set(),          // ids with a copy in the output folder
+  done: new Set(),           // ids that the user finished with the boxes they have now
+  failed: new Set(),         // ids whose copy could not be made: never report them as checked
+  pending: new Map(),        // id -> boxes that the server does not have yet
   cache: new Map(),          // index -> { promise, bitmap, dead }
 };
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const current = () => S.files[S.index];
-const boxes = () => S.boxesByName.get(current().name) || [];
+const boxes = () => S.boxesById.get(current().id) || [];
 
 /* ---------- Screens ---------- */
 
@@ -166,10 +160,24 @@ if (!TOKEN) {
   $("startMsg").textContent = "Start the tool by double-clicking bulk-speed-pixelator.pyw.";
 } else {
   setInterval(() => api("/api/ping", { method: "POST" }).catch(() => {}), 20000);
+  start();
+}
+
+async function start() {
+  try {
+    const res = await (await api("/api/start", { method: "POST" })).json();
+    $("boxesDir").textContent = `, in ${res.boxes}, or in the job folder for a job`;
+    if (res.opened) openPhotos(res.opened);
+    $("startMsg").textContent = res.error || $("startMsg").textContent;
+  } catch (err) {
+    $("startMsg").textContent = err.message;
+  }
 }
 
 async function openFolder() {
   $("startMsg").textContent = "";
+  await flush();
+  if (S.pending.size) { setView("viewer"); return; }   // the error is on this screen
   let res;
   try {
     res = await (await api("/api/pick", { method: "POST" })).json();
@@ -177,36 +185,84 @@ async function openFolder() {
     $("startMsg").textContent = `Could not open the folder: ${err.message}`;
     return;
   }
-  if (res.cancelled) return;
+  if (!res.cancelled) openPhotos(res);
+}
+
+function openPhotos(res) {
   const files = res.files.filter((f) => IMAGE_EXT.test(f.name));
   if (!files.length) {
     setView("start");
-    $("startMsg").textContent = "This folder has no .jpg, .jpeg, .png or .heic files.";
+    $("startMsg").textContent = `This ${res.job ? "job" : "folder"} has no .jpg, .jpeg, .png or .heic files.`;
     return;
   }
   files.sort((a, b) => collator.compare(a.name, b.name));
-  resetSession(files);
-  S.folder = res.folder;
-  S.saved = new Set(res.saved);
-  S.session = res.session;
-  setView("viewer");
-  show(0);
-}
-
-function resetSession(files) {
   for (const i of [...S.cache.keys()]) drop(i);
   if (S.bitmap) S.bitmap.close();
   Object.assign(S, {
     files, index: 0, bitmap: null, draft: null, busy: false, loading: false,
-    detection: new Map(), boxesByName: new Map(), saved: new Set(), savedBoxes: new Map(), skipped: new Set(),
+    job: res.job, folder: res.folder, out: res.out, session: res.session, detection: new Map(), failed: new Set(), pending: new Map(),
+    boxesById: new Map(files.filter((f) => f.boxes).map((f) => [f.id, f.boxes])),
+    saved: new Set(files.filter((f) => f.saved).map((f) => f.id)),
+    done: new Set(files.filter((f) => f.done).map((f) => f.id)),
   });
   hideError();
+  storeError = res.warning || "";
+  // Continue at the first photo that is not finished.
+  const first = Math.max(0, files.findIndex((f) => !f.done));
+  $("resumed").textContent = `Continued at photo ${first + 1} of ${files.length}. The photos before it are finished. Press Left Arrow to see them.`;
+  show(first);
+  $("resumed").hidden = !first;
+}
+
+/* ---------- Saved boxes ---------- */
+
+let flushTimer = 0, flushing = null, storeError = "";
+
+const postJson = (path, id, value) => api(photoUrl(path, id),
+  { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+
+// Call this after each change to the boxes of the current photo.
+function edited() {
+  const id = current().id;
+  S.done.delete(id);
+  S.pending.delete(id);   // a new entry goes last, so a flush that runs now still sends it
+  S.pending.set(id, boxes().map((b) => ({ ...b })));
+  clearTimeout(flushTimer);
+  flushTimer = setTimeout(flush, 300);
+  updateStatus();
+  scheduleRender();
+}
+
+// Send the changed boxes, one request at a time, so an older list never replaces a newer one.
+function flush() {
+  clearTimeout(flushTimer);
+  return flushing ||= sendPending().finally(() => { flushing = null; });
+}
+
+async function sendPending() {
+  let problem = "";
+  // The loop also gets the changes that arrive during a request.
+  for (const [id, list] of S.pending) {
+    try {
+      await postJson("/api/boxes", id, { boxes: list });
+      if (S.pending.get(id) === list) S.pending.delete(id);
+    } catch (err) {
+      problem = `Could not save the boxes: ${err.message}. Keep this tab open. The next change tries again.`;
+    }
+  }
+  if (problem) showError(problem);
+  else if (storeError) hideError();
+  storeError = problem;
 }
 
 function showDone() {
   S.token++;
-  $("savedCount").textContent = S.files.filter((f) => S.saved.has(f.name)).length;
-  $("skippedCount").textContent = [...S.skipped].filter((n) => !S.saved.has(n)).length;
+  $("savedCount").textContent = S.saved.size;
+  $("skippedCount").textContent = S.files.length - S.saved.size;
+  const left = S.files.filter((f) => !S.done.has(f.id));
+  $("leftText").hidden = !left.length && !storeError;
+  $("leftText").textContent = (storeError ? storeError + " " : "") + (!left.length ? "" : `Not finished: ${left.slice(0, 5).map((f) => f.name).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""}.`);
+  $("outName").textContent = S.out;
   setView("done");
 }
 
@@ -215,10 +271,10 @@ function showDone() {
 function load(i) {
   let entry = S.cache.get(i);
   if (!entry) {
-    const name = S.files[i].name;
-    const detect = $("autoFaces").checked && !S.saved.has(name) && !S.boxesByName.has(name);
+    const id = S.files[i].id;
+    const detect = $("autoFaces").checked && !S.done.has(id) && !S.boxesById.has(id);
     entry = { bitmap: null, dead: false, controller: new AbortController() };
-    entry.promise = api(photoUrl("/api/image", name) + (detect ? "&faces=1" : ""), { signal: entry.controller.signal })
+    entry.promise = api(photoUrl("/api/image", id) + (detect ? "&faces=1" : ""), { signal: entry.controller.signal })
       .then((r) => {
         if (detect) entry.faces = JSON.parse(r.headers.get("X-Face-Boxes"));
         return r.blob();
@@ -254,6 +310,7 @@ function setBitmap(bmp) {
 async function show(i) {
   const token = ++S.token;
   setView("viewer");
+  $("resumed").hidden = true;
   S.index = i;
   S.draft = null;
   S.loading = true;
@@ -279,16 +336,17 @@ async function show(i) {
   if (token !== S.token) return;
   // Only install suggestions when the photo becomes current. A cleared
   // list is a user decision, including after going back and reloading.
-  const name = current().name;
+  const id = current().id;
   const faces = S.cache.get(i).faces;
-  if (!S.boxesByName.has(name) && faces !== undefined) {
-    S.boxesByName.set(name, (faces || []).map(([x, y, w, h]) => ({ x, y, w, h, n: S.blocks, shape: "rect" })));
-    S.detection.set(name, faces === null ? "Detector unavailable. Draw manually." :
+  if (!S.boxesById.has(id) && faces !== undefined) {
+    S.boxesById.set(id, (faces || []).map(([x, y, w, h]) => ({ x, y, w, h, n: S.blocks, shape: "rect" })));
+    S.detection.set(id, faces === null ? "Detector unavailable. Draw manually." :
       faces.length ? "Review suggested boxes" : "No faces detected. Check for misses.");
   }
   setBitmap(bmp);
   S.loading = false;
-  hideError();
+  if (storeError) showError(storeError);
+  else hideError();
   $("stage").dataset.state = "ready";
   $("stageMsg").textContent = "";
   layout();
@@ -334,6 +392,9 @@ function pixelate(c, bmp, box) {
 
 /* ---------- Screen rendering ---------- */
 
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const LINE = { edge: token("--ui-surface-inset"), current: token("--ui-selected-text"), other: token("--ui-text") };
+
 let scale = 1;   // CSS pixels per image pixel
 let frame = 0;
 
@@ -370,20 +431,25 @@ function render() {
   const all = S.draft ? [...list.filter(b => b !== S.draft.original), S.draft] : list;
   for (const box of all) pixelate(ctx, bmp, box);
   // Outlines are for the screen only. They are not saved.
-  ctx.lineWidth = 1.5 / k;
+  // The wide dark line behind each light line keeps a box visible on every photo.
   all.forEach((box, n) => {
     const isCurrent = box === S.draft || (!S.draft && n === list.length - 1);
+    const light = isCurrent ? LINE.current : LINE.other;
     clipPath(ctx, box);
     ctx.setLineDash([]);
-    ctx.strokeStyle = "rgba(0,0,0,0.7)";
+    ctx.lineWidth = 6 / scale;
+    ctx.strokeStyle = LINE.edge;
     ctx.stroke();
-    ctx.setLineDash([6 / k, 4 / k]);
-    ctx.strokeStyle = isCurrent ? "#ffc107" : "rgba(255,255,255,0.9)";
+    ctx.setLineDash(isCurrent ? [] : [6 / scale, 4 / scale]);
+    ctx.lineWidth = 2 / scale;
+    ctx.strokeStyle = light;
     ctx.stroke();
-    ctx.fillStyle = ctx.strokeStyle;
-    const r = 3 / scale;
     for (const x of [box.x, box.x + box.w]) for (const y of [box.y, box.y + box.h])
-      ctx.fillRect(x - r, y - r, 2*r, 2*r);
+      for (const [color, size] of [[LINE.edge, 6], [light, 4]]) {
+        const r = size / scale;
+        ctx.fillStyle = color;
+        ctx.fillRect(x - r, y - r, 2*r, 2*r);
+      }
   });
 }
 
@@ -395,20 +461,22 @@ function updateStatus() {
   $("fname").title = f.name;
   $("pos").textContent = `${S.index + 1} / ${S.files.length}`;
   $("folder").textContent = S.folder;
-  $("savedBadge").hidden = !S.saved.has(f.name);
+  $("savedBadge").hidden = !S.saved.has(f.id);
   $("busy").hidden = !S.busy;
   const last = list[list.length - 1];
   const px = last ? `${blockSize(last)} px` : "auto";
   const shape = S.shape === "ellipse" ? "Ellipse" : "Rectangle";
   $("info").textContent =
     `${list.length} ${list.length === 1 ? "box" : "boxes"} · Next shape: ${shape} · Block: side ÷ ${S.blocks} (${px})`;
-  if (!S.loading && !S.saved.has(f.name) && S.detection.has(f.name))
-    $("info").textContent += " · " + S.detection.get(f.name);
+  if (!S.loading && !S.done.has(f.id) && S.detection.has(f.id))
+    $("info").textContent += " · " + S.detection.get(f.id);
   const warn = $("warn");
-  warn.hidden = !S.saved.has(f.name);
-  warn.textContent = S.savedBoxes.has(f.name)
-    ? `Saved to the ${OUT_DIR} folder. Change the boxes and press Right Arrow to replace the copy.`
-    : `A copy is already in the ${OUT_DIR} folder. Add boxes and press Right Arrow to replace it.`;
+  warn.hidden = !S.saved.has(f.id);
+  warn.textContent = !S.done.has(f.id)
+    ? `The photo or its boxes changed after the last save to the ${S.out} folder. Check the boxes and press Right Arrow to replace the copy.`
+    : S.boxesById.has(f.id)
+      ? `Saved to the ${S.out} folder. Change the boxes and press Right Arrow to replace the copy.`
+      : `A copy is already in the ${S.out} folder. Add boxes and press Right Arrow to replace it.`;
 }
 
 function showError(msg) {
@@ -451,8 +519,7 @@ canvas.addEventListener("contextmenu", (e) => {
   if (hit) {
     const list = boxes();
     list.splice(list.indexOf(hit.original), 1);
-    updateStatus();
-    scheduleRender();
+    edited();
   }
 });
 
@@ -493,11 +560,15 @@ canvas.addEventListener("pointerup", (e) => {
   updateDraft(toImage(e));
   S.draft = null;
   if (d.w >= MIN_BOX_PX && d.h >= MIN_BOX_PX) {
-    const name = current().name;
-    const list = S.boxesByName.get(name) || [];
-    if (d.original) list.splice(list.indexOf(d.original), 1);
+    const id = current().id;
+    const list = S.boxesById.get(id) || [];
+    const old = d.original;
+    const last = old === list[list.length - 1];
+    if (old) list.splice(list.indexOf(old), 1);
     list.push({ x: d.x, y: d.y, w: d.w, h: d.h, n: d.n, shape: d.shape });
-    S.boxesByName.set(name, list);
+    S.boxesById.set(id, list);
+    // A click on the current box changes nothing. On another box it changes the order, which shows where boxes overlap.
+    if (!old || !last || ["x", "y", "w", "h"].some((k) => old[k] !== d[k])) edited();
   }
   updateStatus();
   scheduleRender();
@@ -511,7 +582,10 @@ function changeBlocks(delta) {
   if (S.busy || S.draft || S.loading) return;   // the boxes being saved must not change
   S.blocks = Math.min(MAX_BLOCKS, Math.max(MIN_BLOCKS, S.blocks + delta));
   const list = boxes();
-  if (list.length) list[list.length - 1].n = S.blocks;
+  if (list.length && list[list.length - 1].n !== S.blocks) {
+    list[list.length - 1].n = S.blocks;
+    edited();
+  }
   updateStatus();
   scheduleRender();
 }
@@ -519,27 +593,40 @@ function changeBlocks(delta) {
 async function next() {
   if (S.busy || S.loading || S.draft) return;
   const f = current();
-  const list = boxes();
-  const snapshot = JSON.stringify(list);
-  if (list.length && S.bitmap && S.savedBoxes.get(f.name) !== snapshot) {
+  const list = boxes().map(({ x, y, w, h, n, shape }) => ({ x, y, w, h, n, shape }));
+  if (S.bitmap && !S.done.has(f.id)) {
     S.busy = true;
     updateStatus();
     try {
-      const boxes = list.map(({ x, y, w, h, n, shape }) => ({ x, y, w, h, n, shape }));
-      await api(photoUrl("/api/save", f.name), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ boxes }) });
-      S.saved.add(f.name);
-      S.savedBoxes.set(f.name, snapshot);
-      S.skipped.delete(f.name);
+      await flush();
+      if (list.length) {
+        const { warning } = await (await postJson("/api/save", f.id, { boxes: list })).json();
+        S.saved.add(f.id);
+        S.failed.delete(f.id);
+        if (warning) storeError = warning;
+      } else if (!S.failed.has(f.id)) {
+        try {
+          await postJson("/api/boxes", f.id, { boxes: [], checked: true });
+        } catch (err) {
+          if (S.job) throw err;   // the status in the job must be correct
+          storeError = `Could not save that ${f.name} is finished: ${err.message}`;
+        }
+        S.boxesById.set(f.id, []);
+        if (S.job) S.saved.delete(f.id);   // the job deletes the copy
+      }
+      if (!S.failed.has(f.id)) {
+        S.pending.delete(f.id);
+        S.done.add(f.id);
+      }
       hideError();
     } catch (err) {
+      if (list.length) S.failed.add(f.id);
       showError(`Could not save ${f.name}: ${err.message}. The photo stays open. Press Right Arrow to try again.`);
       return;
     } finally {
       S.busy = false;
       updateStatus();
     }
-  } else if (!S.saved.has(f.name)) {
-    S.skipped.add(f.name);
   }
   if (S.index + 1 >= S.files.length) showDone();
   else show(S.index + 1);
@@ -560,9 +647,7 @@ window.addEventListener("keydown", (e) => {
   if (mod && e.key.toLowerCase() === "z") {
     e.preventDefault();
     if (S.draft || S.busy) return;
-    boxes().pop();
-    updateStatus();
-    scheduleRender();
+    if (boxes().pop()) edited();
     return;
   }
   if (mod || e.altKey) return;
@@ -577,7 +662,10 @@ window.addEventListener("keydown", (e) => {
       break;
     case "Escape":
       if (S.draft) S.draft = null;
-      else if (!S.busy) boxes().length = 0;
+      else if (!S.busy && !S.loading && boxes().length) {
+        boxes().length = 0;
+        edited();
+      }
       updateStatus();
       scheduleRender();
       break;
@@ -597,8 +685,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("beforeunload", (e) => {
-  const unsaved = [...S.boxesByName].some(([name, l]) => l.length && S.savedBoxes.get(name) !== JSON.stringify(l));
-  if (S.busy || unsaved) e.preventDefault();
+  if (S.busy || S.pending.size) { flush(); e.preventDefault(); }
 });
 
 $("openBtn").addEventListener("click", openFolder);

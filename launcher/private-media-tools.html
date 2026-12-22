@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#151019">
+<link rel="icon" href="data:,">
+<title>Private Media Tools</title>
+<link rel="stylesheet" href="design/theme.css">
+<style>
+  main { max-width: 1200px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-12); }
+  .brand { display: flex; justify-content: center; margin-bottom: var(--space-8); text-align: center; }
+  .brand img { display: block; width: 520px; max-width: 100%; height: auto; }
+  .stack > section + h2 { margin-top: var(--space-4); }
+  .columns { display: grid; gap: var(--space-8); }
+  .stack { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .grow { flex: 1 1 200px; min-width: 0; }
+  #name { max-width: 440px; }
+  #intro { max-width: var(--reading-max); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .list { padding-block: 0; }
+  .list > li { padding: var(--space-4) 0; border-top: 1px solid var(--ui-border); }
+  .list > li:first-child { border-top: 0; }
+  details ul { max-height: 220px; overflow: auto; font-size: 0.875rem; }
+  details li { padding: var(--space-1) 0; overflow-wrap: anywhere; }
+  .numbers { font-variant-numeric: tabular-nums; }
+  @media (min-width: 640px) { main { padding-inline: var(--space-6); } }
+  @media (min-width: 1024px) { .columns { grid-template-columns: minmax(0, 1fr) 400px; } main { padding-inline: var(--space-8); } }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="brand"><img src="design/logo.svg" width="1200" height="360" alt="Private Media Tools"></h1>
+  <div class="columns">
+    <div class="stack">
+      <div id="error" class="note danger" role="alert" hidden></div>
+
+      <h2 id="newTitle">New job</h2>
+      <section class="panel stack" aria-labelledby="newTitle">
+        <form id="form" class="stack">
+          <p id="intro" class="muted">A job copies your photos and videos into one folder and checks each copy. Your files stay where they are.</p>
+          <div>
+            <label for="name">Job name</label>
+            <input id="name" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="nameError">
+            <p id="nameError" class="field-error" role="alert" hidden></p>
+          </div>
+          <div class="row">
+            <button type="button" id="addFolder">Add folder</button>
+            <button type="button" id="addFiles">Add files</button>
+            <button type="button" id="clear" class="quiet" hidden>Clear list</button>
+          </div>
+          <div id="draft" class="stack" hidden>
+            <ul id="sources" class="muted"></ul>
+            <p id="counts" class="numbers"></p>
+            <div id="draftProblems"></div>
+          </div>
+          <div><button class="primary" id="create" disabled>Create job</button></div>
+        </form>
+        <div id="running" class="stack" hidden>
+          <h3 id="runTitle"></h3>
+          <progress id="bar" max="1" value="0" aria-labelledby="runTitle"></progress>
+          <p id="runText" class="muted numbers"></p>
+          <div><button type="button" id="cancel">Cancel</button></div>
+        </div>
+        <div id="result" class="note" role="status" hidden></div>
+      </section>
+
+      <h2 id="jobsTitle">Jobs</h2>
+      <div class="row">
+        <p class="muted grow">Folder: <span id="root"></span></p>
+        <button type="button" id="openRoot">Open folder</button>
+        <button type="button" id="chooseRoot">Change folder</button>
+      </div>
+      <p id="synced" class="note warning" hidden><strong>Warning:</strong> A cloud service can upload files from this folder. Choose a folder that does not synchronize.</p>
+      <ul id="jobs" class="panel list" aria-labelledby="jobsTitle"></ul>
+    </div>
+
+    <div class="stack">
+      <h2 id="toolsTitle">Tools</h2>
+      <div>
+        <label for="job">Files for the tools</label>
+        <select id="job"></select>
+      </div>
+      <ul id="tools" class="panel list" aria-labelledby="toolsTitle"></ul>
+      <p id="toolStatus" class="muted" role="status"></p>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+const TOKEN = location.hash.slice(1);
+const $ = (id) => document.getElementById(id);
+let state = null, waiting = false, gone = false;
+let chosenJob = null; // null: the newest job
+
+function make(tag, text, props = {}) {
+  const node = Object.assign(document.createElement(tag), props);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+function size(bytes) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+  return `${bytes.toFixed(i > 1 ? 1 : 0)} ${units[i]}`;
+}
+const media = (o) => [o.photos && plural(o.photos, "photo"), o.videos && plural(o.videos, "video")]
+  .filter(Boolean).join(", ") || "No photos or videos";
+
+// Status text starts with a word, so color is not the only sign.
+function note(box, kind, word, text) {
+  box.className = `note ${kind}`;
+  box.replaceChildren(make("strong", word + ":"), " " + text);
+}
+
+function showError(text) {
+  $("error").hidden = !text;
+  note($("error"), "danger", "Error", text || "");
+  if (text) $("error").scrollIntoView({ block: "nearest" });
+}
+
+async function call(action, body = {}) {
+  let res;
+  try {
+    res = await fetch("/api/" + action, { method: "POST", headers: { "X-Launcher-Token": TOKEN }, body: JSON.stringify(body) });
+  } catch (_) {
+    gone = true;
+    throw new Error("The launcher is closed. Close this tab and open Private Media Tools again.");
+  }
+  gone = false;
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+// Run one action from a button. Dialogs open outside the browser, so the page waits.
+async function act(action, body, onError = showError) {
+  if (waiting) return false;
+  waiting = true;
+  // Disabled or replaced buttons lose the focus, so give it back.
+  const focused = document.activeElement, label = focused?.getAttribute("aria-label");
+  showError("");
+  showNameError("");
+  buttons();
+  try {
+    state = await call(action, body);
+    render();
+    return true;
+  } catch (err) {
+    onError(err.message);
+    return false;
+  } finally {
+    waiting = false;
+    buttons();
+    const again = focused?.isConnected ? focused : [...document.querySelectorAll("button")].find((b) => label && b.getAttribute("aria-label") === label);
+    if (document.activeElement === document.body) again?.focus({ preventScroll: true });
+  }
+}
+
+function showNameError(text) {
+  $("nameError").textContent = text;
+  $("nameError").hidden = !text;
+  $("name").setAttribute("aria-invalid", String(Boolean(text)));
+}
+
+function problemList(problems) {
+  const box = make("details");
+  box.append(make("summary", `${plural(problems.length, "file")} not in the job`));
+  const list = make("ul");
+  for (const p of problems) list.append(make("li", `${p.source}: ${p.reason}`));
+  box.append(list);
+  return box;
+}
+
+function renderDraft() {
+  const d = state.draft, any = d.sources.length > 0;
+  $("draft").hidden = $("clear").hidden = !any;
+  $("sources").replaceChildren(...d.sources.slice(0, 5).map((s) => make("li", s)));
+  if (d.sources.length > 5) $("sources").append(make("li", `and ${d.sources.length - 5} more`));
+  $("counts").textContent = `Ready to copy: ${media(d)}, ${size(d.size)}`;
+  $("draftProblems").replaceChildren(...(d.problems.length ? [problemList(d.problems)] : []));
+}
+
+function renderTask(task) {
+  const running = task?.state === "running";
+  $("form").hidden = running;
+  $("running").hidden = !running;
+  const result = $("result");
+  result.hidden = !task || running;
+  if (!task) return;
+  if (running) {
+    const p = task.progress;
+    $("runTitle").textContent = `Copy and check files for ${task.name}`;
+    const part = p.total ? p.done / p.total : 0;
+    $("bar").value = part;
+    $("runText").textContent = p.count ? `${Math.floor(part * 100)}% · File ${p.index} of ${p.count}: ${p.file}` : "Preparing";
+  } else if (task.state === "done") {
+    const bad = task.failed > 0;
+    note(result, bad ? "danger" : "success", bad ? "Some files are missing" : "Done", `${task.name}: ${plural(task.copied, "file")} copied and checked.`
+      + (bad ? ` ${plural(task.failed, "file")} could not be copied. See the job below.` : "")
+      + (task.unsupported ? ` ${plural(task.unsupported, "unsupported file")} not copied.` : ""));
+  } else {
+    if (task.state === "failed") note(result, "danger", "Error", task.message);
+    else note(result, "", "Note", task.message);
+  }
+}
+
+function renderJobs() {
+  const running = state.task?.state === "running" ? state.task.name : null;
+  const shown = state.jobs.filter((j) => j.folder !== running);
+  $("jobs").replaceChildren(...shown.map((job) => {
+    const item = make("li"), row = make("div", undefined, { className: "row" }), text = make("div", undefined, { className: "grow" });
+    text.append(make("h3", job.folder));
+    let line = job.error;
+    if (!line) {
+      const date = new Date(job.created);
+      line = media(job) + (isNaN(date) ? "" : " · " + date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }));
+      if (job.state !== "ready") line = "The import did not finish. Create the job again with a new name.";
+      else if (job.photos + job.videos) line += ` · ${job.checked} of ${job.photos + job.videos} checked for faces`;
+    }
+    text.append(make("p", line, { className: "muted" }));
+    const open = make("button", "Open folder", { type: "button", onclick: () => act("open", { folder: job.folder }) });
+    open.setAttribute("aria-label", `Open folder of ${job.folder}`);
+    row.append(text, open);
+    item.append(row);
+    if (job.problems?.length) item.append(problemList(job.problems));
+    return item;
+  }));
+  if (!shown.length) $("jobs").append(make("li", "No jobs yet. Your first job shows here.", { className: "muted" }));
+  $("root").textContent = state.root;
+  $("synced").hidden = !state.synced;
+}
+
+function renderTools() {
+  const ready = state.jobs.filter((j) => j.state === "ready" && j.photos + j.videos).map((j) => j.folder);
+  if (chosenJob && !ready.includes(chosenJob)) chosenJob = null;
+  $("job").replaceChildren(...ready.map((name) => new Option(`Job: ${name}`, name)), new Option("No job. I choose files in the tool.", ""));
+  $("job").value = chosenJob ?? ready[0] ?? "";
+
+  $("tools").replaceChildren(...state.tools.map((tool) => {
+    const item = make("li", undefined, { className: "row" }), text = make("div", undefined, { className: "grow" }), row = make("div", undefined, { className: "row" });
+    text.append(make("h3", tool.name), make("p", tool.about, { className: "muted" }));
+    const start = make("button", "Open", { type: "button", onclick: async () => {
+      $("toolStatus").textContent = "";
+      const job = $("job").value;
+      if (await act("start", { tool: tool.id, job })) $("toolStatus").textContent = `${tool.name} is starting${job ? ` with the job ${job}` : ""}. The first start can take longer.`;
+    } });
+    start.setAttribute("aria-label", `Open ${tool.name}`);
+    row.append(start);
+    if (tool.id === "video") {
+      if (state.program) text.append(make("p", state.program, { className: "muted" }));
+      row.append(make("button", state.program ? "Change program" : "Choose program", { type: "button", onclick: () => act("choose-program") }));
+    }
+    item.append(text, row);
+    return item;
+  }));
+}
+
+function render() { renderDraft(); renderTask(state.task); renderJobs(); renderTools(); }
+
+function buttons() {
+  for (const button of document.querySelectorAll("button")) button.disabled = waiting;
+  const d = state?.draft;
+  $("create").disabled = waiting || !d || !(d.photos + d.videos) || !$("name").value.trim();
+}
+
+// Errors about the name go next to the name field. Others go to the top.
+function createError(text) {
+  if (!/name/i.test(text)) return showError(text);
+  showNameError(text);
+  $("name").focus();
+}
+
+$("name").oninput = () => { showNameError(""); buttons(); };
+$("form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!$("create").disabled && await act("create", { name: $("name").value }, createError)) { tick(); $("cancel").focus(); }
+};
+$("job").onchange = () => { chosenJob = $("job").value; $("toolStatus").textContent = ""; };
+$("addFolder").onclick = () => act("add-folder");
+$("addFiles").onclick = () => act("add-files");
+$("clear").onclick = () => act("clear");
+$("cancel").onclick = () => act("cancel");
+$("openRoot").onclick = () => act("open");
+$("chooseRoot").onclick = () => act("choose-root");
+
+let timer;
+async function tick() {
+  clearTimeout(timer);
+  const before = state?.task?.state;
+  try {
+    const wasGone = gone, { task } = await call("ping");
+    if (wasGone) showError("");
+    if (state && !waiting) {
+      state.task = task;
+      if (before === "running" && task?.state !== "running") {
+        await act("state");
+        if (task.state === "done") {
+          $("name").value = "";
+          chosenJob = task.folder;
+          renderTools();
+        }
+        buttons();
+      } else renderTask(task);
+    }
+  } catch (err) { showError(err.message); }
+  timer = setTimeout(tick, state?.task?.state === "running" ? 400 : 5000);
+}
+// Show changes by other tools when the user comes back to this tab.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) act("state"); });
+
+// Without the logo file, show the name as text.
+const logo = document.querySelector(".brand img"), noLogo = () => logo.replaceWith(logo.alt);
+if (logo.complete && !logo.naturalWidth) noLogo(); else logo.onerror = noLogo;
+
+act("state").then(tick);
+</script>
+</body>
+</html>

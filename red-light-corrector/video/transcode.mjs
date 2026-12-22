@@ -47,6 +47,13 @@ async function run(command, args, signal, label, { output = false } = {}) {
   });
 }
 
+// Returns the time in ms, or null.
+function captureTime(tags = {}) {
+  const text = tags['com.apple.quicktime.creationdate'] || tags.creation_time || '';
+  const time = Date.parse(text.replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+  return Number.isNaN(time) ? null : time;
+}
+
 const inputOptions = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0'];
 
 export async function probe(command, input, signal) {
@@ -67,7 +74,7 @@ export async function probe(command, input, signal) {
   if (dolby && !hdr) throw new Error('This Dolby Vision color format is unsupported. Export an SDR copy first.');
   const audio = data.streams.filter((stream) => stream.codec_type === 'audio');
   if (audio.length > 16) throw new Error('The clip contains more than 16 audio tracks.');
-  return { video, audio, duration, hdr, dolby: Boolean(dolby) };
+  return { video, audio, duration, hdr, dolby: Boolean(dolby), taken: captureTime(data.format?.tags) };
 }
 
 export function filterGraph(info, correction, preview) {
@@ -90,7 +97,7 @@ export function filterGraph(info, correction, preview) {
   return filters.join(',');
 }
 
-export async function encode(command, input, output, info, correction, signal, { preview = false, start = 0 } = {}) {
+export async function encode(command, input, output, info, correction, signal, { preview = false, start = 0, timescale = 0 } = {}) {
   const args = ['-hide_banner', '-v', 'error', '-nostdin', '-n', '-filter_threads', '2'];
   if (preview) args.push('-ss', String(start));
   args.push(...inputOptions, '-threads', '2', '-i', input, '-map', '0:' + info.video.index);
@@ -105,16 +112,27 @@ export async function encode(command, input, output, info, correction, signal, {
       if (!audioCopy.has(stream.codec_name)) args.push('-c:a:' + index, 'aac', '-b:a:' + index, '192k');
     });
   }
-  args.push('-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-movflags', '+faststart+write_colr', output);
+  args.push('-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1');
+  if (!preview) {
+    // restoreMetadata copies all other metadata and moves the movie header to the start.
+    [info.video, ...info.audio].forEach((stream, index) => {
+      for (const key of ['language', 'handler_name']) {
+        if (stream.tags?.[key]) args.push('-metadata:s:' + index, key + '=' + stream.tags[key]);
+      }
+    });
+    if (timescale >= 600) args.push('-movie_timescale', String(timescale));
+  }
+  args.push('-movflags', preview ? '+faststart+write_colr' : '+write_colr', output);
   await run(command, args, signal, preview ? 'Preview encoding' : 'Export encoding');
 }
 
-export function outputNotes(info) {
+export function outputNotes(info, omitted) {
   const copied = info.audio.filter((stream) => audioCopy.has(stream.codec_name)).length;
   return {
     color: info.hdr ? 'HDR base layer converted to SDR.' : 'SDR Rec. 709 output.',
     copiedAudio: copied,
     convertedAudio: info.audio.length - copied,
+    omitted,
   };
 }
 

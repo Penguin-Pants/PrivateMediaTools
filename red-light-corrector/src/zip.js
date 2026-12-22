@@ -21,6 +21,24 @@ globalThis.RlcZip = (() => {
     return name;
   }
 
+  // The basic ZIP date is local time in steps of 2 seconds. The extra field holds UTC seconds.
+  function dates(modified) {
+    const date = new Date(modified);
+    const year = date.getFullYear();
+    if (modified === undefined || !(year >= 1980 && year < 2038)) return { time: 0, day: 33, extra: new Uint8Array() };
+    const extra = new Uint8Array(9);
+    const view = new DataView(extra.buffer);
+    view.setUint16(0, 0x5455, true);
+    view.setUint16(2, 5, true);
+    view.setUint8(4, 1);
+    view.setInt32(5, Math.floor(modified / 1000), true);
+    return {
+      time: date.getHours() * 2048 + date.getMinutes() * 32 + (date.getSeconds() >> 1),
+      day: (year - 1980) * 512 + (date.getMonth() + 1) * 32 + date.getDate(),
+      extra,
+    };
+  }
+
   async function checksum(blob) {
     let checksum = 0;
     const reader = blob.stream().getReader();
@@ -44,31 +62,37 @@ globalThis.RlcZip = (() => {
     }
 
     fits(name, blob) {
-      return this.offset + this.directoryBytes + blob.size + 98 + 2 * encoder.encode(name).length <= limit;
+      return this.offset + this.directoryBytes + blob.size + 116 + 2 * encoder.encode(name).length <= limit;
     }
 
-    async add(name, blob) {
+    // `modified` is a time in ms. Without it, the entry has the fixed date 1980-01-01.
+    async add(name, blob, modified) {
       if (!this.fits(name, blob)) throw new Error('This image exceeds the 256 MiB ZIP volume limit.');
       const file = encoder.encode(name);
       const crc = await checksum(blob);
-      const header = new Uint8Array(30 + file.length);
+      const { time, day, extra } = dates(modified);
+      const header = new Uint8Array(30 + file.length + extra.length);
       const local = new DataView(header.buffer);
       local.setUint32(0, 0x04034b50, true);
       local.setUint16(4, 20, true);
       local.setUint16(6, 0x0800, true);
-      local.setUint16(12, 33, true);
+      local.setUint16(10, time, true);
+      local.setUint16(12, day, true);
       local.setUint32(14, crc, true);
       local.setUint32(18, blob.size, true);
       local.setUint32(22, blob.size, true);
       local.setUint16(26, file.length, true);
+      local.setUint16(28, extra.length, true);
       header.set(file, 30);
-      const entry = new Uint8Array(46 + file.length);
+      header.set(extra, 30 + file.length);
+      const entry = new Uint8Array(46 + file.length + extra.length);
       const directory = new DataView(entry.buffer);
       directory.setUint32(0, 0x02014b50, true);
       directory.setUint16(4, 20, true);
       entry.set(header.subarray(4, 30), 6);
       directory.setUint32(42, this.offset, true);
       entry.set(file, 46);
+      entry.set(extra, 46 + file.length);
       this.central.push(entry);
       this.local.push(header, blob);
       this.offset += header.length + blob.size;
