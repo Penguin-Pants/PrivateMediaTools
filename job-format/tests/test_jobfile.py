@@ -110,6 +110,28 @@ class SaveTests(Case):
         (self.folder / "covered/a.jpg").unlink()  # the user deleted it
         self.assertEqual((save(b"3")["covered"], self.names("covered")), ("covered/a.jpg", ["a.jpg"]))
 
+    def test_files_change_only_under_the_lock(self):
+        save = lambda data, name="a.jpg": jobfile.save_covered(self.folder, self.a["id"], self.a["current"], self.output(data=data), name)  # noqa: E731
+        save(b"1")
+        real, seen = Path.unlink, []
+
+        def unlink(path, *args, **more):
+            if path.parent.name == "covered" and path.exists():
+                seen.append((self.folder / "job.lock").exists())
+            real(path, *args, **more)
+
+        with mock.patch.object(Path, "unlink", unlink):
+            save(b"2")
+            save(b"3", "b.jpg")
+            with mock.patch.object(jobfile, "write_json", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+                save(b"4", "c.jpg")
+        self.assertEqual((seen, self.names("covered")), ([True, True, True], ["b.jpg"]))
+        with mock.patch.object(jobfile, "replace", side_effect=lambda source, target, run=jobfile.replace: (
+                seen.append((self.folder / "job.lock").exists()), run(source, target))), \
+                mock.patch.object(jobfile, "write_json", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+            save(b"5", "b.jpg")
+        self.assertEqual(seen, [True] * 5)
+
     def test_a_linked_work_folder_is_refused(self):
         temp = self.output("edited")
         (self.folder / "covered").rmdir()
