@@ -5,27 +5,29 @@ Conventions version: 1.0
 
 ## Purpose
 
-Browser tool that extracts frames from a video at set intervals. Runs fully offline in one `index.html`. The video never leaves the machine.
+Browser tool that extracts frames from a video at set intervals. Runs fully offline from `index.html`. The video never leaves the machine.
 
 ## Stack
 
 - Plain HTML, CSS and JavaScript in one file (`index.html`). No build step.
 - JSZip and pako are inlined in `index.html` (`<script>` at line 126).
-- Opt-in universal decoder: ffmpeg.wasm 0.11.x loaded from unpkg only on user click (`index.html:356-357`).
+- Opt-in universal decoder: single-threaded ffmpeg.wasm core (`@ffmpeg/core` 0.13.0), stored in `decoder/ffmpeg-core.pack.js`, loaded only on user click and run in a Web Worker.
 
 ## Commands
 
 - Install: none found
 - Run: open `index.html` in a browser (unverified, from `README.md` usage section)
-- Test all: none found
+- Test all: `node tests/app.cjs` (needs Playwright with Chromium and FFmpeg)
 - Test one: none found
 - Lint: none found
 - Type check: none found
-- Build: none found
+- Build: none for the app. `decoder/README.md` tells how to repack the decoder.
 
 ## Key paths
 
-- `index.html`: the whole app (styles lines 7-58, inlined JSZip lines 126-141, app code lines 142-677).
+- `index.html`: the whole app (styles lines 7-58, inlined JSZip lines 126-141, app code from line 142).
+- `decoder/`: the packed decoder, its license files and `pack.mjs`. Do not edit `ffmpeg-core.pack.js` by hand.
+- `tests/app.cjs`: browser tests from a `file://` page.
 - `README.md`: usage, privacy guarantee, codec table and decoder notes.
 - `AGENTS.md` and `CLAUDE.md`: agent instructions.
 
@@ -35,8 +37,10 @@ none found
 
 ## Gotchas
 
-- Privacy promise: the default path must make zero network requests. Do not add CDN scripts, fonts, analytics or error tracking. The only allowed request is the opt-in ffmpeg.wasm download.
-- Keep the app in one self-contained `index.html`.
+- Privacy promise: the app must make zero network requests. Do not add CDN scripts, fonts, analytics or error tracking.
+- A `file://` page has no `SharedArrayBuffer`, so the multi-threaded ffmpeg.wasm core cannot start. Keep the single-threaded core.
+- The repository is public. Store only a decoder build whose license permits redistribution (no `--enable-nonfree`).
+- Keep the app in one self-contained `index.html`. Only the decoder is separate.
 
 ## Do not
 

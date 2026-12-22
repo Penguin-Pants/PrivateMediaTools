@@ -117,7 +117,7 @@
     <footer id="appFooter">
       <span id="universalState" class="meta">Unusual format (HEVC, ProRes, AVI…) or "no decodable dimensions"? </span>
       <button id="universalBtn" class="secondary" type="button">Enable universal decoder</button>
-      <span class="meta">— downloads ~30&nbsp;MB once, runs locally, never uploads your video.</span>
+      <span class="meta">— included in the <code>decoder</code> folder, runs locally, never uploads your video.</span>
       <div id="buildStamp" class="meta"></div>
     </footer>
   </main>
@@ -152,7 +152,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const results = $("results"), selectAllBtn = $("selectAllBtn"), downloadSelBtn = $("downloadSelBtn"),
           downloadZipBtn = $("downloadZipBtn"), resultsInfo = $("resultsInfo");
 
-    const BUILD = "v0.7 · 2026-09-23 · frame file names start with the video name";
+    const BUILD = "v0.8 · 2026-12-22 · waits for slow seeks, universal decoder is included and works offline";
     if (buildStamp) buildStamp.textContent = "Build: " + BUILD;
 
     const video = document.createElement("video");
@@ -185,12 +185,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     // Point the hidden <video> at a (fresh) blob URL. Assigning a new src
     // restarts decoding; switching sources does not itself fire 'error'.
-    function playSrc(url) { video.src = url; }
+    function playSrc(url) { stopRun(); video.src = url; }
+
+    // Stop an in-flight extraction, also while it waits for a slow seek.
+    let abortSeek = null;
+    function stopRun() { cancelRequested = true; if (abortSeek) abortSeek(); }
 
     function loadFile(file) {
       if (!file) return;
       if (!looksLikeVideo(file)) { notify("Not a video file: " + (file.type || file.name || "unknown"), true); return; }
-      cancelRequested = true;   // stop any in-flight run
+      stopRun();
+      if (abortTranscode) abortTranscode();   // it belongs to the previous file
       running = false; extractBtn.textContent = "Extract frames"; progress.hidden = true;
       if (currentURL) URL.revokeObjectURL(currentURL);
       currentURL = URL.createObjectURL(file);   // <-- local only, no upload
@@ -350,60 +355,106 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     // --- opt-in universal decoder (ffmpeg.wasm, loaded only on request) -----
-    // These URLs are the ONLY network access the app can make, and only after
-    // the user explicitly clicks "Enable universal decoder". The default path
-    // stays 100% offline / zero-network.
-    const FFMPEG_JS = "https://unpkg.com/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js";
-    const FFMPEG_CORE = "https://unpkg.com/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js";
-    let ffmpeg = null;          // the createFFmpeg instance
-    let universalReady = false; // true once ffmpeg.wasm is loaded
+    // The decoder is a script in the "decoder" folder next to this page, so the
+    // app never uses the network. It is the single-threaded core, because the
+    // multi-threaded one needs SharedArrayBuffer, which browsers do not give to a
+    // page opened from disk.
+    const DECODER_SRC = "decoder/ffmpeg-core.pack.js";
+    let decoderFiles = null;    // { js, wasm } blobs once loaded
+    let universalReady = false; // true once the decoder is loaded
+    let abortTranscode = null;
 
     function loadScript(src) {
       return new Promise((resolve, reject) => {
         const s = document.createElement("script");
-        s.src = src; s.async = true;
-        s.onload = () => resolve();
-        s.onerror = () => reject(new Error("failed to load " + src));
+        s.src = src;
+        s.onload = () => { s.remove(); resolve(); };
+        s.onerror = () => { s.remove(); reject(new Error("cannot open " + src)); };
         document.head.appendChild(s);
       });
     }
 
-    async function ensureFFmpeg() {
-      if (universalReady) return ffmpeg;
-      if (typeof FFmpeg === "undefined" || !FFmpeg.createFFmpeg) await loadScript(FFMPEG_JS);
-      const { createFFmpeg } = FFmpeg;
-      ffmpeg = createFFmpeg({
-        log: false,
-        corePath: FFMPEG_CORE,
-        progress: ({ ratio }) => {
-          if (typeof ratio === "number" && ratio >= 0 && ratio <= 1)
-            notify(`Transcoding with the universal decoder… ${Math.round(ratio * 100)}%`);
-        }
-      });
-      await ffmpeg.load();
+    function unpack(base64, type) {
+      const text = atob(base64), bytes = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      return new Response(stream, { headers: { "Content-Type": type } }).blob();
+    }
+
+    async function ensureDecoder() {
+      if (universalReady) return;
+      await loadScript(DECODER_SRC);
+      const packed = window.FE_DECODER;
+      delete window.FE_DECODER;   // free about 16 MB
+      const js = await unpack(packed["ffmpeg-core.js"], "text/javascript");
+      const wasm = await unpack(packed["ffmpeg-core.wasm"], "application/wasm");
+      decoderFiles = { js, wasm };
       universalReady = true;
-      return ffmpeg;
+    }
+
+    // Runs inside a Web Worker, so the page stays responsive during a transcode.
+    function decoderWorker() {
+      self.onmessage = async ({ data: { js, wasm, file, inName } }) => {
+        let duration = 0, lastLine = "";
+        const seconds = (hms) => hms.split(":").reduce((total, part) => total * 60 + parseFloat(part), 0);
+        const onLine = (line) => {
+          if (line.trim() && line.trim() !== "Aborted()") lastLine = line.trim();
+          const total = /^\s*Duration: ([\d:.]+)/.exec(line);
+          if (total && !duration) duration = seconds(total[1]);
+          const now = /time=([\d:.]+)/.exec(line);
+          if (now && duration) self.postMessage({ ratio: Math.min(1, seconds(now[1]) / duration) });
+        };
+        try {
+          // Create the URLs here: a page opened from disk cannot share blob URLs with a worker.
+          const jsURL = URL.createObjectURL(js), wasmURL = URL.createObjectURL(wasm);
+          importScripts(jsURL);
+          const core = await createFFmpegCore({
+            mainScriptUrlOrBlob: jsURL + "#" + btoa(JSON.stringify({ wasmURL }))   // how this core finds its wasm
+          });
+          core.setLogger(({ message }) => onLine(message));
+          // Mount the file instead of a copy, so a large video does not fill the memory.
+          core.FS.mkdir("/in");
+          core.FS.mount(core.FS.filesystems.WORKERFS, { blobs: [{ name: inName, data: file }] }, "/in");
+          // Decode anything ffmpeg understands -> browser-safe H.264 (8-bit 4:2:0).
+          // Audio is dropped (-an); we only need video frames.
+          const code = await core.exec("-i", "/in/" + inName, "-c:v", "libx264", "-preset", "ultrafast",
+                                       "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", "output.mp4");
+          if (code) throw new Error(lastLine || "exit code " + code);
+          self.postMessage({ blob: new Blob([core.FS.readFile("output.mp4")], { type: "video/mp4" }) });
+        } catch (e) {
+          self.postMessage({ error: (e && e.message) || String(e) });
+        }
+      };
     }
 
     function extOf(name) { const m = /(\.[a-z0-9]+)$/i.exec(name || ""); return m ? m[1].toLowerCase() : ".bin"; }
 
-    async function transcodeToMp4(file) {
-      const { fetchFile } = FFmpeg;
-      const inName = "input" + extOf(file.name);
-      ffmpeg.FS("writeFile", inName, await fetchFile(file));
-      // Decode anything ffmpeg understands -> browser-safe H.264 (8-bit 4:2:0).
-      // Audio is dropped (-an); we only need video frames.
-      await ffmpeg.run("-i", inName, "-c:v", "libx264", "-preset", "ultrafast",
-                       "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", "output.mp4");
-      const data = ffmpeg.FS("readFile", "output.mp4");
-      try { ffmpeg.FS("unlink", inName); ffmpeg.FS("unlink", "output.mp4"); } catch (e) {}
-      return new Blob([data.buffer], { type: "video/mp4" });
+    // Resolves with an MP4 blob, or with null if another file replaced this one.
+    // Each transcode gets a new worker, because WebAssembly memory never shrinks.
+    function transcodeToMp4(file) {
+      return new Promise((resolve, reject) => {
+        const source = URL.createObjectURL(new Blob([`(${decoderWorker})()`], { type: "text/javascript" }));
+        const worker = new Worker(source);
+        const end = (settle, value) => {
+          worker.terminate(); URL.revokeObjectURL(source); abortTranscode = null;
+          settle(value);
+        };
+        abortTranscode = () => end(resolve, null);
+        worker.onerror = (e) => end(reject, new Error(e.message || "the decoder did not start"));
+        worker.onmessage = ({ data }) => {
+          if (data.blob) end(resolve, data.blob);
+          else if (data.error) end(reject, new Error(data.error));
+          else notify(`Transcoding with the universal decoder… ${Math.round(data.ratio * 100)}%`);
+        };
+        worker.postMessage({ ...decoderFiles, file, inName: "input" + extOf(file.name) });
+      });
     }
 
     async function transcodeAndPlay(file) {
       try {
         notify("Transcoding with the universal decoder… (large or long videos can take a while)");
         const blob = await transcodeToMp4(file);
+        if (!blob) return;
         if (currentURL) URL.revokeObjectURL(currentURL);
         currentURL = URL.createObjectURL(blob);
         playSrc(currentURL);   // success -> loadedmetadata reveals the controls
@@ -414,17 +465,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     universalBtn.addEventListener("click", async () => {
       universalBtn.disabled = true;
-      const fromFile = location.protocol === "file:";
-      notify("Downloading the universal decoder (~30 MB, one time)…" +
-             (fromFile ? " This needs a network connection the first time." : ""));
+      notify("Loading the universal decoder…");
       try {
-        await ensureFFmpeg();
+        await ensureDecoder();
         universalState.textContent = "Universal decoder ready. ";
         if (currentFile) { triedTranscode = true; await transcodeAndPlay(currentFile); }
         else notify("Universal decoder ready. Load a video to decode it.");
       } catch (e) {
         notify("Could not load the universal decoder: " + (e && e.message ? e.message : e) +
-               ". Check your connection and try again.", true);
+               ". Keep the “decoder” folder next to index.html, then try again.", true);
         universalBtn.disabled = false;
       }
     });
@@ -452,19 +501,28 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
 
+    // Resolves only when the browser reports that the seek is complete. A slow
+    // seek must never fall through, because the canvas would get the old frame.
+    const SEEK_LIMIT_MS = 30000;
     function seekTo(t) {
-      return new Promise((resolve) => {
-        let done = false;
-        const finish = () => {
-          if (done) return; done = true;
+      return new Promise((resolve, reject) => {
+        const end = (error) => {
+          clearTimeout(timer);
           video.removeEventListener("seeked", onSeeked);
+          video.removeEventListener("error", onError);
+          abortSeek = null;
+          if (error) reject(error);
           // wait two animation frames so the decoded frame is actually painted
-          requestAnimationFrame(() => requestAnimationFrame(resolve));
+          else requestAnimationFrame(() => requestAnimationFrame(resolve));
         };
-        const onSeeked = () => finish();
+        // a late event from an earlier seek arrives while this one is still in progress
+        const onSeeked = () => { if (!video.seeking) end(); };
+        const onError = () => end(new Error(`The browser could not decode the video at ${t.toFixed(2)}s.`));
+        const timer = setTimeout(() => end(new Error(
+          `The browser did not reach ${t.toFixed(2)}s in ${SEEK_LIMIT_MS / 1000} seconds. Extraction stopped.`)), SEEK_LIMIT_MS);
+        abortSeek = () => end(new Error("Cancelled"));
         video.addEventListener("seeked", onSeeked);
-        // fallback if 'seeked' never fires (e.g. target == current time)
-        setTimeout(finish, 200);
+        video.addEventListener("error", onError);
         video.currentTime = t;
       });
     }
@@ -528,8 +586,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       progress.hidden = false; progress.value = 0; progress.max = times.length;
 
       for (let i = 0; i < times.length; i++) {
+        // check before the seek and again after it, because both waits can be cancelled
+        const blob = cancelRequested ? null : await captureFrameAt(times[i], mime, quality)
+          .catch((e) => { if (!cancelRequested) throw e; });
         if (cancelRequested) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
-        const blob = await captureFrameAt(times[i], mime, quality);
         const name = `${prefix}frame_${pad(i + 1, width)}_${times[i].toFixed(2)}s.${ext}`;
         const frame = { name, blob, url: URL.createObjectURL(blob), checkbox: null };
         // follow new frames only while the latest frame is on screen,
@@ -655,7 +715,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     extractBtn.addEventListener("click", async () => {
       if (!loaded) return;
-      if (running) { cancelRequested = true; return; }
+      if (running) { stopRun(); return; }
       running = true; extractBtn.textContent = "Cancel";
       results.classList.add("hidden");
       try {
@@ -667,6 +727,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         }
       } catch (err) {
         setStatus("Error: " + err.message);
+        // keep the frames that were captured before the error available
+        if (extractedFrames.length) { results.classList.remove("hidden"); updateResultsInfo(); }
       } finally {
         running = false; extractBtn.textContent = "Extract frames"; progress.hidden = true;
       }
