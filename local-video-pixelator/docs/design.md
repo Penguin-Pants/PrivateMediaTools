@@ -3,7 +3,7 @@ name: Local Video Pixelator design spec
 status: approved 2026-12-22
 version: 0.3
 scope: local-video-pixelator-index.html
-basis: Rules 1 to 13 come from the current page and merge near-duplicate values. Rules 14 to 18 come from .agents/conventions.md (WCAG AA).
+basis: Rules 1 to 13 come from the current page and merge near-duplicate values. Rules 14 to 18 come from ../.agents/conventions.md (WCAG AA).
 colors:
   page: "#f5f6fa"
   surface: "#ffffff"

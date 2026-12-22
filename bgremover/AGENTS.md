@@ -2,9 +2,9 @@
 
 ## Required shared instructions
 
-Before any work, read and follow `.agents/shared/instructions.md`. Project-specific rules below are additive and do not weaken the shared authorization, safety or security requirements.
+Before any work, read and follow `../.agents/shared/instructions.md`. Project-specific rules below are additive and do not weaken the shared authorization, safety or security requirements.
 
-@.agents/shared/instructions.md
+@../.agents/shared/instructions.md
 
 ## Project-specific instructions
 
