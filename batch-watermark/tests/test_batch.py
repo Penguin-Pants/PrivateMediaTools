@@ -233,7 +233,7 @@ class ServerTests(Case):
             self.assertEqual(self.call(srv, "/api/photo?" + query, method="GET")[0], status)
         for bad in ({"session": "old", "settings": settings}, {"session": session}, {"session": session, "settings": {**settings, "size": 900}}):
             self.assertEqual(self.call(srv, "/api/run", bad)[0], 409)
-        self.assertEqual(self.call(srv, "/api/run", {"session": session, "settings": settings})[0], 200)
+        self.assertEqual(self.call(srv, "/api/run", {"session": session, "settings": settings, "logo": srv.app.logo_id})[0], 200)
         for _ in range(200):
             _, state = self.call(srv, "/api/progress", {"session": session})
             if state["state"] != "running":
@@ -250,7 +250,7 @@ class ServerTests(Case):
         srv.app.set_logo("a.png", fx.logo_png())
         session = srv.app.open(self.root / "photos")["session"]
         with mock.patch.object(watermark, "mark", side_effect=lambda *a: hold.wait(20) and b"data"):
-            body = {"session": session, "settings": watermark.DEFAULTS}
+            body = {"session": session, "settings": watermark.DEFAULTS, "logo": srv.app.logo_id}
             self.assertEqual(self.call(srv, "/api/run", body)[0], 200)
             for path, data in (("/api/run", body), ("/api/pick", {}), ("/api/logo?name=a", fx.logo_png())):
                 status, answer = self.call(srv, path, data)
@@ -273,7 +273,7 @@ class ServerTests(Case):
 
         def run():
             try:
-                app.act("run", {"session": session, "settings": watermark.DEFAULTS})
+                app.act("run", {"session": session, "settings": watermark.DEFAULTS, "logo": app.logo_id})
             except jobfile.JobError as err:
                 errors.append(str(err))
         with mock.patch.object(batch, "open_photos", slow):
@@ -286,7 +286,23 @@ class ServerTests(Case):
             for thread in threads:
                 thread.join(20)
         self.assertIsNone(app.run)
-        self.assertIn("another tab", errors[0])
+        self.assertIn("different folder", errors[0])
+
+    def test_a_run_uses_the_logo_that_its_tab_shows(self):
+        self.folder()
+        app = self.serve().app
+        app.set_logo("a.png", fx.logo_png())
+        shown = app.logo_png()[2]["X-Logo-Id"]
+        session = app.open(self.root / "photos")["session"]
+        app.set_logo("b.png", fx.logo_png())  # in another tab
+        body = {"session": session, "settings": watermark.DEFAULTS}
+        for old in (shown, None):
+            with self.assertRaisesRegex(jobfile.JobError, "different logo"):
+                app.act("run", {**body, "logo": old})
+        self.assertIsNone(app.run)
+        app.act("run", {**body, "logo": app.logo_png()[2]["X-Logo-Id"]})
+        app.run.thread.join(20)
+        self.assertEqual(app.run.status()["state"], "done")
 
     def test_a_job_opens_at_the_start(self):
         job = JobTests.make(self)

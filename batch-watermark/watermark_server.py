@@ -62,6 +62,7 @@ class App:
         self.lock = threading.Lock()
         self.current = None, None  # (session, photos), replaced as one value
         self.run = None
+        self.logo_id = secrets.token_hex(8)  # new for each logo, so that a run uses the logo that its tab shows
         self.logo, self.logo_name, self.settings = None, "", dict(watermark.DEFAULTS)
         self.load()
 
@@ -97,15 +98,20 @@ class App:
 
     def set_logo(self, name, data):
         self.not_busy()
-        self.logo, self.logo_name = watermark.read_logo(data), name[:200]
-        return {"warning": self.store(logo=True)}
+        logo = watermark.read_logo(data)
+        with self.lock:
+            self.not_busy()
+            self.logo, self.logo_name, self.logo_id = logo, name[:200], secrets.token_hex(8)
+            return {"warning": self.store(logo=True)}
 
     def logo_png(self):
-        if not self.logo:
+        with self.lock:
+            logo, logo_id = self.logo, self.logo_id
+        if not logo:
             return None
         buf = io.BytesIO()
-        self.logo.save(buf, "PNG", compress_level=1)
-        return buf.getvalue()
+        logo.save(buf, "PNG", compress_level=1)
+        return "image/png", buf.getvalue(), {"X-Logo-Id": logo_id}
 
     def open(self, path):
         with self.lock:
@@ -149,6 +155,8 @@ class App:
                 self.not_busy()
                 if not self.logo:
                     raise JobError("Choose a logo first.")
+                if body.get("logo") != self.logo_id:
+                    raise JobError("A different logo was chosen in another tab. Choose the logo again in this tab.")
                 self.settings = settings
                 warning = self.store()
                 self.run = batch.Run(photos, watermark.Stamp(self.logo, settings)).start()
@@ -213,9 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": UNEXPECTED})
         else:
             if isinstance(result, tuple):
-                self.reply(200, result[1], result[0], **{"X-Photo-Size": f"{result[2]}x{result[3]}"})
-            elif isinstance(result, bytes):
-                self.reply(200, result, "image/png")
+                self.reply(200, result[1], result[0], **result[2])
             else:
                 self.send_json(404 if result is None else 200, {"error": "not found"} if result is None else result)
 
@@ -239,7 +245,8 @@ class Handler(BaseHTTPRequestHandler):
             return None
         try:
             with self.server.preview_lock:
-                return watermark.preview(path, PREVIEW)
+                kind, data, width, height = watermark.preview(path, PREVIEW)
+            return kind, data, {"X-Photo-Size": f"{width}x{height}"}
         except FileNotFoundError:
             raise
         except Exception as err:  # noqa: BLE001 - damaged photo

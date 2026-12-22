@@ -139,6 +139,7 @@ const SVG_SIZE = 3000;   // px, longest side: large enough for a 48 MP photo
 const S = {
   settings: { size: 25, margin: 3, opacity: 70, x: 1, y: 1 },
   logo: null,              // ImageBitmap
+  logoId: null,            // the server refuses a run if another tab changed the logo
   folder: null,            // answer of the server
   index: 0,
   photo: null,             // { bitmap, width, height } of the photo on screen. The size is that of the full photo.
@@ -230,10 +231,11 @@ async function useLogo(file) {
 }
 
 async function showLogo(name) {
-  const blob = await (await call("logo", { method: "GET" })).blob();
+  const res = await call("logo", { method: "GET" }), blob = await res.blob();
   const bitmap = await createImageBitmap(blob);
   S.logo?.close();
   S.logo = bitmap;
+  S.logoId = res.headers.get("X-Logo-Id");
   URL.revokeObjectURL($("logoView").src);
   $("logoView").src = URL.createObjectURL(blob);
   $("logoView").hidden = false;
@@ -417,7 +419,7 @@ function progress(p) {
 
 async function run() {
   const session = S.folder.session;
-  let p = await act("run", { session, settings: S.settings });
+  let p = await act("run", { session, settings: S.settings, logo: S.logoId });
   note($("warning"), "warning", "Note", p.warning);
   $("result").hidden = $("openOutput").hidden = true;
   await follow(p);
