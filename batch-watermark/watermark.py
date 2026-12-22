@@ -8,6 +8,7 @@ import os
 import re
 import struct
 import tempfile
+import threading
 import warnings
 import zlib
 from pathlib import Path
@@ -176,6 +177,7 @@ def new_exif(raw, picture):
 
 # ---------- JPEG ----------
 
+JPEGLIB = threading.Lock()  # jpeglib damages the memory of the process if two threads use it
 DAMAGED = "This JPEG file is damaged. No copy was written."
 
 
@@ -265,7 +267,7 @@ def join_jpeg(source, made, picture):
 
 def mark_jpeg(source, stamp):
     end = jpeg_parts(source)[2]
-    with tempfile.TemporaryDirectory(prefix="watermark-") as folder:
+    with JPEGLIB, tempfile.TemporaryDirectory(prefix="watermark-") as folder:
         paths = [os.path.join(folder, name) for name in ("source.jpg", "new.jpg", "out.jpg")]
         Path(paths[0]).write_bytes(source[:end])
         dct = jpeglib.read_dct(paths[0])
