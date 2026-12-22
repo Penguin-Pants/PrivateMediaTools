@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 import quicktime
-from tracking import Tracker, detect, pixelate, raw_box, tracking_image, upright
+from tracking import Tracker, detect, pixelate, raw_box, region, tracking_image, upright
 
 
 class Notice(ValueError):
@@ -131,6 +131,17 @@ def rotation(stream):
     return (angle // 90) % 4
 
 
+def ranges(frames):
+    """Join adjacent frame numbers into inclusive [first, last] pairs."""
+    joined = []
+    for i in sorted(frames):
+        if joined and i == joined[-1][1] + 1:
+            joined[-1][1] = i
+        else:
+            joined.append([i, i])
+    return joined
+
+
 @dataclass
 class Clip:
     path: Path
@@ -155,6 +166,18 @@ class Clip:
     save_error: str = ""
     block: int = 32
     frame: int = 0
+    # Unlike the revision, this stays the same while the video is open.
+    identity: str = field(default_factory=lambda: uuid.uuid4().hex)
+    known_ranges: list = field(default_factory=list, repr=False)
+
+    def coverage(self):
+        """Covered ranges of every track, enabled or not. Reuse unchanged tracks."""
+        known = self.known_ranges
+        self.known_ranges = [
+            known[k] if k < len(known) and known[k][0] is t else (t, ranges(t))
+            for k, t in enumerate(self.tracks)
+        ]
+        return [r for _, r in self.known_ranges]
 
     def changed(self):
         self.revision = uuid.uuid4().hex
@@ -318,6 +341,57 @@ class Clip:
         raise Notice(
             "Frame unavailable", "That frame could not be shown. Try a nearby frame."
         )
+
+    def portrait_frames(self, k):
+        """Up to three large boxes, away from uncertain frames where possible."""
+        track = self.tracks[k]
+        doubt = set()
+        for r in self.issues:
+            if r["track"] == k:
+                doubt.update(range(r["start"], r["end"] + 1))
+        frames = sorted(track.keys() - doubt or track)
+        third = -(-len(frames) // 3)
+        # One from each part of the track, so that one bad moment cannot fill the sample.
+        best = [
+            max(frames[n : n + third], key=lambda i: track[i][2] * track[i][3])
+            for n in range(0, len(frames), third)
+        ]
+        best.sort(key=lambda i: -track[i][2] * track[i][3])
+        return [(i, track[i]) for i in best]
+
+    def portrait(self, frames):
+        """A small upright crop of one face before pixelation. Never a whole frame."""
+        if self.signature() != self.stamp:
+            raise Notice(
+                "Original changed. Scan again.",
+                "The original video changed. Open it again and review your edits.",
+            )
+        best, sharpest = None, -1
+        with open_video(self.path) as src:
+            for i, box in frames:
+                src.seek(self.pts[i], stream=src.streams.video[0], backward=True)
+                f = next((f for f in src.decode(video=0) if f.pts >= self.pts[i]), None)
+                if f is None or f.pts != self.pts[i]:
+                    continue
+                rgb = upright(f, self.turns)
+                x0, y0, x1, y1 = region(rgb[:, :, 0], box)
+                face = rgb[y0:y1, x0:x1]
+                if min(x1 - x0, y1 - y0) < 6 or face.shape == rgb.shape:
+                    continue
+                scale = min(1, 96 / max(face.shape[:2]))
+                face = cv2.resize(
+                    face, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA
+                )
+                detail = cv2.Laplacian(
+                    cv2.cvtColor(face, cv2.COLOR_RGB2GRAY), cv2.CV_64F
+                ).var()
+                if detail > sharpest:
+                    best, sharpest = face, detail
+                if detail > 100:  # Clear enough. Do not decode more frames.
+                    break
+        if best is None:
+            raise Notice("No usable crop", "This face image could not be shown.")
+        return cv2.imencode(".jpg", best[:, :, ::-1])[1].tobytes()
 
 
 def hdr(path, stop):

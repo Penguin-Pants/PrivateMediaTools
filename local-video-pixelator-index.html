@@ -9,6 +9,9 @@
     }
     body {
       margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
       background: #f5f6fa;
       color: #1b2031;
       font:
@@ -27,27 +30,27 @@
       gap: 10px;
     }
     header {
-      height: 74px;
+      height: 46px;
       background: white;
       border-bottom: 1px solid #e1e4ed;
-      padding: 0 4vw;
+      padding: 0 max(16px, calc(50vw - 740px));
       justify-content: space-between;
     }
     .brand {
-      font-size: 23px;
+      font-size: 19px;
       font-weight: 750;
-      letter-spacing: -1px;
+      letter-spacing: -0.7px;
     }
     .brand svg {
-      width: 36px;
-      height: 36px;
+      width: 28px;
+      height: 28px;
     }
     .online {
       font-weight: 600;
       color: #287253;
       background: #e8f7ef;
       border-radius: 20px;
-      padding: 8px 13px;
+      padding: 4px 12px;
       font-size: 12px;
     }
     .online:before {
@@ -60,18 +63,30 @@
       margin-right: 7px;
     }
     main {
-      width: 92%;
+      width: calc(100% - 32px);
       max-width: 1480px;
-      margin: 32px auto;
+      margin: 8px auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
     h1,
     h2,
     p {
       margin: 0;
     }
-    h1 {
-      font-size: 27px;
-      letter-spacing: -0.8px;
+    .sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    :focus-visible {
+      outline: 3px solid #6146e8;
+      outline-offset: 1px;
     }
     h2 {
       font-size: 15px;
@@ -130,11 +145,42 @@
       stroke-linecap: round;
       stroke-linejoin: round;
     }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+    }
+    .toolbar .row {
+      flex-wrap: wrap;
+    }
+    .toolbar button {
+      padding: 8px 12px;
+    }
+    .toolbar #error {
+      flex: 1 1 100%;
+      font-size: 13px;
+    }
+    #recovery {
+      flex: 0 1 auto;
+      max-width: 190px;
+      line-height: 1.3;
+    }
+    .setting {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .setting #block {
+      width: 90px;
+    }
     .workspace {
+      /* --time comes from the longest time in the clip. */
+      --row: calc(2 * var(--time, 80px) + 172px);
+      flex: 1;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 310px;
-      gap: 22px;
-      margin: 23px 0 16px;
+      grid-template-columns: minmax(0, 1fr) calc(var(--row) + 22px);
+      gap: 12px;
     }
     .card,
     aside {
@@ -149,11 +195,12 @@
       flex-direction: column;
     }
     .tools {
-      padding: 14px 19px;
+      padding: 6px 12px;
+      min-height: 42px;
       justify-content: space-between;
     }
     .tools button {
-      padding: 8px 10px;
+      padding: 6px 10px;
       font-size: 12px;
     }
     #title {
@@ -164,8 +211,9 @@
     .stage {
       position: relative;
       background: #141722;
-      min-height: 320px;
-      height: clamp(340px, 49vh, 740px);
+      min-height: 290px;
+      /* Keep the seek bar in view when many lanes make the page taller. */
+      max-height: max(290px, calc(100vh - 280px));
       flex: 1;
       display: grid;
       place-items: center;
@@ -215,7 +263,7 @@
       cursor: default;
     }
     .transport {
-      padding: 17px 20px;
+      padding: 6px 12px 4px;
     }
     .transport button {
       padding: 7px;
@@ -230,22 +278,137 @@
     progress {
       width: 100%;
     }
-    #rail {
-      height: 22px;
+    #timeline {
+      /* Lanes and slider share one travel area: thumb centre to thumb centre. */
+      --gutter: 44px;
+      --thumb: 16px;
       position: relative;
-      margin-bottom: 10px;
+      margin-bottom: 2px;
+    }
+    #rail {
+      padding-left: var(--gutter);
+      height: 20px;
     }
     #seek {
-      position: absolute;
-      top: 3px;
-      z-index: 1;
+      appearance: none;
+      display: block;
+      height: 20px;
+      background: none;
     }
-    #marks i {
+    #seek::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 3px;
+      background: #626b80;
+    }
+    #seek::-webkit-slider-thumb {
+      appearance: none;
+      width: var(--thumb);
+      height: var(--thumb);
+      margin-top: -5px;
+      border: 0;
+      border-radius: 50%;
+      background: #6146e8;
+    }
+    #seek::-moz-range-track {
+      height: 6px;
+      border-radius: 3px;
+      background: #626b80;
+    }
+    #seek::-moz-range-thumb {
+      width: var(--thumb);
+      height: var(--thumb);
+      border: 0;
+      border-radius: 50%;
+      background: #6146e8;
+    }
+    #strip,
+    .lane {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: 13px;
+    }
+    .transport .lane {
+      padding: 0;
+      border: 0;
+      border-radius: 3px;
+      background: none;
+      color: #1b2031;
+      font-size: 12px;
+      line-height: 13px;
+      text-align: left;
+    }
+    .transport .lane:hover {
+      background: #f5f6fa;
+    }
+    .transport .lane.selected {
+      background: #eeeaff;
+      outline: 1px solid #1b2031;
+      outline-offset: -1px;
+    }
+    .transport .lane:focus-visible {
+      z-index: 2;
+      outline: 2px solid #6146e8;
+      outline-offset: 0;
+    }
+    .lane b {
+      font-weight: 600;
+      display: inline-block;
+      width: 18px;
+      text-align: right;
+    }
+    .span,
+    #playhead {
       position: absolute;
+      left: calc(var(--gutter) + var(--thumb) / 2);
+      right: calc(var(--thumb) / 2);
+      top: 0;
       bottom: 0;
-      background: #8266fa;
+      pointer-events: none;
+    }
+    .span i,
+    #playhead i {
+      position: absolute;
+      transform: translateX(-50%);
+    }
+    .bar {
+      top: 2px;
+      height: 6px;
+      background: var(--face);
+      border: 1px solid var(--face);
+      border-radius: 2px;
+    }
+    .off .bar {
+      background: white;
+    }
+    .doubt {
+      bottom: 1px;
       height: 3px;
-      border-radius: 4px;
+      background: #b86e00;
+    }
+    #strip .doubt {
+      bottom: 3px;
+      height: 7px;
+    }
+    #playhead {
+      z-index: 1;
+      top: 18px;
+    }
+    #playhead i {
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #1b2031;
+    }
+    #manual {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .transport #manual button {
+      border: 1px solid #626b80;
+      padding: 3px 8px;
+      font-size: 12px;
     }
     time,
     output,
@@ -256,20 +419,133 @@
         monospace;
     }
     aside {
-      display: flex;
-      flex-direction: column;
+      padding: 8px 10px;
     }
-    section {
-      padding: 20px;
-      border-bottom: 1px solid #e6e8ef;
+    aside button {
+      padding: 6px 10px;
+      font-size: 12px;
     }
-    section:last-child {
-      border: 0;
-      flex: 1;
-    }
-    section p {
+    aside p {
       font-size: 13px;
-      margin-top: 12px;
+    }
+    #problem {
+      /* Room for the longest reason, so that a jump never moves the rows. */
+      margin: 4px 0 2px;
+      min-height: 66px;
+      font-size: 12px;
+      line-height: 16px;
+      color: #626b80;
+    }
+    #columns,
+    #tracks ul {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 4px 12px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    #columns {
+      height: 17px;
+      margin-top: 3px;
+      grid-auto-rows: 17px;
+      overflow: clip;
+      font-size: 12px;
+      font-weight: 600;
+      color: #626b80;
+    }
+    #columns div,
+    .times {
+      display: flex;
+      justify-content: flex-end;
+      gap: 4px;
+      padding-right: 4px;
+    }
+    #columns span {
+      width: var(--time);
+      text-align: center;
+    }
+    .face {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      min-height: 34px;
+      border: 1px solid #dfe2eb;
+      border-left: 4px solid var(--face);
+      border-radius: 9px;
+    }
+    .face.off {
+      border-style: dashed;
+      border-left-style: double;
+    }
+    .face.selected {
+      background: #eeeaff;
+      color: inherit;
+      outline: 1px solid #1b2031;
+      border-color: #1b2031;
+      border-left-color: var(--face);
+    }
+    .identity {
+      display: flex;
+      align-items: center;
+      flex: 1 1 150px;
+      padding-left: 7px;
+    }
+    .identity input {
+      width: 16px;
+      height: 16px;
+      flex: none;
+    }
+    .face .who {
+      flex: 1;
+      justify-content: flex-start;
+      gap: 6px;
+      padding: 1px 4px;
+      margin: 0 2px;
+      border: 0;
+      background: none;
+      font-size: 13px;
+    }
+    .portrait {
+      position: relative;
+      flex: none;
+      width: 28px;
+      height: 28px;
+      line-height: 26px;
+      text-align: center;
+      overflow: hidden;
+      border: 1px solid var(--face);
+      border-radius: 5px;
+      background: #f5f6fa;
+      color: #1b2031;
+    }
+    .portrait img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 50% 30%;
+    }
+    .state {
+      margin-left: auto;
+      font-size: 12px;
+    }
+    .state.warn {
+      display: flex;
+      color: #b86e00;
+    }
+    .time {
+      font-variant-numeric: tabular-nums;
+    }
+    aside .time {
+      width: var(--time);
+      padding: 4px 0;
+      border-color: #626b80;
+      font:
+        12px ui-monospace,
+        Consolas,
+        monospace;
     }
     .badge,
     output {
@@ -280,24 +556,22 @@
       font-weight: 600;
       font-size: 12px;
     }
-    #files,
-    #tracks {
-      max-height: 170px;
-      overflow: auto;
-      margin-top: 12px;
+    #files {
+      flex: 1 1 170px;
+      min-width: 0;
     }
     #files button {
       width: 100%;
       border: 0;
       justify-content: start;
-      padding: 9px 7px;
+      padding: 6px 8px;
       text-align: left;
       gap: 8px;
     }
     #files span {
       overflow: hidden;
       text-overflow: ellipsis;
-      flex: 1;
+      flex: 0 1 auto;
     }
     #files small {
       font-weight: 400;
@@ -305,24 +579,6 @@
     .selected {
       background: #f0edff;
       color: #5235cc;
-    }
-    #tracks label {
-      flex-wrap: wrap;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      padding: 8px 0;
-    }
-    #tracks button + button {
-      margin-left: 0;
-    }
-    #tracks button {
-      margin-left: auto;
-      font-size: 12px;
-      padding: 5px 8px;
-    }
-    #block {
-      margin: 18px 0 6px;
     }
     #status, #heading, #problem { overflow-wrap: anywhere; }
     footer .row { flex-wrap: wrap; }
@@ -334,7 +590,7 @@
       flex-wrap: wrap;
     }
     progress {
-      max-width: 240px;
+      width: 240px;
       accent-color: #6146e8;
     }
     dialog {
@@ -353,39 +609,39 @@
     [hidden] {
       display: none !important;
     }
-    @media (max-width: 900px) {
+    @media (max-width: 959.98px) {
       .workspace {
-        grid-template-columns: 1fr;
-      }
-      main {
-        margin: 18px auto;
+        grid-template-columns: minmax(0, 1fr);
+        align-content: start;
       }
       .stage {
         height: 46vh;
+        min-height: 320px;
+        flex: none;
       }
-      .tools {
+      .tools,
+      .tools .row,
+      .transport .row {
         flex-wrap: wrap;
       }
-      header {
-        height: 60px;
+      #problem {
+        min-height: 32px;
       }
-      h1 {
-        font-size: 20px;
-      }
-      .row {
-        flex-wrap: wrap;
-      }
-      .tools .row {
-        gap: 4px;
-      }
-      .tools button {
-        padding: 7px;
+      #columns,
+      #tracks ul {
+        grid-template-columns: repeat(
+          auto-fill,
+          minmax(min(100%, var(--row)), 1fr)
+        );
       }
     }
   </style>
   <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
     <symbol id="folderIcon" viewBox="0 0 24 24">
       <path d="M3 19V5q0-1 1-1h6l3 3h7q1 0 1 1v2H6l-3 9h16l3-9" />
+    </symbol>
+    <symbol id="warning" viewBox="0 0 24 24">
+      <path d="M12 4 2.5 20h19zM12 10v5m0 2.5v.1" />
     </symbol>
     <symbol id="movie" viewBox="0 0 24 24">
       <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -406,8 +662,20 @@
     <span class="online">Offline mode</span>
   </header>
   <main>
-    <div class="row between">
-      <h1>Video workspace</h1>
+    <h1 class="sr">Video workspace</h1>
+    <div class="toolbar">
+      <div id="files"><p>No video loaded</p></div>
+      <small id="recovery" role="status"></small>
+      <button id="forget" hidden>Delete saved edits</button>
+      <button id="report" hidden>View export report</button>
+      <button id="diagnostic" hidden>Save diagnostic report</button>
+      <div class="setting">
+        <label for="block">Block size</label>
+        <small>Fine</small>
+        <input type="range" min="4" max="128" value="32" id="block" />
+        <small>Coarse</small>
+        <output id="size">32 px</output>
+      </div>
       <div class="row">
         <button id="pick">
           <svg><use href="#folderIcon" /></svg>Open video
@@ -419,12 +687,16 @@
           >Export video
         </button>
       </div>
+      <p id="error" role="alert" hidden></p>
     </div>
     <div class="workspace">
       <div class="card">
         <div class="tools">
           <h2 id="title">Preview</h2>
           <div class="row">
+            <label id="limit" hidden>Track through frame
+              <input id="endFrame" type="number" step="1" style="width:7em">
+            </label>
             <button id="follow" class="primary" hidden>Track forward</button>
             <button id="undo" disabled>↶ Undo box</button>
             <button id="draw" disabled>
@@ -461,18 +733,23 @@
           </div>
         </div>
         <div class="transport">
-          <div id="rail">
-            <div id="marks"></div>
-            <input
-              id="seek"
-              aria-label="Frame"
-              type="range"
-              min="0"
-              max="0"
-              value="0"
-              disabled
-            />
+          <div id="timeline">
+            <div id="rail">
+              <input
+                id="seek"
+                aria-label="Frame"
+                type="range"
+                min="0"
+                max="0"
+                value="0"
+                disabled
+              />
+            </div>
+            <div id="strip" hidden></div>
+            <div id="lanes" role="group" aria-label="Tracked coverage by face"></div>
+            <div id="playhead" aria-hidden="true" hidden><i></i></div>
           </div>
+          <div id="manual"></div>
           <div class="row between">
             <div class="row">
               <button id="prev" aria-label="Previous frame" disabled>❙◀</button
@@ -485,47 +762,23 @@
         </div>
       </div>
       <aside>
-        <section>
-          <div class="row between">
-            <h2>Current video</h2>
-            <span class="badge" id="count">0</span>
+        <div class="row between">
+          <h2>Face tracks <span class="badge" id="faces">0</span></h2>
+          <button id="images">Hide images</button>
+        </div>
+        <div id="review" hidden>
+          <p id="problem" role="status"></p>
+          <div class="row">
+            <button id="jump">Next problem</button>
+            <button id="undoTrack" hidden>Undo tracked box</button>
           </div>
-          <div id="files"><p>No video loaded</p></div>
-          <p id="error" role="alert" hidden></p>
-          <button id="diagnostic" hidden>Save diagnostic report</button>
-          <small id="recovery" role="status"></small>
-          <button id="forget" hidden>Delete saved edits</button>
-          <button id="report" hidden>View export report</button>
-        </section>
-        <section>
-          <div class="row between">
-            <h2><label for="block">Block size</label></h2>
-            <output id="size">32 px</output>
-          </div>
-          <input type="range" min="4" max="128" value="32" id="block" />
-          <div class="row between">
-            <small>Fine</small><small>Coarse</small>
-          </div>
-        </section>
-        <section>
-          <div class="row between">
-            <h2>Face tracks</h2>
-            <span class="badge" id="faces">0</span>
-          </div>
-          <div id="review" hidden>
-            <p id="problem" role="status"></p>
-            <button id="jump">Jump to next problem</button>
-          </div>
-          <label id="limit" hidden>Track through frame
-            <input id="endFrame" type="number" step="1" style="width:7em">
-          </label>
-          <button id="undoTrack" hidden>Undo tracked box</button>
-          <div id="tracks">
-            <p>
-              All detected faces start selected. Clear a checkbox to leave that face visible.
-            </p>
-          </div>
-        </section>
+        </div>
+        <div id="columns" aria-hidden="true" hidden></div>
+        <div id="tracks" tabindex="-1">
+          <p>
+            All detected faces start selected. Clear a checkbox to leave that face visible.
+          </p>
+        </div>
       </aside>
     </div>
     <footer>
@@ -604,18 +857,25 @@
       drag = null,
       serial = 0,
       img,
-      loaded = -1;
+      loaded = -1,
+      view = null, // The last confirmed info on screen.
+      video = null,
+      selected = null,
+      lastIssue = null,
+      cursor = 0,
+      edits = Promise.resolve();
     function message(s) {
       $("status").textContent = s;
     }
     class EditorProblem extends Error {}
     const disconnected = "The editor lost its connection. Refresh the page. If it stays offline, reopen Pixelator.";
     const sessionEnded = "This session is unavailable. Reopen Pixelator to start a new one.";
-    async function api(action, data = {}) {
+    async function api(action, data = {}, signal) {
       let r;
       try {
         r = await fetch("/" + action, {
           method: "POST",
+          signal,
           headers: { "Content-Type": "application/json", "X-Session": key || "" },
           body: JSON.stringify({
             index, frame, block: +$("block").value,
@@ -637,6 +897,7 @@
         throw new EditorProblem("The editor could not complete that action. Refresh the page and try again.");
       }
       try {
+        if (action === "crop") return await r.blob();
         return action === "preview" ? await createImageBitmap(await r.blob()) : await r.json();
       } catch {
         throw new EditorProblem(action === "preview"
@@ -660,13 +921,18 @@
       showProblem(event.reason);
     };
     window.addEventListener("error", () => showProblem());
+    function millis(n) {
+      const [a, b] = info.base.split("/").map(Number);
+      return Math.round(((info.times[n] - info.times[0]) * 1000 * a) / b);
+    }
     function stamp(n) {
-      const [a, b] = info.base.split("/").map(Number),
-        ms = Math.round(((info.times[n] - info.times[0]) * 1000 * a) / b);
+      const ms = millis(n),
+        two = (v) => String(Math.floor(v)).padStart(2, "0"),
+        hours = millis(info.times.length - 1) >= 3600000;
       return (
-        String(Math.floor(ms / 60000)).padStart(2, "0") +
-        ":" +
-        ((ms % 60000) / 1000).toFixed(3).padStart(6, "0")
+        (hours ? two(ms / 3600000) + ":" : "") +
+        two((ms / 60000) % 60) + ":" + two((ms / 1000) % 60) +
+        "." + String(ms % 1000).padStart(3, "0")
       );
     }
     function pause() {
@@ -691,7 +957,9 @@
       $("follow").disabled = loaded !== frame;
       $("limit").hidden = $("follow").hidden;
       $("undoTrack").hidden = !editable || !info.canUndoTrack;
-      $("review").hidden = busy || !info?.issues.length;
+      $("review").hidden = busy || !(view?.tracks.length || view?.issues.length);
+      $("jump").disabled = !view?.issues.length;
+      for (const id of ["tracks", "lanes", "manual"]) $(id).inert = busy;
       if (!$("limit").hidden && $("endFrame").dataset.key !== info.revision + frame) {
         const input = $("endFrame");
         input.dataset.key = info.revision + frame;
@@ -716,6 +984,7 @@
       frame = Math.min(info.times.length - 1, Math.max(0, n));
       let request = ++serial;
       $("seek").value = frame;
+      movePlayhead(frame);
       $("clock").textContent =
         stamp(frame) + " / " + stamp(info.times.length - 1);
       $("position").textContent =
@@ -760,7 +1029,6 @@
       return el;
     }
     function list() {
-      $("count").textContent = files.length;
       if (!files.length) return;
       $("files").replaceChildren(
         ...files.map((f, i) => {
@@ -775,34 +1043,363 @@
         }),
       );
     }
+    // A tested palette without amber, which is reserved for warnings.
+    const faceColors = [
+      "#6146e8", "#0b7a75", "#c2185b", "#1565c0", "#2e7d32", "#8e24aa", "#0080ab",
+      "#b71c1c", "#455a64", "#d0349f", "#1b2a6b", "#558000", "#6d4c5b", "#008a60",
+    ];
+    function faceColor(k) {
+      if (k < faceColors.length) return faceColors[k];
+      const hue = 80 + ((k * 137.508) % 270); // Skips red-orange to yellow.
+      return "hsl(" + hue.toFixed(1) + " 70% " + (k % 2 ? 22 : 31) + "%)";
+    }
+    // Portraits stay in memory only. An entry that left the map is outdated.
+    const portraits = new Map(), portraitLimit = 64;
+    let portraitRequests = 0, imagesHidden = false;
+    try {
+      imagesHidden = sessionStorage.imagesHidden === "1";
+    } catch {
+      // The control still works for this page when storage is disabled.
+    }
+    function dropPortrait(k) {
+      const entry = portraits.get(k);
+      portraits.delete(k);
+      entry?.request.abort();
+      if (entry?.url) URL.revokeObjectURL(entry.url);
+      paintPortrait(k);
+    }
+    function dropPortraits() {
+      for (const k of [...portraits.keys()]) dropPortrait(k);
+    }
+    function paintPortrait(k) {
+      const place = $("tracks").querySelector('.face[data-track="' + k + '"] .portrait'),
+        entry = portraits.get(k);
+      if (!place) return;
+      place.querySelector("img")?.remove();
+      if (!entry?.url) return;
+      const picture = document.createElement("img");
+      picture.alt = "";
+      picture.onerror = () => picture.remove();
+      picture.src = entry.url;
+      place.append(picture);
+    }
+    function loadPortraits() {
+      if (imagesHidden || busy || !info) return;
+      const rows = [...$("tracks").querySelectorAll(".face")];
+      const visible = (row) => {
+        const r = row.getBoundingClientRect();
+        return r.bottom > 0 && r.top < innerHeight;
+      };
+      while (portraitRequests < 2) {
+        let k = rows.findIndex((row, n) => !portraits.has(n) && visible(row));
+        if (k < 0 && portraits.size < portraitLimit)
+          k = rows.findIndex((_, n) => !portraits.has(n));
+        if (k < 0) return;
+        if (portraits.size >= portraitLimit) {
+          const old = [...portraits.keys()].find((n) => !visible(rows[n]));
+          if (old === undefined) return;
+          dropPortrait(old);
+        }
+        loadPortrait(k);
+      }
+    }
+    async function loadPortrait(k) {
+      const revision = info.revision,
+        entry = {
+          request: new AbortController(),
+          ranges: JSON.stringify(info.trackRanges[k]),
+        };
+      portraits.set(k, entry);
+      portraitRequests++;
+      try {
+        const data = await api("crop", { track: k }, entry.request.signal);
+        if (portraits.get(k) !== entry) return;
+        entry.url = URL.createObjectURL(data);
+        paintPortrait(k);
+      } catch {
+        // The number stays. Ask again only if an edit made this request outdated.
+        if (portraits.get(k) === entry && revision !== info?.revision) portraits.delete(k);
+      } finally {
+        portraitRequests--;
+        loadPortraits();
+      }
+    }
+    function showImagesControl() {
+      $("images").textContent = imagesHidden ? "Show images" : "Hide images";
+    }
+    $("images").onclick = () => {
+      imagesHidden = !imagesHidden;
+      try {
+        sessionStorage.imagesHidden = imagesHidden ? "1" : "";
+      } catch {
+        // See above.
+      }
+      if (imagesHidden) dropPortraits();
+      showImagesControl();
+      loadPortraits();
+    };
+    showImagesControl();
+    window.addEventListener("scroll", loadPortraits, { passive: true });
+    window.addEventListener("resize", loadPortraits);
+    window.addEventListener("pagehide", dropPortraits);
+
+    // Percent of the slider travel, so that resizing needs no recalculation.
+    function place(n) {
+      const last = view.times.length - 1;
+      return last ? 100 * Math.min(1, Math.max(0, n / last)) : 0;
+    }
+    function movePlayhead(n) {
+      if (view) $("playhead").firstChild.style.left = place(n) + "%";
+    }
+    function piece(kind, start, end) {
+      const mark = item("i", ""),
+        a = place(start - 0.5),
+        b = place(end + 0.5);
+      mark.className = kind;
+      mark.style.left = (a + b) / 2 + "%";
+      mark.style.width = "max(3px, " + (b - a) + "%)";
+      return mark;
+    }
+    function doubts(issues) {
+      const joined = [];
+      for (const r of [...issues].sort((a, b) => a.start - b.start)) {
+        const last = joined.at(-1);
+        if (last && r.start <= last[1] + 1) last[1] = Math.max(last[1], r.end);
+        else joined.push([r.start, r.end]);
+      }
+      return joined.map(([a, b]) => piece("doubt", a, b));
+    }
+    function frames(r) {
+      return r.start === r.end ? "Frame " + (r.start + 1) : "Frames " + (r.start + 1) + "–" + (r.end + 1);
+    }
+    function explain(issues) {
+      return issues.slice(0, 5).map((r) => frames(r) + ". " + r.reason).join(" ") +
+        (issues.length > 5 ? " " + (issues.length - 5) + " more. Choose Next problem to see each one." : "");
+    }
+    const hasFace = (r) => Number.isInteger(r.track) && r.track >= 0 && r.track < view.tracks.length;
+    function selectFace(k) {
+      selected = k;
+      for (const el of document.querySelectorAll(".face, .lane")) {
+        const on = +el.dataset.track === k;
+        el.classList.toggle("selected", on);
+        (el.querySelector(".who") || el).setAttribute("aria-pressed", on);
+      }
+    }
+    function jumpButton(n, text, name) {
+      const b = item("button", text);
+      if (name) b.setAttribute("aria-label", name);
+      b.onclick = () => {
+        pause();
+        show(n);
+      };
+      return b;
+    }
+    function mark(el, part, k) {
+      el.dataset.part = part;
+      el.dataset.track = k;
+      return el;
+    }
+    function faceRow(k, locked) {
+      const [start, end] = view.tracks[k],
+        last = view.times.length - 1,
+        on = !view.disabled.includes(k),
+        unsure = view.issues.some((r) => r.track === k),
+        name = "Face " + (k + 1),
+        row = mark(item("li", ""), "row", k),
+        identity = item("div", ""),
+        times = item("div", ""),
+        check = mark(document.createElement("input"), "check", k),
+        who = mark(item("button", ""), "who", k),
+        portrait = item("span", k + 1),
+        state = item("span", on ? "" : "Off");
+      row.className = on ? "face" : "face off";
+      row.style.setProperty("--face", faceColor(k));
+      check.type = "checkbox";
+      check.checked = on;
+      check.disabled = locked;
+      check.setAttribute("aria-label", "Pixelate face " + (k + 1));
+      check.onchange = () => toggle(k);
+      portrait.className = "portrait";
+      portrait.setAttribute("aria-hidden", "true");
+      state.className = on && unsure ? "state warn" : "state";
+      if (on && unsure) state.innerHTML = '<svg><use href="#warning"/></svg>';
+      who.className = "who";
+      who.setAttribute("aria-label", name + (on ? "" : ", Off") + (unsure ? ", needs review" : ""));
+      who.append(portrait, name, state);
+      who.onclick = () => selectFace(k);
+      identity.className = "identity";
+      identity.append(check, who);
+      const first = mark(jumpButton(start, stamp(start),
+          name + " starts at " + stamp(start) + ". Show the first covered frame."), "start", k),
+        final = mark(jumpButton(Math.min(end + 1, last), stamp(end),
+          name + " ends at " + stamp(end) + (end < last
+            ? ". Show the next frame, after coverage ends."
+            : ". Show the final frame.")), "end", k);
+      first.className = final.className = "time";
+      times.className = "times";
+      times.append(first, final);
+      row.append(identity, times);
+      return row;
+    }
+    function faceLane(k) {
+      const on = !view.disabled.includes(k),
+        issues = view.issues.filter((r) => r.track === k),
+        lane = mark(item("button", ""), "lane", k),
+        span = item("span", "");
+      lane.className = on ? "lane" : "lane off";
+      lane.style.setProperty("--face", faceColor(k));
+      lane.setAttribute("aria-label", "Face " + (k + 1) + " lane" + (on ? "" : ", Off") +
+        ". Tracked from " + stamp(view.tracks[k][0]) + " to " + stamp(view.tracks[k][1]) + ".");
+      if (issues.length) {
+        lane.title = explain(issues);
+        lane.setAttribute("aria-description", lane.title);
+      }
+      span.className = "span";
+      span.append(...view.trackRanges[k].map(([a, b]) => piece("bar", a, b)), ...doubts(issues));
+      lane.append(item("b", k + 1), on ? "" : " Off", span);
+      lane.onclick = () => {
+        selectFace(k);
+        $("tracks").querySelector('.face[data-track="' + k + '"]').scrollIntoView({ block: "nearest" });
+      };
+      return lane;
+    }
+    function describeIssue(r) {
+      return (view.issues.indexOf(r) + 1) + "/" + view.issues.length + " · " +
+        (hasFace(r) ? "Face " + (r.track + 1) + " · " : "") + frames(r) + ". " + r.reason;
+    }
+    function refreshReview() {
+      const issues = view.issues, same = (r) => JSON.stringify(r) === JSON.stringify(lastIssue);
+      const at = lastIssue ? issues.findIndex(same) : -1;
+      if (at >= 0) {
+        lastIssue = issues[at];
+        cursor = (at + 1) % issues.length;
+        $("problem").textContent = describeIssue(lastIssue);
+        return;
+      }
+      // Continue from the same place when the last problem is gone.
+      cursor = lastIssue ? Math.max(0, issues.findIndex((r) => r.start >= lastIssue.start)) : 0;
+      $("problem").textContent = issues.length
+        ? issues.length + (issues.length === 1 ? " section needs review." : " sections need review.") + " Check the amber marks."
+        : "No sections need review.";
+    }
+    $("jump").onclick = () => {
+      if (!info?.issues.length) return;
+      pause();
+      const r = lastIssue = info.issues[cursor];
+      cursor = (cursor + 1) % info.issues.length;
+      $("problem").textContent = describeIssue(r);
+      selectFace(hasFace(r) ? r.track : null);
+      show(r.start);
+    };
+    function clearView() {
+      view = null;
+      for (const id of ["tracks", "lanes", "strip", "manual", "columns"]) $(id).replaceChildren();
+      $("playhead").hidden = $("strip").hidden = $("columns").hidden = true;
+      $("faces").textContent = 0;
+    }
+    function render() {
+      const focused = document.activeElement,
+        { part, track } = focused?.dataset || {},
+        count = info.tracks.length,
+        locked = files[index].status === "Exported",
+        removed = selected !== null && selected >= count;
+      if (removed) selected = null;
+      view = info;
+      $("faces").textContent = count;
+      // Every time has the same number of digits. Reserve one width for all.
+      const text = stamp(info.times.length - 1);
+      const ruler = item("button", text);
+      ruler.className = "time";
+      ruler.style.cssText = "position:absolute;visibility:hidden;width:auto;padding:0 6px";
+      $("tracks").append(ruler);
+      document.querySelector(".workspace").style.setProperty(
+        "--time", Math.ceil(ruler.getBoundingClientRect().width) + "px");
+      const rows = document.createElement("ul");
+      rows.setAttribute("aria-label", "Face tracks");
+      rows.append(...info.tracks.map((_, k) => faceRow(k, locked)));
+      $("tracks").replaceChildren(count ? rows : item("p",
+        "No faces found. Choose Add box, draw around a face and use Track forward to cover later frames."));
+      // CSS shows one heading per grid column and clips the rest.
+      $("columns").hidden = !count;
+      $("columns").replaceChildren(...info.tracks.slice(0, 12).map(() => {
+        const heading = item("div", "");
+        heading.append(item("span", "Start"), item("span", "End"));
+        return heading;
+      }));
+      $("lanes").replaceChildren(...info.tracks.map((_, k) => faceLane(k)));
+      const general = info.issues.filter((r) => !hasFace(r));
+      $("strip").hidden = !general.length;
+      const span = item("span", ""), note = item("span", "Warnings without a face. " + explain(general));
+      span.className = "span";
+      note.className = "sr";
+      span.append(...doubts(general));
+      $("strip").replaceChildren(note, span);
+      $("strip").title = explain(general);
+      $("playhead").hidden = !count && !general.length;
+      $("manual").replaceChildren(...Object.entries(info.manual).map(([n, boxes]) =>
+        jumpButton(+n, "Frame " + (+n + 1) + " · " + boxes + (boxes === 1 ? " drawn box" : " drawn boxes"))));
+      movePlayhead(frame);
+      selectFace(selected);
+      refreshReview();
+      for (const [k, entry] of [...portraits])
+        if (JSON.stringify(info.trackRanges[k]) !== entry.ranges) dropPortrait(k);
+        else paintPortrait(k);
+      controls();
+      const same = part && document.querySelector('[data-part="' + part + '"][data-track="' + track + '"]');
+      if (same) same.focus({ preventScroll: true });
+      else if (removed || part || focused?.hidden) {
+        const near = Math.min(removed || !part ? count : +track, count - 1);
+        (document.querySelector('.who[data-track="' + near + '"]') || $("tracks")).focus();
+      }
+      loadPortraits();
+    }
     async function select(i, keep = false) {
       pause();
       clearTimeout(seekTimer);
       drawMode(false);
-      const selection = ++serial;
+      const selection = ++serial,
+        confirmed = keep ? view : null,
+        shown = loaded;
       index = i;
       info = null;
       loaded = -1;
       list();
-      controls();
-      let f = files[i];
-      $("title").textContent = f.name;
-      $("recovery").textContent = "";
+      const f = files[i],
+        ready = ["Ready", "Export failed", "Exported"].includes(f.status);
+      // During an edit the rows stay in place until the new state arrives.
+      if (!confirmed || !ready) {
+        clearView();
+        controls();
+        $("recovery").textContent = "";
+      }
       $("error").hidden = !f.error;
       $("error").textContent = f.error || "";
       $("report").textContent = "View export report";
-      $("tracks").replaceChildren();
-      $("marks").replaceChildren();
-      $("faces").textContent = f.count;
-      if (!["Ready", "Export failed", "Exported"].includes(f.status)) {
+      if (!ready) {
+        dropPortraits();
         screenCanvas.hidden = true;
         $("empty").hidden = false;
         $("heading").textContent = f.status;
         $("hint").textContent = "Choose Open video to try again.";
         return;
       }
-      const data = await api("info");
+      let data;
+      try {
+        data = await api("info");
+      } catch (error) {
+        if (confirmed && selection === serial) {
+          info = confirmed;
+          loaded = shown;
+          render();
+        }
+        throw error;
+      }
       if (index !== i || busy || selection !== serial) return;
+      if (data.video !== video) {
+        video = data.video;
+        selected = lastIssue = null;
+        dropPortraits();
+      }
       info = data;
       $("recovery").textContent = info.saveError || (info.saved ? "Edits saved on this device" : "");
       if (!keep && info.saved) {
@@ -811,74 +1408,28 @@
       }
       $("seek").max = info.times.length - 1;
       $("report").textContent = "View export report (" + info.changes + ")";
-      function jump(n, text) {
-        let b = item("button", text);
-        b.onclick = (e) => {
-          e.preventDefault();
-          pause();
-          show(n);
-        };
-        return b;
-      }
-      info.tracks.forEach(([start, end], k) => {
-        const row = item("label", ""),
-          check = document.createElement("input");
-        check.type = "checkbox";
-        check.checked = !info.disabled.includes(k);
-        check.disabled = f.status === "Exported";
-        check.onchange = () => edit("toggle", { track: k });
-        row.append(check, "Face " + (k + 1), jump(start, stamp(start)));
-        if (end + 1 < info.times.length) {
-          const review = jump(end + 1, "Ends at " + stamp(end));
-          review.title = "Show the first frame after pixelation stops";
-          row.append(review);
-        }
-        $("tracks").append(row);
-        if (check.checked) {
-          let bar = item("i", "");
-          bar.style.left = (start / info.times.length) * 100 + "%";
-          bar.style.width = ((end - start + 1) / info.times.length) * 100 + "%";
-          $("marks").append(bar);
-        }
-      });
-      let cursor = 0;
-      const issues = info.issues;
-      $("problem").textContent = issues.length + (issues.length === 1 ? " section needs review." : " sections need review.") + " Check the amber marks.";
-      $("jump").onclick = () => {
-        pause();
-        const r = issues[cursor];
-        $("problem").textContent = (cursor+1) + "/" + issues.length + " · Face " + (r.track+1) +
-          " · " + (r.start === r.end ? "Frame " + (r.start+1) : "Frames " + (r.start+1) + "–" + (r.end+1)) + ". " + r.reason;
-        cursor = (cursor+1) % issues.length;
-        show(r.start);
-      };
-      for (const r of issues) {
-        const mark = item("i","");
-        mark.style.cssText = "background:#e69618;height:6px;min-width:3px;left:" +
-          100*r.start/info.times.length + "%;width:" + 100*(r.end-r.start+1)/info.times.length + "%";
-        $("marks").append(mark);
-      }
-      if (!info.tracks.length)
-        $("tracks").append(
-          item(
-            "p",
-            "No faces found. Choose Add box, draw around a face and use Track forward to cover later frames.",
-          ),
-        );
-      for (let [n, count] of Object.entries(info.manual))
-        $("tracks").append(
-          jump(+n, "Frame " + (+n + 1) + " · " + count + (count === 1 ? " drawn box" : " drawn boxes")),
-        );
+      render();
       await show(keep ? frame : info.frame ?? 0);
     }
     async function edit(action, data) {
+      if (!info) return;
       pause();
       serial++;
+      const revision = info.revision;
+      info = null;
       try {
-        await api(action, data);
+        await api(action, { ...data, revision });
       } finally {
         await select(index, true);
       }
+    }
+    function toggle(k) {
+      // Checkboxes stay usable while the last change is saved. Apply them in order.
+      const target = view.video;
+      const next = edits.then(() => {
+        if (info?.video === target && k < info.tracks.length) return edit("toggle", { track: k });
+      });
+      edits = next.catch(showProblem);
     }
     async function poll(keepFrame = false) {
       let s = await api("status");
@@ -906,6 +1457,7 @@
         await select(Math.min(index, files.length - 1), keepFrame);
     }
     async function start(action, data = {}) {
+      if (action !== "open" && !info) return;
       if (action === "export") {
         const selected = info.tracks.some((_, k) => !info.disabled.includes(k)) ||
           Object.keys(info.manual).length > 0;
@@ -928,6 +1480,10 @@
       const revision = info?.revision;
       info = null;
       busy = true;
+      if (action === "open") {
+        dropPortraits();
+        clearView();
+      }
       controls();
       try {
         await api(action, { ...data, revision: action === "open" ? undefined : revision });
@@ -1028,6 +1584,7 @@
     $("seek").oninput = (e) => {
       pause();
       clearTimeout(seekTimer);
+      movePlayhead(+e.target.value);
       seekTimer = setTimeout(() => show(+e.target.value), 80);
     };
     $("prev").onclick = () => {
@@ -1040,11 +1597,12 @@
     };
     $("play").onclick = async () => {
       if (playing) return pause();
+      if (!info) return;
       drawMode(false);
       playing = true;
       $("play").textContent = "Ⅱ";
       if (frame === info.times.length - 1) await show(0);
-      while (playing && frame < info.times.length - 1) {
+      while (playing && info && frame < info.times.length - 1) {
         const [a, b] = info.base.split("/");
         let delay =
           ((info.times[frame + 1] - info.times[frame]) * 1000 * a) / b;

@@ -60,13 +60,13 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 
 1. Click **Open video** and choose one MP4 or MOV. Only that file is scanned. Keep it in place during the session.
 2. Review the timeline. Use the frame buttons for precise edits. Playback is a silent JPEG preview and can run slower than real time. HDR colors in the preview are approximate.
-3. Every new face track starts enabled. Click its timestamp to jump to the beginning. Clear the checkbox to expose that track. To cover a miss, choose **Add box** and drag over the face. For a one-frame correction, leave the box in place or click **Undo box** to remove it. To follow a missed face, draw a snug box, set **Track through frame** to the last frame you want included and click **Track forward**. Preview the result and use **Undo tracked box** to restore the seed. Tracking may stop early if the subject disappears. The most recent box becomes a padded face track you can toggle. Click **Ends at** to review the first frame after a track stops.
+3. **Face tracks** shows every face with its image, number, color and both times. Every new face track starts enabled. Clear the checkbox to expose that track. Click **Start** to show the first covered frame. Click **End** to review the first frame after coverage stops, or the final frame when coverage reaches the end. Click a face or its numbered lane under the seek bar to highlight both without moving the video. To cover a miss, choose **Add box** and drag over the face. For a one-frame correction, leave the box in place or click **Undo box** to remove it. To follow a missed face, draw a snug box, set **Track through frame** to the last frame you want included and click **Track forward**. Preview the result and use **Undo tracked box** to restore the seed. Tracking may stop early if the subject disappears. The most recent box becomes a padded face track you can toggle. Choose **Hide images** to remove the face images from the screen and from memory. They come from the original video on this device and are never saved.
 4. Adjust **Block size** in source pixels and click **Export video**. With no enabled boxes, the app copies the file byte for byte. Cancel discards unfinished output.
 5. Find the result in the original video's `pixelated/` subfolder with the same filename. Existing outputs are never replaced. Review metadata differences before opening another video.
 
-Amber timeline marks indicate uncertainty for enabled tracks. Use **Jump to next problem** to see the face number, reason and frame range. Warnings describe the underlying estimate and can remain after a manual correction. Check the preview and the exported file. An entirely missed face may have no warning.
+Each lane shows where a face is covered, including predicted boxes between sightings. Amber marks on a lane indicate uncertainty for enabled tracks. Use **Next problem** to select the face and see the face number, reason and frame range. Warnings describe the underlying estimate and can remain after a manual correction. Check the preview and the exported file. An entirely missed face may have no warning.
 
-![Synthetic review example](docs/coverage-review.png)
+![Synthetic review example](docs/face-tracks-after.png)
 
 **Review every video before sharing.** Detection can miss profiles, small faces and occlusions. Tracks can swap when faces cross. The tracker follows image features between detections and checks recent frames for late detections (up to two seconds or 95 earlier frames). It can follow motion for longer than two seconds. If it loses visual evidence, it holds the last mask for up to two seconds and interpolates if the face returns in time. Abrupt scene changes reset tracking. A held mask can miss a moving face or cover the background. Pixelation is not a guarantee of anonymity. Audio, GPS coordinates, embedded thumbnails and identifying metadata are intentionally retained where supported.
 
@@ -84,7 +84,7 @@ Amber timeline marks indicate uncertainty for enabled tracks. Use **Jump to next
 
 ## Validation
 
-With the virtual environment active and both external tools on Path, run `python -m unittest discover -s tests -v`. The integration tests generate short synthetic videos using FFmpeg with libx264 and libx265. Check the test summary for skipped integration tests.
+With the virtual environment active and both external tools on Path, run `python -m unittest discover -s tests -v`. The integration tests generate short synthetic videos using FFmpeg with libx264 and libx265. Check the test summary for skipped integration tests. With Playwright installed on the test machine, run `PYTHONPATH=. BROWSER=/path/to/browser python tests/browser_tracks.py` to check the face panel, lanes and images. See [the recorded results](docs/face-tracks-check.md).
 
 The full-range sparse model in `models/` comes from the MediaPipe 0.10.21 distribution, under the accompanying Apache 2.0 license. The pinned package provides its CPU graph.
 
