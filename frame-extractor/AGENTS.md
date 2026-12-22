@@ -17,15 +17,15 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 
 - Install: none found
 - Run: open `index.html` in a browser (unverified, from `README.md` usage section)
-- Test all: `node tests/app.cjs` (needs Playwright with Chromium and FFmpeg)
-- Test one: none found
+- Test all: `node tests/app.cjs` (needs Playwright with Chromium, FFmpeg and ExifTool)
+- Test one: `node tests/app.cjs "part of a test name"`
 - Lint: none found
 - Type check: none found
 - Build: none for the app. `decoder/README.md` tells how to repack the decoder.
 
 ## Key paths
 
-- `index.html`: the whole app (first `<style>`: copy of the shared theme, second `<style>`: page styles, first `<script>`: JSZip, last `<script>`: app code).
+- `index.html`: the whole app (first `<style>`: copy of the shared theme, second `<style>`: page styles, first `<script>`: JSZip, second `<script>`: `FrameMetadata`, last `<script>`: app code).
 - `decoder/`: the packed decoder, its license files and `pack.mjs`. Do not edit `ffmpeg-core.pack.js` by hand.
 - `tests/app.cjs`: browser tests from a `file://` page.
 - `README.md`: usage, privacy guarantee, codec table and decoder notes.
@@ -33,13 +33,15 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 
 ## Environment variables
 
-none found
+- `EXIFTOOL` (tests only): path of the ExifTool script, if it is not on the PATH.
 
 ## Gotchas
 
 - Privacy promise: the app must make zero network requests. Do not add CDN scripts, fonts, analytics or error tracking.
 - A `file://` page has no `SharedArrayBuffer`, so the multi-threaded ffmpeg.wasm core cannot start. Keep the single-threaded core.
 - The repository is public. Store only a decoder build whose license permits redistribution (no `--enable-nonfree`).
+- Frames must inherit all metadata of the movie (owner requirement, 2026-12-22). Never lose metadata without a message. The README table tells where each type goes.
+- The dates of a frame are the dates of the movie plus the time of the frame (owner requirement, 2026-12-22). Sorting by date must give the order of the movie.
 - Keep the app in one self-contained `index.html`. Only the decoder is separate.
 - Do not edit the theme block between the `design/theme.css` marker lines. Change `../design/` and run `python3 ../scripts/sync-design.py`.
 
