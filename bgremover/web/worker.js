@@ -55,7 +55,13 @@ async function createSegmenter() {
     }
   }
 
-  return pipeline("background-removal", MODEL_ID, { device: "wasm", dtype: "fp32", progress_callback });
+  return pipeline("background-removal", MODEL_ID, {
+    device: "wasm",
+    dtype: "fp32",
+    // WASM can use 4 GB at most. The memory arena reserves more than the model needs and goes over that limit.
+    session_options: { enableCpuMemArena: false, enableMemPattern: false },
+    progress_callback,
+  });
 }
 
 self.onmessage = async (event) => {
