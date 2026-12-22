@@ -270,6 +270,15 @@ async function main() {
       assert.equal(JSON.parse(tag["XMP-movie:Technical"]).streams[0].codec_name, "vp8");
     });
 
+    await test("subtitles in a WebM movie give a message", {}, async (page) => {
+      const file = path.join(tmp, "subtitles.webm");
+      ffmpeg("-i", small, "-i", path.join(tmp, "timed.srt"), "-map", "0:v", "-map", "1:s", "-c:v", "copy", "-c:s", "webvtt", file);
+      await load(page, file);
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => /^Done/.test(document.querySelector("#status").textContent), null, { timeout: 20000 });
+      assert.match(await page.textContent("#noticeMsg"), /do not have all metadata of the movie: subtitle data in this file type/);
+    });
+
     await test("a stopped run cannot add frames to the run of a new file", {}, async (page) => {
       await load(page, slow);
       await page.evaluate(() => {   // hold the first metadata read until the second run works

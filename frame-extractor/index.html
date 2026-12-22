@@ -393,7 +393,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       add("", probe.format);
       (probe.streams || []).forEach((stream, i) => add(`stream ${i}: `, stream));
       (probe.chapters || []).forEach((chapter, i) => add(`chapter ${i} (${chapter.start_time}s): `, chapter));
-      return describe(file, { tags, packets: [], tracks: [], created: null, modified: null, technical: JSON.stringify(probe) });
+      const skipped = (probe.streams || []).filter((s) => !/^(video|audio)$/.test(s.codec_type) || (s.disposition && s.disposition.attached_pic));
+      const kinds = [...new Set(skipped.map((s) => s.codec_type === "video" ? "cover picture" : s.codec_type || "unknown"))];
+      const problem = kinds.length ? kinds.join(", ") + " data in this file type is not supported" : "";
+      return describe(file, { problem, tags, packets: [], tracks: [], created: null, modified: null, technical: JSON.stringify(probe) });
     }
 
     function parseDate(text) {
