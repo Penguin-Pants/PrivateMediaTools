@@ -208,27 +208,31 @@ export function correctionSource(item) {
   return typeof from === 'string' && to === item.current ? from : item.current;
 }
 
+const correction = (from, to, resized) => ({ from, to, ...(resized && { resized: true }) });
+
 // Moves a corrected file to edited/ and makes it the current file of the item.
-// keepBoxes: the picture has the same size and rotation as before.
+// keepBoxes: the picture has the same size and rotation as the file that the correction started from.
 export async function saveCorrected(folder, id, current, temp, name, keepBoxes = false) {
   const found = jobItems(await readJob(folder)).find((item) => item.id === id);
   let result;
   await changeItem(folder, id, current, (job, item, file) => {
     const from = correctionSource(item);
-    Object.assign(item, { current: file, covered: null, status: 'new', corrected: { from, to: file } });
-    if (!keepBoxes) item.boxes = null;
+    // The boxes belong to the current file. After a smaller output, that is not the size of the input.
+    const { to, resized } = item.corrected ?? {};
+    if (!keepBoxes || (resized && to === item.current)) item.boxes = null;
+    Object.assign(item, { current: file, covered: null, status: 'new', corrected: correction(from, file, !keepBoxes) });
     result = item;
   }, { temp, area: 'edited', name, own: found?.corrected?.to });
   return result;
 }
 
 // Moves a new file, such as a cutout, to edited/ and adds an item for it.
-// corrected: the file is another correction of the item, so a later correction starts from the same input.
-export async function saveNewItem(folder, id, temp, name, kind, corrected = false) {
+// corrected: { resized } if the file is another correction of the item. A later correction then starts from the same input.
+export async function saveNewItem(folder, id, temp, name, kind, corrected = null) {
   const made = { id: random(6), kind, original: null, made_from: id, current: null, covered: null, selected: true, status: 'new', boxes: null };
   await changeItem(folder, id, null, (job, item, file) => {
     made.current = file;
-    if (corrected) made.corrected = { from: correctionSource(item), to: file };
+    if (corrected) made.corrected = correction(correctionSource(item), file, corrected.resized);
     job.items.push(made);
   }, { temp, area: 'edited', name });
   return made;
