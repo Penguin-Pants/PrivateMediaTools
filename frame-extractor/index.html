@@ -586,7 +586,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       progress.hidden = false; progress.value = 0; progress.max = times.length;
 
       for (let i = 0; i < times.length; i++) {
-        const blob = await captureFrameAt(times[i], mime, quality)
+        // check before the seek and again after it, because both waits can be cancelled
+        const blob = cancelRequested ? null : await captureFrameAt(times[i], mime, quality)
           .catch((e) => { if (!cancelRequested) throw e; });
         if (cancelRequested) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
         const name = `${prefix}frame_${pad(i + 1, width)}_${times[i].toFixed(2)}s.${ext}`;

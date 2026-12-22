@@ -100,6 +100,26 @@ async function main() {
       assert.match(await page.textContent("#status"), /^Cancelled at 0/);
     });
 
+    await test("Cancel between two frames does not start another seek", {}, async (page) => {
+      await load(page, small);
+      await page.fill("#interval", "0.5");
+      await page.evaluate(() => {
+        const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+        window.seeks = [];
+        Object.defineProperty(__fe.video, "currentTime", { set(t) { seeks.push(t); real.set.call(this, t); } });
+        const status = document.querySelector("#status");
+        new MutationObserver((_, observer) => {
+          if (!status.textContent.startsWith("Captured 1")) return;
+          observer.disconnect();
+          document.querySelector("#extractBtn").click();
+        }).observe(status, { childList: true });
+      });
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => document.querySelector("#extractBtn").textContent === "Extract frames" &&
+        document.querySelector("#grid img"));
+      assert.deepEqual(await page.evaluate(() => seeks), [0]);
+    });
+
     await test("a seek that never completes ends with an error and keeps earlier frames", {}, async (page) => {
       await page.clock.install();
       await load(page, small);
