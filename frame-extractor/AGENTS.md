@@ -5,41 +5,42 @@ Conventions version: 1.0
 
 ## Purpose
 
-Browser tool that extracts frames from a video at set intervals. Runs fully offline in one `index.html`. The video never leaves the machine.
+Browser tool that extracts frames from a video at set intervals. Runs fully offline from `index.html`. The video never leaves the machine.
 
 ## Stack
 
 - Plain HTML, CSS and JavaScript in one file (`index.html`). No build step.
 - JSZip and pako are inlined in `index.html` (`<script>` at line 126).
-- Opt-in universal decoder: single-threaded ffmpeg.wasm core (`@ffmpeg/core-st` 0.11.1) downloaded from unpkg only on user click, checked by hash and run in a Web Worker (`CORE_URL` in `index.html`).
+- Opt-in universal decoder: single-threaded ffmpeg.wasm core (`@ffmpeg/core` 0.13.0), stored in `decoder/ffmpeg-core.pack.js`, loaded only on user click and run in a Web Worker.
 
 ## Commands
 
 - Install: none found
 - Run: open `index.html` in a browser (unverified, from `README.md` usage section)
-- Test all: `node tests/app.cjs` (needs Playwright with Chromium, FFmpeg and npm)
+- Test all: `node tests/app.cjs` (needs Playwright with Chromium and FFmpeg)
 - Test one: none found
 - Lint: none found
 - Type check: none found
-- Build: none found
+- Build: none for the app. `decoder/README.md` tells how to repack the decoder.
 
 ## Key paths
 
 - `index.html`: the whole app (styles lines 7-58, inlined JSZip lines 126-141, app code from line 142).
+- `decoder/`: the packed decoder, its license files and `pack.mjs`. Do not edit `ffmpeg-core.pack.js` by hand.
 - `tests/app.cjs`: browser tests from a `file://` page.
 - `README.md`: usage, privacy guarantee, codec table and decoder notes.
 - `AGENTS.md` and `CLAUDE.md`: agent instructions.
 
 ## Environment variables
 
-- `FE_DECODER_DIR` (tests only): folder with `ffmpeg-core.js` and `ffmpeg-core.wasm`. Skips the npm download.
+none found
 
 ## Gotchas
 
-- Privacy promise: the default path must make zero network requests. Do not add CDN scripts, fonts, analytics or error tracking. The only allowed request is the opt-in ffmpeg.wasm download.
+- Privacy promise: the app must make zero network requests. Do not add CDN scripts, fonts, analytics or error tracking.
 - A `file://` page has no `SharedArrayBuffer`, so the multi-threaded ffmpeg.wasm core cannot start. Keep the single-threaded core.
-- If you change the decoder version, update both hashes in `index.html`.
-- Keep the app in one self-contained `index.html`.
+- The repository is public. Store only a decoder build whose license permits redistribution (no `--enable-nonfree`).
+- Keep the app in one self-contained `index.html`. Only the decoder is separate.
 
 ## Do not
 

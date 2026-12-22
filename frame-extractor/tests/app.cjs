@@ -1,6 +1,5 @@
 // Browser tests. They open index.html from disk (file://), as a user does.
-// Needs: Node.js, Playwright with Chromium, FFmpeg, and npm for the decoder files.
-// Set FE_DECODER_DIR to a folder with ffmpeg-core.js and ffmpeg-core.wasm to skip the npm download.
+// Needs: Node.js, Playwright with Chromium, and FFmpeg.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -23,13 +22,6 @@ function numberedVideo(name, size, seconds, codec) {
   return file;
 }
 
-function decoderDir() {
-  if (process.env.FE_DECODER_DIR) return process.env.FE_DECODER_DIR;
-  execFileSync("npm", ["pack", "@ffmpeg/core-st@0.11.1", "--silent"], { cwd: tmp, shell: process.platform === "win32" });
-  execFileSync("tar", ["xzf", "ffmpeg-core-st-0.11.1.tgz"], { cwd: tmp });
-  return path.join(tmp, "package", "dist");
-}
-
 async function main() {
   const slow = numberedVideo("slow.webm", "2560:1440", 5,
     ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-threads", "4", "-auto-alt-ref", "0", "-b:v", "4M"]);
@@ -38,7 +30,6 @@ async function main() {
   const longHevc = numberedVideo("long.mov", "1280:720", 10, ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-tag:v", "hvc1"]);
   const broken = path.join(tmp, "broken.mov");
   fs.writeFileSync(broken, "not a video");
-  const decoder = decoderDir();
 
   const browser = await chromium.launch();
   const test = async (name, options, run) => {
@@ -46,16 +37,11 @@ async function main() {
     const page = await context.newPage();
     const requests = [], errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await context.route(/^https?:/, async (route) => {
-      const url = route.request().url();
-      requests.push(url);
-      const body = fs.readFileSync(path.join(decoder, path.basename(url)));
-      if (options.tamper === path.basename(url)) body[body.length - 1] ^= 1;
-      await route.fulfill({ body, headers: { "access-control-allow-origin": "*" } });
-    });
-    await page.goto(PAGE);
-    await run(page, requests);
+    await context.route(/^https?:/, (route) => { requests.push(route.request().url()); return route.abort(); });
+    await page.goto(options.page || PAGE);
+    await run(page);
     assert.deepEqual(errors, []);
+    assert.deepEqual(requests, [], "the app makes no network request");
     await context.close();
     console.log("ok - " + name);
   };
@@ -78,13 +64,12 @@ async function main() {
     (source) => new RegExp(source).test(document.querySelector("#noticeMsg").textContent), pattern.source, { timeout: 90000 });
 
   try {
-    await test("a slow seek saves the frame that was asked for", {}, async (page, requests) => {
+    await test("a slow seek saves the frame that was asked for", {}, async (page) => {
       await load(page, slow);
       await page.fill("#interval", "1.505");   // the middle of a frame, away from rounding
       await page.click("#extractBtn");
       await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 90000 });
       assert.deepEqual(await savedFrames(page), [0, 90, 180, 270]);
-      assert.deepEqual(requests, [], "the default path makes no network request");
     });
 
     await test("Cancel stops during a slow seek and saves no wrong frame", {}, async (page) => {
@@ -145,7 +130,7 @@ async function main() {
       assert.equal(await page.locator("#grid img").count(), 0);
     });
 
-    await test("the universal decoder starts from a local file and converts HEVC", {}, async (page, requests) => {
+    await test("the universal decoder starts from a local file and converts HEVC", {}, async (page) => {
       // Chromium test builds cannot play H.264, so read the converted file itself.
       await page.evaluate(() => {
         const real = URL.createObjectURL;
@@ -153,7 +138,6 @@ async function main() {
       });
       await page.setInputFiles("#fileInput", hevc);
       await notice(page, /Detected codec: HEVC/);
-      assert.deepEqual(requests, []);
       await page.click("#universalBtn");
       await page.waitForFunction(() => window.converted || document.querySelector("#notice.error") &&
         /Could not|failed/.test(document.querySelector("#noticeMsg").textContent), null, { timeout: 90000 });
@@ -166,7 +150,6 @@ async function main() {
       const numbers = Array.from({ length: pixels.length / 16 }, (_, f) =>
         [...pixels.subarray(f * 16, f * 16 + 10)].reduce((n, v, bit) => n | (v > 128 ? 1 << bit : 0), 0));
       assert.deepEqual(numbers, Array.from({ length: 60 }, (_, i) => i));
-      assert.deepEqual(requests.map((url) => path.basename(url)), ["ffmpeg-core.js", "ffmpeg-core.wasm"]);
     });
 
     await test("a file that the decoder cannot read gives an error", {}, async (page) => {
@@ -188,13 +171,14 @@ async function main() {
       assert.ok(await page.locator("#notice").isHidden());
     });
 
-    for (const tamper of ["ffmpeg-core.js", "ffmpeg-core.wasm"]) {
-      await test(`a changed ${tamper} is refused`, { tamper }, async (page) => {
-        await page.click("#universalBtn");
-        await notice(page, /Could not load the universal decoder/);
-        assert.ok(await page.locator("#universalBtn").isEnabled());
-      });
-    }
+    const alone = path.join(tmp, "index.html");
+    fs.copyFileSync(path.join(__dirname, "..", "index.html"), alone);
+    await test("a missing decoder folder gives a clear error", { page: pathToFileURL(alone).href }, async (page) => {
+      await page.click("#universalBtn");
+      await notice(page, /Could not load the universal decoder: .*Keep the “decoder” folder/);
+      assert.ok(await page.locator("#universalBtn").isEnabled());
+      await load(page, small);   // the rest of the app still works
+    });
   } finally {
     await browser.close();
     fs.rmSync(tmp, { recursive: true, force: true });

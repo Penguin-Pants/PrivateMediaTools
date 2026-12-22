@@ -117,7 +117,7 @@
     <footer id="appFooter">
       <span id="universalState" class="meta">Unusual format (HEVC, ProRes, AVI…) or "no decodable dimensions"? </span>
       <button id="universalBtn" class="secondary" type="button">Enable universal decoder</button>
-      <span class="meta">— downloads ~25&nbsp;MB once, runs locally, never uploads your video.</span>
+      <span class="meta">— included in the <code>decoder</code> folder, runs locally, never uploads your video.</span>
       <div id="buildStamp" class="meta"></div>
     </footer>
   </main>
@@ -152,7 +152,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const results = $("results"), selectAllBtn = $("selectAllBtn"), downloadSelBtn = $("downloadSelBtn"),
           downloadZipBtn = $("downloadZipBtn"), resultsInfo = $("resultsInfo");
 
-    const BUILD = "v0.8 · 2026-12-22 · waits for slow seeks, universal decoder works from a local file";
+    const BUILD = "v0.8 · 2026-12-22 · waits for slow seeks, universal decoder is included and works offline";
     if (buildStamp) buildStamp.textContent = "Build: " + BUILD;
 
     const video = document.createElement("video");
@@ -354,31 +354,40 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       }
     }
 
-    // --- opt-in universal decoder (ffmpeg.wasm, downloaded only on request) -----
-    // These URLs are the ONLY network access the app can make, and only after
-    // the user explicitly clicks "Enable universal decoder". The default path
-    // stays 100% offline / zero-network.
-    //
-    // This is the single-threaded core. The multi-threaded one needs
-    // SharedArrayBuffer, which browsers do not give to a page opened from disk.
-    // The browser rejects a download that does not match its hash.
-    const CORE_URL = "https://unpkg.com/@ffmpeg/core-st@0.11.1/dist/";
-    const CORE_JS_HASH = "sha384-BeUhGK5N9KTyO9NFKUSUBTxwvxLI4EZFbynF9mLtj73/2DqmPqGLk6EJ9ZU+R+6J";
-    const CORE_WASM_HASH = "sha384-vAbQ21XJMfp9RyAaryzB4ciuXISd636UpiZYr7vDBAuX+NmAYvnQNdvA3RubvdHH";
-    let decoderFiles = null;    // { js, wasm } blobs once downloaded
-    let universalReady = false; // true once the decoder is downloaded
+    // --- opt-in universal decoder (ffmpeg.wasm, loaded only on request) -----
+    // The decoder is a script in the "decoder" folder next to this page, so the
+    // app never uses the network. It is the single-threaded core, because the
+    // multi-threaded one needs SharedArrayBuffer, which browsers do not give to a
+    // page opened from disk.
+    const DECODER_SRC = "decoder/ffmpeg-core.pack.js";
+    let decoderFiles = null;    // { js, wasm } blobs once loaded
+    let universalReady = false; // true once the decoder is loaded
     let abortTranscode = null;
 
-    async function fetchDecoderFile(name, integrity, type) {
-      const res = await fetch(CORE_URL + name, { integrity, credentials: "omit", referrerPolicy: "no-referrer" });
-      if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
-      return new Blob([await res.arrayBuffer()], { type });
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = () => { s.remove(); resolve(); };
+        s.onerror = () => { s.remove(); reject(new Error("cannot open " + src)); };
+        document.head.appendChild(s);
+      });
+    }
+
+    function unpack(base64, type) {
+      const text = atob(base64), bytes = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      return new Response(stream, { headers: { "Content-Type": type } }).blob();
     }
 
     async function ensureDecoder() {
       if (universalReady) return;
-      const js = await fetchDecoderFile("ffmpeg-core.js", CORE_JS_HASH, "text/javascript");
-      const wasm = await fetchDecoderFile("ffmpeg-core.wasm", CORE_WASM_HASH, "application/wasm");
+      await loadScript(DECODER_SRC);
+      const packed = window.FE_DECODER;
+      delete window.FE_DECODER;   // free about 16 MB
+      const js = await unpack(packed["ffmpeg-core.js"], "text/javascript");
+      const wasm = await unpack(packed["ffmpeg-core.wasm"], "application/wasm");
       decoderFiles = { js, wasm };
       universalReady = true;
     }
@@ -389,7 +398,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         let duration = 0, lastLine = "";
         const seconds = (hms) => hms.split(":").reduce((total, part) => total * 60 + parseFloat(part), 0);
         const onLine = (line) => {
-          if (line.trim() && line !== "FFMPEG_END") lastLine = line.trim();
+          if (line.trim() && line.trim() !== "Aborted()") lastLine = line.trim();
           const total = /^\s*Duration: ([\d:.]+)/.exec(line);
           if (total && !duration) duration = seconds(total[1]);
           const now = /time=([\d:.]+)/.exec(line);
@@ -400,24 +409,17 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           const jsURL = URL.createObjectURL(js), wasmURL = URL.createObjectURL(wasm);
           importScripts(jsURL);
           const core = await createFFmpegCore({
-            mainScriptUrlOrBlob: jsURL, locateFile: () => wasmURL, print: onLine, printErr: onLine
+            mainScriptUrlOrBlob: jsURL + "#" + btoa(JSON.stringify({ wasmURL }))   // how this core finds its wasm
           });
-          core.FS.writeFile(inName, new Uint8Array(await file.arrayBuffer()));
+          core.setLogger(({ message }) => onLine(message));
+          // Mount the file instead of a copy, so a large video does not fill the memory.
+          core.FS.mkdir("/in");
+          core.FS.mount(core.FS.filesystems.WORKERFS, { blobs: [{ name: inName, data: file }] }, "/in");
           // Decode anything ffmpeg understands -> browser-safe H.264 (8-bit 4:2:0).
           // Audio is dropped (-an); we only need video frames.
-          const args = ["ffmpeg", "-nostdin", "-y", "-i", inName, "-c:v", "libx264", "-preset", "ultrafast",
-                        "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", "output.mp4"];
-          const argv = core._malloc(args.length * 4);
-          args.forEach((arg, i) => {
-            const size = core.lengthBytesUTF8(arg) + 1, ptr = core._malloc(size);
-            core.stringToUTF8(arg, ptr, size);
-            core.setValue(argv + i * 4, ptr, "i32");
-          });
-          try { core.cwrap("main", "number", ["number", "number"])(args.length, argv); }
-          catch (e) {   // ffmpeg always ends with an ExitStatus exception; 0 is success
-            if (e.name !== "ExitStatus") throw e;
-            if (e.status) throw new Error(lastLine || e.message);
-          }
+          const code = await core.exec("-i", "/in/" + inName, "-c:v", "libx264", "-preset", "ultrafast",
+                                       "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", "output.mp4");
+          if (code) throw new Error(lastLine || "exit code " + code);
           self.postMessage({ blob: new Blob([core.FS.readFile("output.mp4")], { type: "video/mp4" }) });
         } catch (e) {
           self.postMessage({ error: (e && e.message) || String(e) });
@@ -463,9 +465,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     universalBtn.addEventListener("click", async () => {
       universalBtn.disabled = true;
-      const fromFile = location.protocol === "file:";
-      notify("Downloading the universal decoder (~25 MB, one time)…" +
-             (fromFile ? " This needs a network connection the first time." : ""));
+      notify("Loading the universal decoder…");
       try {
         await ensureDecoder();
         universalState.textContent = "Universal decoder ready. ";
@@ -473,7 +473,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         else notify("Universal decoder ready. Load a video to decode it.");
       } catch (e) {
         notify("Could not load the universal decoder: " + (e && e.message ? e.message : e) +
-               ". Check your connection and try again.", true);
+               ". Keep the “decoder” folder next to index.html, then try again.", true);
         universalBtn.disabled = false;
       }
     });
