@@ -1,8 +1,10 @@
 import io
 import re
 import struct
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 import fixtures as fx
 import numpy
@@ -111,12 +113,20 @@ class JpegTests(PhotoCase):
         out = watermark.mark_jpeg(source, stamp())
         self.check_picture(Image.open(io.BytesIO(source)), Image.open(io.BytesIO(out)), 0)
 
-    def test_photos_at_the_same_time(self):
-        sources = [fx.jpeg(fx.scene(200, 100)), fx.hdr_jpeg()[0], fx.jpeg(fx.scene(603, 401, "L"))]
-        expected = [watermark.mark_jpeg(s, stamp()) for s in sources]
-        with ThreadPoolExecutor(3) as pool:  # without the lock, the process stops with a memory error
-            for n, made in enumerate(pool.map(lambda n: watermark.mark_jpeg(sources[n % 3], stamp()), range(150))):
-                self.assertEqual(made, expected[n % 3])
+    def test_jpeglib_never_works_on_two_photos(self):
+        # Two threads in jpeglib damage the memory of the process. That does not show in each run, so count the threads.
+        source, active, most = fx.jpeg(fx.scene(200, 100)), [], []
+        real = watermark.jpeglib.read_spatial
+
+        def slow(path):
+            active.append(path)
+            most.append(len(active))
+            time.sleep(0.05)
+            active.pop()
+            return real(path)
+        with mock.patch.object(watermark.jpeglib, "read_spatial", slow), ThreadPoolExecutor(3) as pool:
+            made = list(pool.map(lambda _: watermark.mark_jpeg(source, stamp()), range(6)))
+        self.assertEqual((max(most), len(set(made))), (1, 1))
 
     def test_gray_photo(self):
         source = fx.jpeg(fx.scene(640, 480, "L"))
