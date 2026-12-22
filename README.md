@@ -17,7 +17,7 @@ Double-click `bulk-speed-pixelator.pyw`. Your browser opens the tool. Click **Op
 
 **Suggest face boxes locally** is on by default. Uncheck it before opening the folder to draw every box yourself. The app checks the current photo and prepares just the next one in the background. Photos and suggestions stay on your computer.
 
-**Check every photo.** Detection can miss faces, especially small, covered or side-facing ones. Draw missing boxes and remove any mistakes. Press **Right Arrow** to accept the boxes on screen, save a copy and go to the next photo. A photo with no boxes is skipped. The program stops by itself 5 minutes after you close the browser tab.
+**Check every photo.** The app also looks for small and distant faces. Detection can still miss faces, especially very small, covered or side-facing ones. It can also suggest extra boxes. Draw missing boxes and remove any mistakes. Press **Right Arrow** to accept the boxes on screen, save a copy and go to the next photo. A photo with no boxes is skipped. The program stops by itself 5 minutes after you close the browser tab.
 
 | Key | Action |
 | --- | --- |

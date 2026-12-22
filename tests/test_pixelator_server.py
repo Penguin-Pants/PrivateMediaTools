@@ -81,6 +81,27 @@ class DetectionTest(unittest.TestCase):
         self.assertEqual(len(face_detection.detect(image, 1)), 1)
         self.assertEqual(face_detection.detect(Image.new("RGB", (320, 260)), 200), [])
 
+    def test_small_faces_in_a_phone_photo(self):
+        # Faces about 80 to 600 px wide in a 12 MP photo, both orientations.
+        for size in ((4032, 3024), (3024, 4032)):
+            image = Image.new("RGB", size, (120, 130, 140))
+            placed = []
+            x = 40
+            for width in (160, 240, 400):
+                for y in (60, 1010, size[1] - 420):  # the middle row is near tile edges
+                    face = fx.cartoon().resize((width, width * 260 // 320))
+                    image.paste(face, (x, y))
+                    placed.append((x + width // 2, y + face.height // 2))
+                x += width + 330
+            big = fx.cartoon().resize((1200, 975))
+            image.paste(big, (size[0] - 1240, 1500))
+            placed.append((size[0] - 640, 1987))
+            boxes = face_detection.detect(image, 200)
+            for cx, cy in placed:
+                hits = [b for b in boxes if b[0] < cx < b[0] + b[2] and b[1] < cy < b[1] + b[3]]
+                self.assertTrue(hits, (size, cx, cy))
+            self.assertLessEqual(len(boxes), len(placed) + 2)  # a few extra boxes are accepted (D-023)
+
     def test_upright_preview_and_manual_fallback(self):
         with tempfile.TemporaryDirectory() as folder:
             photo = Path(folder) / "turned.jpg"
