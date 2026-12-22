@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, afterEach, test } from 'node:test';
@@ -89,6 +89,33 @@ test('paths stay in the job', async () => {
   assert.deepEqual((await names('originals')).sort(), ['a.jpg', 'b.jpg']);
 });
 
+test('a failed write keeps the earlier output', async () => {
+  await saveCorrected(folder, 'a', 'originals/a.jpg', await output('1'), 'a_natural.jpg');
+  const before = await get('a');
+  const temp = await output('2');
+  Object.prototype.toJSON = () => { throw new Error('full'); }; // the write of job.json fails
+  try {
+    await assert.rejects(saveCorrected(folder, 'a', 'edited/a_natural.jpg', temp, 'a_natural.jpg'), /full/);
+  } finally {
+    delete Object.prototype.toJSON;
+  }
+  assert.deepEqual(await get('a'), before);
+  assert.deepEqual(await names('edited'), ['a_natural.jpg']);
+  assert.equal(await readFile(join(folder, 'edited/a_natural.jpg'), 'utf8'), '1');
+});
+
+test('a linked work folder is refused', async () => {
+  const temp = await output();
+  await rm(join(folder, 'covered'), { recursive: true });
+  await symlink(join(folder, 'originals'), join(folder, 'covered'), 'junction');
+  await write([item('a', { covered: 'covered/b.jpg' }), item('b')]);
+  await assert.rejects(temporaryFile(folder, 'covered', '.jpg'), /link/);
+  await assert.rejects(saveCorrected(folder, 'a', 'originals/a.jpg', temp, 'a.jpg'), /link/);
+  await assert.rejects(saveNewItem(folder, 'a', temp, 'f.jpg', 'photo'), /link/);
+  assert.deepEqual((await names('originals')).sort(), ['a.jpg', 'b.jpg']);
+  assert.equal((await get('a')).covered, 'covered/b.jpg');
+});
+
 test('a page gets a job by its id only', async () => {
   const jobs = new OpenJobs();
   const id = await jobs.open(folder);
@@ -97,7 +124,7 @@ test('a page gets a job by its id only', async () => {
   await assert.rejects(jobs.open('Party'), JobError);
   await rm(join(folder, 'originals/b.jpg'));
   const { items } = await jobs.list(id, 'photo');
-  assert.deepEqual(items.map((entry) => [entry.id, entry.name, Boolean(entry.missing)]), [['a', 'a.jpg', false], ['b', 'originals/b.jpg', true]]);
+  assert.deepEqual(items.map((entry) => [entry.id, entry.name, Boolean(entry.missing)]), [['a', 'a.jpg', false], ['b', 'b.jpg', true]]);
   await write([item('a')], { state: 'importing' });
   await assert.rejects(jobs.list(id, 'photo'), /did not finish/);
 });

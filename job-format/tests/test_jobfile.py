@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -9,6 +10,14 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import jobfile  # noqa: E402
+
+
+def link(path, target):
+    """Make a folder link. Windows permits a junction without administrator rights."""
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(path), str(target)], check=True, capture_output=True)
+    else:
+        path.symlink_to(target)
 
 
 class Case(unittest.TestCase):
@@ -90,6 +99,36 @@ class SaveTests(Case):
         with mock.patch.object(jobfile, "write_json", side_effect=OSError(28, "full")), self.assertRaises(OSError):
             jobfile.save_covered(self.folder, self.a["id"], self.a["current"], temp, "a.jpg")
         self.assertEqual((self.names("covered"), self.item(self.a)["covered"]), ([], None))
+
+    def test_failed_write_keeps_the_earlier_output(self):
+        save = lambda data: jobfile.save_covered(self.folder, self.a["id"], self.a["current"], self.output(data=data), "a.jpg")  # noqa: E731
+        made = save(b"1")
+        with mock.patch.object(jobfile, "write_json", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+            save(b"2")
+        self.assertEqual((self.names("covered"), self.item(self.a)), (["a.jpg"], made))
+        self.assertEqual((self.folder / "covered/a.jpg").read_bytes(), b"1")
+        (self.folder / "covered/a.jpg").unlink()  # the user deleted it
+        self.assertEqual((save(b"3")["covered"], self.names("covered")), ("covered/a.jpg", ["a.jpg"]))
+
+    def test_a_linked_work_folder_is_refused(self):
+        temp = self.output("edited")
+        (self.folder / "covered").rmdir()
+        link(self.folder / "covered", self.folder / "originals")
+        self.a["covered"] = "covered/b.jpg"
+        self.write([self.a, self.b])
+        for run in (lambda: jobfile.temporary(self.folder, "covered", ".jpg"),
+                    lambda: jobfile.set_clear(self.folder, self.a["id"], self.a["current"]),
+                    lambda: jobfile.save_covered(self.folder, self.a["id"], self.a["current"], temp, "b.jpg"),
+                    lambda: jobfile.save_new(self.folder, self.a["id"], temp, "f.jpg")):
+            with self.assertRaisesRegex(jobfile.JobError, "link"):
+                run()
+        self.assertEqual((self.names("originals"), self.item(self.a)["covered"]), (["a.jpg", "b.jpg"], "covered/b.jpg"))
+        self.assertEqual((self.folder / "originals/b.jpg").read_bytes(), b"original")
+
+    def test_a_job_behind_a_link_works(self):
+        link(self.folder.parent / "Link", self.folder)
+        made = jobfile.save_covered(self.folder.parent / "Link", self.a["id"], self.a["current"], self.output(), "a.jpg")
+        self.assertEqual((made["covered"], self.names("covered")), ("covered/a.jpg", ["a.jpg"]))
 
     def test_many_tools_at_the_same_time(self):
         run = [threading.Thread(target=jobfile.save_new, args=(self.folder, self.a["id"], self.output("edited"), "f.jpg")) for _ in range(12)]

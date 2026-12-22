@@ -164,13 +164,21 @@ def resolve(folder, file):
     raise JobError("The job file names a file outside the job folder.")
 
 
+def work_folder(folder, area):
+    """Return edited/ or covered/. A link to another folder, such as originals/, is refused."""
+    path = Path(folder) / area
+    # Compare the real paths, because islink() does not find a Windows junction.
+    if os.path.normcase(os.path.realpath(path)) != os.path.normcase(os.path.join(os.path.realpath(folder), area)):
+        raise JobError(f"The {area} folder of this job is a link to another folder. Replace it with a regular folder.")
+    path.mkdir(exist_ok=True)
+    return path
+
+
 def temporary(folder, area, ext):
     """Return a new name for unfinished output. Give the finished file to one of the save functions."""
     if area not in WORK:
         raise ValueError(area)
-    folder = Path(folder) / area
-    folder.mkdir(exist_ok=True)
-    return folder / f".partial-{secrets.token_hex(8)}{ext}"
+    return work_folder(folder, area) / f".partial-{secrets.token_hex(8)}{ext}"
 
 
 def files_of(item):
@@ -190,10 +198,12 @@ def change_item(folder, item_id, current, change, temp=None, area=None, name=Non
     Files of the item in edited/ and covered/ that no item uses after the step are deleted.
     """
     folder = Path(folder)
-    before, result, made = set(), None, None
+    before, result, made, kept = set(), None, None, None
 
     def step(job):
-        nonlocal made, before, result
+        nonlocal made, before, result, kept
+        for work in WORK:
+            work_folder(folder, work)
         result = next((i for i in items(job) if i["id"] == item_id), None)
         if result is None or current not in (None, result.get("current")):
             raise JobError(CHANGED)
@@ -204,7 +214,13 @@ def change_item(folder, item_id, current, change, temp=None, area=None, name=Non
             others = set().union(*(files_of(i) for i in items_all(job) if i is not result))
             if again and own not in others:
                 file = own
-                replace(temp, folder / file)
+                # Keep the earlier output until job.json is written.
+                aside = folder / area / f".old-{secrets.token_hex(8)}{ext}"
+                with contextlib.suppress(FileNotFoundError):
+                    replace(folder / file, aside)
+                    kept = aside
+                os.rename(temp, folder / file)
+                made = folder / file
             else:
                 used = {n.casefold() for n in os.listdir(folder / area)}
                 used |= {Path(f).name.casefold() for f in others | before if f.startswith(area + "/")}
@@ -216,9 +232,14 @@ def change_item(folder, item_id, current, change, temp=None, area=None, name=Non
     try:
         job = update_job(folder, step)
     except BaseException:
-        if made:
+        if kept:
+            replace(kept, folder / own)
+        elif made:
             made.unlink(missing_ok=True)
         raise
+    if kept:
+        with contextlib.suppress(OSError):
+            kept.unlink()
     for file in before - set().union(*(files_of(i) for i in items_all(job))):
         with contextlib.suppress(OSError):
             (folder / file).unlink()
