@@ -97,6 +97,13 @@ class JobTests(unittest.TestCase):
         self.assertEqual((self.item()["status"], self.item()["covered"]), ("clear", None))
         self.assertEqual(self.names("covered"), [])
 
+    def test_a_replaced_video_is_not_marked_as_checked(self):
+        clip = self.open()
+        clip.path.write_bytes((self.folder / "originals/b.mov").read_bytes())
+        app.work("export", 32)
+        self.assertIn("The original video changed", app.job["message"])
+        self.assertEqual(self.item()["status"], "new")
+
     def test_a_video_of_a_job_from_the_file_dialog_belongs_to_the_job(self):
         path = str(self.folder / "originals/b.mov")
         with patch.object(app.app.state, "job", None), patch.object(

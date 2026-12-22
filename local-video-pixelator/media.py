@@ -226,6 +226,14 @@ class Clip:
         s = self.path.stat()
         return s.st_size, s.st_mtime_ns, s.st_ino
 
+    def check_source(self):
+        """Stop if the file is not the one that was scanned."""
+        if self.signature() != self.stamp:
+            raise Notice(
+                "Original changed. Scan again.",
+                "The original video changed. Open it again and review your edits.",
+            )
+
     @property
     def turns(self):
         return rotation(video(self.info))
@@ -1279,11 +1287,7 @@ def export(clip, block, stop, progress, folder=None, publish=None):
     """
     clip.diagnostic = {}
     clip.repair_status = {}
-    if clip.signature() != clip.stamp:
-        raise Notice(
-            "Original changed. Scan again.",
-            "The original video changed. Open it again and review your edits.",
-        )
+    clip.check_source()
     # Normalize the parent first, including Windows short path aliases.
     folder = folder or clip.path.parent.resolve(strict=True) / "pixelated"
     if (

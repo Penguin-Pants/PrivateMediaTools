@@ -264,6 +264,7 @@ def chosen_job(path):
 def save_job(clip, block, progress):
     """Save the copy in the job. Without a box, only mark the video as checked. Returns the message."""
     if not clip.has_edits():
+        clip.check_source()
         jobfile.set_clear(*clip.job)
         return "Marked as checked in the job. All faces remain visible, so there is no covered copy."
     export(
