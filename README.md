@@ -9,7 +9,7 @@ Media tools that run on your own computer. Your photos and videos are not upload
 | [local-video-pixelator](local-video-pixelator/README.md) | Find, review and pixelate faces in MP4 and MOV videos | Windows app or `python app.py` |
 | [bulk-speed-pixelator](bulk-speed-pixelator/README.md) | Pixelate faces in a folder of photos | Open `bulk-speed-pixelator.pyw` |
 | [frame-extractor](frame-extractor/README.md) | Extract still frames from a video | Open `index.html` |
-| [bgremover](bgremover/README.md) | Remove the background from an image | Open `bgremover-standalone.html` or use the CLI |
+| [bgremover](bgremover/README.md) | Remove the background from an image | Open `Start BGremover.cmd` or run `npm start` |
 | [red-light-corrector](red-light-corrector/README.md) | Correct photos and videos taken under red light | Build, then open the packaged `index.html` |
 
 Each tool is independent. Run its commands from its own folder. The README in each folder gives the setup, use and network details.

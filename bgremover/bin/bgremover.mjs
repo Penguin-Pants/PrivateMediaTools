@@ -1,19 +1,10 @@
 #!/usr/bin/env node
-import { pipeline } from "@huggingface/transformers";
 import { access, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { MODEL_ID, normalizeColor } from "../web/shared.mjs";
+import { loadModel, removeBackground, requireModel, withTimeout } from "../lib/remover.mjs";
+import { normalizeColor } from "../web/shared.mjs";
 
 const MKDIR_TIMEOUT_MS = 10_000;
-const MODEL_LOAD_TIMEOUT_MS = 120_000;
-const INFERENCE_TIMEOUT_MS = 60_000;
-
-function withTimeout(promise, ms, label) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out`)), ms)),
-  ]);
-}
 
 function printUsage() {
   console.log(`bgremover - remove image backgrounds locally. Nothing is uploaded.
@@ -30,7 +21,7 @@ Examples:
   bgremover photo.jpg
   bgremover a.jpg b.png --bg white --out ./cut
 
-The first run downloads the full-precision model to ~/.cache/huggingface (a few hundred megabytes) and reuses it after that.`);
+Run "npm run setup" one time first. After that, no network connection is necessary.`);
 }
 
 function requireValue(argv, i, flag) {
@@ -94,14 +85,6 @@ function computeOutputs(inputs, outDir) {
   return outputs;
 }
 
-function logProgress(info) {
-  if (info.status === "progress" && info.file) {
-    process.stdout.write(`\rdownloading model: ${info.file} ${info.progress.toFixed(0)}%   `);
-  } else if (info.status === "ready") {
-    process.stdout.write("\n");
-  }
-}
-
 async function main() {
   let parsed;
   try {
@@ -136,16 +119,12 @@ async function main() {
     await withTimeout(mkdir(outDir, { recursive: true }), MKDIR_TIMEOUT_MS, `creating ${outDir}`);
   }
 
-  let segmenter;
   try {
-    segmenter = await withTimeout(
-      pipeline("background-removal", MODEL_ID, { device: "cpu", progress_callback: logProgress }),
-      MODEL_LOAD_TIMEOUT_MS,
-      "loading model",
-    );
+    await requireModel();
+    await loadModel();
   } catch (err) {
-    console.error(`\nfailed to load model: ${err.message}`);
-    // process.exit: a timed-out load may still be downloading in the background.
+    console.error(`failed to load model: ${err.message}`);
+    // process.exit: a timed-out load may still be running in the background.
     process.exit(1);
   }
 
@@ -156,7 +135,7 @@ async function main() {
     const start = performance.now();
     try {
       await access(input);
-      const cutout = await withTimeout(segmenter(input), INFERENCE_TIMEOUT_MS, "processing");
+      const cutout = await removeBackground(input);
       if (bgColor) {
         await cutout.toSharp().flatten({ background: bgColor }).png().toFile(outPath);
       } else {
