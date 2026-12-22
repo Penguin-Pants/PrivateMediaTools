@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy
 import piexif
 import pillow_heif
-from PIL import Image, ImageCms
+from PIL import Image, ImageCms, ImageDraw
 from PIL.PngImagePlugin import PngInfo
 
 pillow_heif.register_heif_opener()
@@ -39,6 +39,22 @@ def noise(w, h, rng, mode="RGB"):
     if mode == "RGBA":
         arr[..., 3] = 128
     return Image.fromarray(arr, mode)
+
+
+def cartoon():
+    """A synthetic portrait for exercising the actual offline detector."""
+    im = Image.new("RGB", (320, 260), "#9ac1d1")
+    d = ImageDraw.Draw(im)
+    d.ellipse((75, 15, 245, 243), "#62403a")
+    d.ellipse((84, 35, 236, 240), "#f4bd90")
+    for x in (128, 192):
+        d.arc((x-20, 86, x+20, 102), 180, 360, "#532c22", 4)
+        d.ellipse((x-16, 100, x+16, 116), "white")
+        d.ellipse((x-8, 100, x+8, 116), "#392928")
+        d.ellipse((x-5, 102, x-1, 106), "white")
+    d.line((160, 120, 151, 154, 165, 155), "#b77658", 3)
+    d.arc((125, 155, 195, 198), 10, 170, "#812f31", 6)
+    return im
 
 
 def add_face(im, x=0, y=0):

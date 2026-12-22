@@ -30,6 +30,7 @@ import piexif  # noqa: E402
 import pillow_heif  # noqa: E402
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
 
+import face_detection
 import heic_grid
 import make_fixtures as fx  # noqa: E402
 import pixelator_server as ps  # noqa: E402
@@ -64,6 +65,35 @@ def luminance_std(im, box):
 
 def footprint_has(mask, by, bx, fh, fw):
     return bool(mask[by * fh:(by + 1) * fh, bx * fw:(bx + 1) * fw].any())
+
+
+class DetectionTest(unittest.TestCase):
+    def test_multiple_faces_and_letterbox(self):
+        image = Image.new("RGB", (640, 260))
+        for x in (0, 320):
+            image.paste(fx.cartoon(), (x, 0))
+        with mock.patch("socket.socket.connect", side_effect=AssertionError("network")):
+            boxes = sorted(face_detection.detect(image, 200))
+        self.assertEqual(len(boxes), 2)
+        for (x, y, w, h), center in zip(boxes, (160, 480)):
+            self.assertTrue(0 <= x < center < x+w <= 640)
+            self.assertTrue(0 <= y < 130 < y+h <= 260)
+        self.assertEqual(len(face_detection.detect(image, 1)), 1)
+        self.assertEqual(face_detection.detect(Image.new("RGB", (320, 260)), 200), [])
+
+    def test_upright_preview_and_manual_fallback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            photo = Path(folder) / "turned.jpg"
+            fx.cartoon().transpose(Image.Transpose.ROTATE_90).save(photo, exif=fx.phone_exif())
+            result = {}
+            ps.display_png(photo, result)
+            self.assertEqual(len(result["faces"]), 1)
+            with mock.patch("face_detection.detect", side_effect=ImportError) as detect:
+                ps.display_png(photo)
+                detect.assert_not_called()
+                preview = ps.display_png(photo, result)
+                self.assertIsNone(result["faces"])
+                self.assertEqual(Image.open(io.BytesIO(preview)).size, (320, 260))
 
 
 class ServerCoreTest(unittest.TestCase):

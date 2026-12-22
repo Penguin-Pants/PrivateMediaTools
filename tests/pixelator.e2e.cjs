@@ -228,6 +228,47 @@ async function main() {
     await ready("2 / 6");
     check(copies() === done, "new session does not rewrite an earlier copy without boxes");
 
+    // Real local inference. No photo is written just by preloading or going back.
+    execFileSync(PY, ["-c", "from make_fixtures import cartoon; import sys; cartoon().save(sys.argv[1])",
+      src("face1.png")], { cwd: path.join(ROOT, "tests") });
+    fs.copyFileSync(src("face1.png"), src("face2.png"));
+    await page.reload();
+    const start = requests.length;
+    await page.click("#openBtn");
+    await ready("1 / 8");
+    await page.waitForFunction(() => S.cache.get(1)?.bitmap != null);
+    const previews = () => requests.slice(start).filter(u => u.includes("/api/image?"));
+    check(previews().length === 2 && previews().every(u => u.includes("faces=1")),
+      "only the current and next photos request local detection");
+    check((await text("#info")).startsWith("1 box") && !fs.existsSync(out("face1.png")) &&
+      !fs.existsSync(out("face2.png")), "suggestions appear without writing either photo");
+    await page.keyboard.press("ArrowRight");
+    await ready("2 / 8");
+    check(fs.existsSync(out("face1.png")) && sha(out("face1.png")) !== sha(src("face1.png")),
+      "Right Arrow accepts a suggestion without a manual drawing");
+    check(previews().filter(u => u.includes("face2.png")).length === 1 &&
+      (await text("#info")).startsWith("1 box"), "next suggestion reused from prefetch");
+    const box = () => page.evaluate(() => boxes()[0]);
+    const initial = await box();
+    await drag(320, 260, 160, 130, 170, 130);
+    const moved = await box();
+    check(moved.x > initial.x && moved.w === initial.w, "drag inside moves a suggestion");
+    await drag(320, 260, moved.x, moved.y, moved.x + 25, moved.y + 25);
+    check((await box()).w < moved.w, "drag a corner resizes the suggestion");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowRight");
+    await ready("3 / 8");
+    await page.keyboard.press("ArrowLeft");
+    await ready("2 / 8");
+    check(!fs.existsSync(out("face2.png")) && !(await box()), "rejected suggestions stay cleared on return");
+    await page.reload();
+    await page.uncheck("#autoFaces");
+    await page.click("#openBtn");
+    await ready("1 / 8");
+    await page.keyboard.press("ArrowRight");
+    await ready("2 / 8");
+    check(!(await box()), "manual mode skips face suggestions");
+
     // 10. Privacy and errors.
     const foreign = requests.filter((u) => !u.startsWith(origin));
     check(foreign.length === 0, `no requests outside ${origin} (${foreign.join(", ") || "none"})`);

@@ -3,16 +3,16 @@
 - Name: Bulk Speed Pixelator
 - Purpose and users: One person pixelates faces in a folder of photos, one photo at a time, with the keyboard and mouse. Edited copies are saved to a `pixelated` subfolder with the same file names and format. Originals are never written.
 - Tier and rationale: Unassigned (owner to confirm). Risk: low; originals are read only and copies go to a subfolder.
-- Status and current focus: Python launcher with HEIC support (plan 11).
-- Scope / non-goals: Manual boxes only. No face detection, no upload, no network calls beyond 127.0.0.1, no subfolder input, no overwrite of originals.
-- Stack and runtime versions: Python 3.10+ with Pillow 13.0.0, pillow-heif 1.9.0, piexif 1.1.3, jpeglib 1.0.2 and numpy (`requirements.txt`). The UI is one HTML page with inline CSS and JavaScript, served by the Python server.
+- Status and current focus: Local face suggestions with one-photo lookahead (D-022).
+- Scope / non-goals: Local face suggestions and manual editing. No upload, no network calls beyond 127.0.0.1, no subfolder input, no overwrite of originals.
+- Stack and runtime versions: Python 3.10+ with Pillow 13.0.0, pillow-heif 1.9.0, piexif 1.1.3, jpeglib 1.0.2, numpy and ai-edge-litert 2.4.1 (`requirements.txt`). The UI is one HTML page with inline CSS and JavaScript, served by the Python server.
 - Install, run, test, lint, typecheck, build commands:
   - Install: `python -m pip install -r requirements.txt`.
   - Run: double-click `bulk-speed-pixelator.pyw`, or `python pixelator_server.py` (`--no-browser`, `--port`, `--pick PATH`, `--idle-exit SECONDS`).
   - Test: `python -m unittest tests.test_pixelator_server`.
   - Test: `node tests/pixelator.e2e.cjs [screenshot.png]` (needs Node and Playwright with Chromium; uses `.venv/bin/python` or `PYTHON`).
   - Lint, typecheck, build: none.
-- Key paths and source precedence: `bulk-speed-pixelator.pyw` (start point), `pixelator_server.py` (server, pixelation, file writing), `bulk-speed-pixelator-index.html` (UI), `requirements.txt`, `tests/make_fixtures.py` (synthetic photos), `tests/inspect_output.py` (e2e helper), `tests/test_pixelator_server.py`, `tests/pixelator.e2e.cjs`. Decisions: `docs/decision-log.md`. Plan: `docs/plans/11-python-launcher.md`.
+- Key paths and source precedence: `bulk-speed-pixelator.pyw` (start point), `pixelator_server.py` (server, pixelation, file writing), `face_detection.py` (offline inference using the bundled model in `models/`), `bulk-speed-pixelator-index.html` (UI), `requirements.txt`, `tests/make_fixtures.py` (synthetic photos), `tests/inspect_output.py` (e2e helper), `tests/test_pixelator_server.py`, `tests/pixelator.e2e.cjs`. Decisions: `docs/decision-log.md`. Plan: `docs/plans/11-python-launcher.md`.
 - Environment variable names (never values): `PYTHON` (tests only).
 - Reference implementations and known gotchas:
   - Boxes are in upright image pixels. Block size = longest box side / N (N defaults to 12). The server pixelates the original pixels (D-015).
