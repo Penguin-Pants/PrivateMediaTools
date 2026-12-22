@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jobfile  # noqa: E402
 import jobs  # noqa: E402
 
 JPEG = b"\xff\xd8\xff\xe0" + b"photo" * 50
@@ -206,7 +207,7 @@ class JobFileTests(Case):
         jobs.update_job(self.folder, lambda job: job.update(name="Changed"))
         self.assertEqual(jobs.read_job(self.folder)["name"], "Changed")
         lock.write_text("active tool")
-        with mock.patch.object(jobs, "LOCK_WAIT", 0.2), self.assertRaisesRegex(jobs.JobError, "Another tool"):
+        with mock.patch.object(jobfile, "LOCK_WAIT", 0.2), self.assertRaisesRegex(jobs.JobError, "Another tool"):
             jobs.update_job(self.folder, lambda job: None)
         self.assertEqual(lock.read_text(), "active tool")
 

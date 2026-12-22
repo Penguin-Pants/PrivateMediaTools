@@ -1,9 +1,9 @@
-"""Keep each tool's copy of the shared theme and fonts equal to design/.
+"""Keep the copies of shared files in each tool equal: the theme and fonts from design/, and the job code from job-format/.
 
 python3 scripts/sync-design.py           updates every copy
 python3 scripts/sync-design.py --check   fails if a copy differs (used in CI)
 
-To add a tool, add one line to FOLDERS or INLINE and run the script.
+To add a tool, add one line to FOLDERS, INLINE or FILES and run the script.
 """
 
 import base64
@@ -24,6 +24,14 @@ FOLDERS = [
 INLINE = [
     "frame-extractor/index.html",
 ]
+# Exact copies of one file.
+FILES = {
+    "launcher/jobfile.py": "job-format/jobfile.py",
+    "local-video-pixelator/jobfile.py": "job-format/jobfile.py",
+    "bulk-speed-pixelator/jobfile.py": "job-format/jobfile.py",
+    "bgremover/lib/jobfile.mjs": "job-format/jobfile.mjs",
+    "red-light-corrector/video/jobfile.mjs": "job-format/jobfile.mjs",
+}
 START = "/* design/theme.css: start */\n"
 END = "/* design/theme.css: end */"
 
@@ -74,15 +82,24 @@ def sync(root, folders, pages, check):
     return changed
 
 
+def sync_files(root, files, check):
+    changed = [name for name, origin in files.items()
+               if not (root / name).is_file() or (root / name).read_bytes() != (root / origin).read_bytes()]
+    if not check:
+        for name in changed:
+            (root / name).write_bytes((root / files[name]).read_bytes())
+    return changed
+
+
 def main(args):
     if args not in ([], ["--check"]):
         sys.exit(__doc__)
-    changed = sync(ROOT, FOLDERS, INLINE, bool(args))
+    changed = sync(ROOT, FOLDERS, INLINE, bool(args)) + sync_files(ROOT, FILES, bool(args))
     for name in changed:
-        print(("Differs from design/: " if args else "Updated: ") + name)
+        print(("Differs: " if args else "Updated: ") + name)
     if args and changed:
-        sys.exit("Change design/ only, then run: python3 scripts/sync-design.py")
-    print(f"{len(FOLDERS) + len(INLINE)} copies equal design/.")
+        sys.exit("Change design/ and job-format/ only, then run: python3 scripts/sync-design.py")
+    print(f"{len(FOLDERS) + len(INLINE) + len(FILES)} copies are equal.")
 
 
 if __name__ == "__main__":

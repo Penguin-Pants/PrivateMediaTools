@@ -1,18 +1,15 @@
-"""Job folders: format, safe changes and the verified import. See docs/job-format.md."""
-import contextlib
+"""Job folders: the verified import. jobfile.py has the format and the safe changes."""
 import datetime
 import errno
 import hashlib
-import json
 import os
 import re
 import secrets
 import shutil
-import time
 from pathlib import Path
 
-FORMAT = "private-media-tools-job"
-VERSION = 1
+from jobfile import FORMAT, VERSION, JobError, free_name, new_item, read_job, update_job, write_json
+
 FOLDERS = ("originals", "edited", "covered", "share")
 KINDS = {".jpg": "photo", ".jpeg": "photo", ".png": "photo", ".heic": "photo", ".heif": "photo",
          ".mp4": "video", ".mov": "video"}
@@ -20,113 +17,11 @@ SYSTEM_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
 MOVIE_ATOMS = {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"}
 CHUNK = 4 * 1024 * 1024
 SPARE_SPACE = 200 * 1024 * 1024
-LOCK_STALE, LOCK_WAIT = 30, 40
 EPOCH_AS_FILETIME = 116_444_736_000_000_000  # 1970-01-01 in 100 ns units since 1601-01-01
-
-
-class JobError(Exception):
-    """A problem with a message for the user."""
 
 
 class Cancelled(Exception):
     pass
-
-
-# ---------- job.json ----------
-
-def replace(source, target):
-    """Rename over target. On Windows this fails while another program reads target."""
-    deadline = time.monotonic() + 2
-    while True:
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(0.05)
-
-
-def write_json(path, value, check=lambda: None):
-    temp = path.with_name(f".{path.name}-{secrets.token_hex(6)}")
-    try:
-        with open(temp, "x", encoding="utf-8", newline="\n") as file:
-            json.dump(value, file, indent=1)
-            file.flush()
-            os.fsync(file.fileno())
-        check()
-        replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-def read_job(folder):
-    try:
-        job = json.loads((Path(folder) / "job.json").read_text(encoding="utf-8"))
-        if job["format"] != FORMAT:
-            raise ValueError
-        version, items = job["version"], job["items"]
-        if not isinstance(version, int) or not isinstance(items, list):
-            raise ValueError
-    except OSError as err:
-        raise JobError("The job file could not be read.") from err
-    except (ValueError, KeyError, TypeError) as err:
-        raise JobError("The job file is damaged.") from err
-    if version > VERSION:
-        raise JobError("A newer version of Private Media Tools made this job. Update the tools.")
-    return job
-
-
-@contextlib.contextmanager
-def locked(folder):
-    """Hold job.lock. Yields a function that fails if another program took the lock."""
-    path = Path(folder) / "job.lock"
-    owner = secrets.token_hex(16)
-    deadline = time.monotonic() + LOCK_WAIT
-    while True:
-        try:
-            with open(path, "x", encoding="ascii") as file:
-                file.write(owner)
-            break
-        except (FileExistsError, PermissionError) as err:  # Windows: PermissionError during a delete
-            if time.monotonic() > deadline:
-                raise JobError("Another tool is changing this job. Try again.") from err
-            with contextlib.suppress(OSError):
-                if time.time() - path.stat().st_mtime > LOCK_STALE:
-                    path.unlink()
-                    continue
-            time.sleep(0.05)
-
-    def owned():
-        try:
-            return path.read_text(encoding="ascii") == owner
-        except OSError:
-            return False
-
-    def check():
-        if not owned():
-            raise JobError("Another tool changed this job. Try again.")
-
-    try:
-        yield check
-    finally:
-        if owned():
-            with contextlib.suppress(OSError):
-                path.unlink()
-
-
-def update_job(folder, change):
-    """Read job.json, call change(job) and write the result, safe against other tools."""
-    with locked(folder) as check:
-        job = read_job(folder)
-        change(job)
-        write_json(Path(folder) / "job.json", job, check)
-        return job
-
-
-def new_item(kind, current, original=None, made_from=None):
-    return {"id": secrets.token_hex(6), "kind": kind, "original": original, "made_from": made_from,
-            "current": current, "covered": None, "selected": True, "status": "new", "boxes": None}
 
 
 # ---------- Names and sources ----------
@@ -143,17 +38,6 @@ def job_name(value):
     if re.match(r"(con|prn|aux|nul|com\d|lpt\d)(\.|$)", name, re.IGNORECASE):
         raise JobError("Windows reserves this name. Use a different job name.")
     return name
-
-
-def free_name(name, used):
-    """Return name, or name with a number if it is in use. Windows ignores case."""
-    stem, ext = os.path.splitext(name)
-    number, result = 1, name
-    while result.casefold() in used:
-        number += 1
-        result = f"{stem} ({number}){ext}"
-    used.add(result.casefold())
-    return result
 
 
 def content_error(path, ext):

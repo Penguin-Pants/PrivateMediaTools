@@ -1,0 +1,127 @@
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jobfile  # noqa: E402
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name) / "Party"
+        for name in ("originals", "edited", "covered"):
+            (self.folder / name).mkdir(parents=True)
+        self.a, self.b = (jobfile.new_item("photo", f"originals/{n}.jpg", {"file": f"originals/{n}.jpg"}) for n in "ab")
+        for item in (self.a, self.b):
+            (self.folder / item["current"]).write_bytes(b"original")
+        self.write([self.a, self.b])
+
+    def write(self, items, **extra):
+        job = {"format": jobfile.FORMAT, "version": 1, "name": "Party", "state": "ready", "items": items, "later": {"x": 1}, **extra}
+        (self.folder / "job.json").write_text(json.dumps(job))
+
+    def output(self, area="covered", data=b"output"):
+        path = jobfile.temporary(self.folder, area, ".jpg")
+        path.write_bytes(data)
+        return path
+
+    def item(self, item):
+        return next(i for i in jobfile.read_job(self.folder)["items"] if i["id"] == item["id"])
+
+    def names(self, area):
+        return sorted(p.name for p in (self.folder / area).iterdir())
+
+
+class SaveTests(Case):
+    def test_covered_copy(self):
+        made = jobfile.save_covered(self.folder, self.a["id"], self.a["current"], self.output(), "a.jpg")
+        self.assertEqual((made["covered"], made["status"]), ("covered/a.jpg", "covered"))
+        self.assertEqual(self.item(self.a), made)
+        self.assertEqual(jobfile.read_job(self.folder)["later"], {"x": 1})
+        self.assertEqual(self.names("originals"), ["a.jpg", "b.jpg"])
+
+    def test_second_save_replaces_only_the_file_of_the_same_item(self):
+        save = lambda item, data: jobfile.save_covered(self.folder, item["id"], item["current"], self.output(data=data), "A.jpg")  # noqa: E731
+        save(self.a, b"1")
+        self.assertEqual(save(self.b, b"2")["covered"], "covered/A (2).jpg")
+        self.assertEqual(save(self.a, b"3")["covered"], "covered/A.jpg")
+        self.assertEqual(save(self.b, b"4")["covered"], "covered/A (2).jpg")
+        self.assertEqual([(self.folder / "covered" / n).read_bytes() for n in self.names("covered")], [b"4", b"3"])
+
+    def test_a_file_of_the_user_is_not_replaced(self):
+        (self.folder / "covered/a.jpg").write_bytes(b"mine")
+        made = jobfile.save_covered(self.folder, self.a["id"], self.a["current"], self.output(), "a.jpg")
+        self.assertEqual(made["covered"], "covered/a (2).jpg")
+        self.assertEqual((self.folder / "covered/a.jpg").read_bytes(), b"mine")
+
+    def test_clear_deletes_the_old_covered_copy(self):
+        jobfile.save_covered(self.folder, self.a["id"], self.a["current"], self.output(), "a.jpg")
+        made = jobfile.set_clear(self.folder, self.a["id"], self.a["current"])
+        self.assertEqual((made["covered"], made["status"], self.names("covered")), (None, "clear", []))
+
+    def test_cleanup_never_leaves_the_work_folders(self):
+        for path in ("originals/b.jpg", "covered/../originals/b.jpg", "../out.jpg"):
+            self.write([{**self.a, "covered": path}])
+            jobfile.set_clear(self.folder, self.a["id"], self.a["current"])
+        self.assertTrue((self.folder / "originals/b.jpg").exists())
+
+    def test_frame_becomes_an_item(self):
+        for expected in ("edited/f.jpg", "edited/f (2).jpg"):
+            made = jobfile.save_new(self.folder, self.a["id"], self.output("edited"), "f.jpg")
+            self.assertEqual((made["made_from"], made["original"], made["current"]), (self.a["id"], None, expected))
+            self.assertEqual(self.item(made), made)
+
+    def test_another_tool_changed_the_file(self):
+        temp = self.output()
+        with self.assertRaisesRegex(jobfile.JobError, "Another tool"):
+            jobfile.save_covered(self.folder, self.a["id"], "edited/old.jpg", temp, "a.jpg")
+        self.assertTrue(temp.exists())
+        self.assertEqual(self.item(self.a)["status"], "new")
+
+    def test_failed_write_leaves_no_output(self):
+        temp = self.output()
+        with mock.patch.object(jobfile, "write_json", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+            jobfile.save_covered(self.folder, self.a["id"], self.a["current"], temp, "a.jpg")
+        self.assertEqual((self.names("covered"), self.item(self.a)["covered"]), ([], None))
+
+    def test_many_tools_at_the_same_time(self):
+        run = [threading.Thread(target=jobfile.save_new, args=(self.folder, self.a["id"], self.output("edited"), "f.jpg")) for _ in range(12)]
+        for thread in run:
+            thread.start()
+        for thread in run:
+            thread.join()
+        self.assertEqual(len({i["current"] for i in jobfile.read_job(self.folder)["items"]}), 14)
+        self.assertEqual(len(self.names("edited")), 12)
+
+
+class ReadTests(Case):
+    def test_paths_stay_in_the_job(self):
+        self.assertEqual(jobfile.resolve(self.folder, "originals/a.jpg"), Path(os.path.realpath(self.folder / "originals/a.jpg")))
+        for bad in ("../x", "/etc/passwd", "C:/x", "originals\\a.jpg", "", None, ".", "a/../../x"):
+            with self.subTest(bad), self.assertRaises(jobfile.JobError):
+                jobfile.resolve(self.folder, bad)
+
+    def test_only_ready_jobs_and_selected_items(self):
+        self.a["selected"] = False
+        self.write([self.a, self.b, "broken"])
+        self.assertEqual([i["id"] for i in jobfile.items(jobfile.open_ready(self.folder), "photo")], [self.b["id"]])
+        self.write([], state="importing")
+        with self.assertRaisesRegex(jobfile.JobError, "did not finish"):
+            jobfile.open_ready(self.folder)
+
+    def test_environment(self):
+        with mock.patch.dict(os.environ, {jobfile.VARIABLE: ""}):
+            self.assertIsNone(jobfile.from_environment())
+        with mock.patch.dict(os.environ, {jobfile.VARIABLE: str(self.folder)}):
+            self.assertEqual(jobfile.from_environment(), self.folder)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,7 @@ on:
     paths: &paths
       - 'launcher/**'
       - 'design/**'
+      - 'job-format/**'
       - '.github/workflows/launcher.yml'
       # The launcher starts these files.
       - 'bgremover/**'
@@ -35,6 +36,11 @@ jobs:
           persist-credentials: false
       - name: Unit tests with the Python of the runner
         run: python -m unittest discover -s tests -v
+      - name: Shared job code
+        working-directory: job-format
+        run: |
+          python -m unittest discover -s tests -v
+          node --test tests/jobfile.test.mjs
       - name: Page test
         shell: bash
         env:
