@@ -30,7 +30,6 @@ Video exports keep the metadata of the original. This includes GPS, camera, capt
 
 - The picture is stored upright, so the rotation flag is not set. Positions inside timed metadata tracks still refer to the original orientation.
 - Fields that describe the encoding, such as codec, size and bitrate, describe the new file.
-- The file date in Windows is the export date. The browser cannot set it. The capture dates inside the file are kept.
 
 Kept metadata can show where and when a video was made. Think about this before you share an export.
 
