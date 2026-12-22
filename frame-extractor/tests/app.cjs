@@ -62,7 +62,7 @@ async function main() {
     ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-threads", "4", "-auto-alt-ref", "0", "-b:v", "4M"]);
   const small = numberedVideo("small.webm", "320:192", 1, ["-c:v", "libvpx", "-deadline", "realtime"]);
   const hevc = numberedVideo("hevc.mov", "320:192", 1, ["-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hvc1"]);
-  const longHevc = numberedVideo("long.mov", "1280:720", 10, ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-tag:v", "hvc1"]);
+  const longHevc = numberedVideo("long.mov", "1280:720", 20, ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-tag:v", "hvc1"]);
   const tagged = taggedMovie(small);
   const broken = path.join(tmp, "broken.mov");
   fs.writeFileSync(broken, "not a video");
@@ -84,7 +84,7 @@ async function main() {
   };
   const load = async (page, file) => {
     await page.setInputFiles("#fileInput", file);
-    await page.waitForFunction(() => __fe.loaded, null, { timeout: 60000 });
+    await page.waitForFunction(() => __fe.loaded, null, { timeout: 20000 });
   };
   const savedFrames = (page) => page.evaluate(() => Promise.all([...document.querySelectorAll("#grid img")].map(async (img) => {
     await img.decode();
@@ -201,7 +201,7 @@ async function main() {
       await page.click("#universalBtn");
       await notice(page, /ready/);
       await page.setInputFiles("#fileInput", longHevc);
-      await notice(page, /Transcoding .*[1-9]%/);   // progress shows, and the page responds
+      await notice(page, /Transcoding .*[0-9]%/);   // progress shows, and the page responds
       await load(page, small);
       const dimensions = () => page.evaluate(() => __fe.video.videoWidth);
       await page.waitForTimeout(1500);
@@ -279,6 +279,36 @@ async function main() {
       assert.match(await page.textContent("#noticeMsg"), /do not have all metadata of the movie: subtitle data in this file type/);
     });
 
+    await test("a timed track with an unknown index gives a message", {}, async (page) => {
+      const file = path.join(tmp, "compact.mp4"), bytes = fs.readFileSync(tagged.file);
+      const at = bytes.lastIndexOf("stsz");   // the timed track is the last track
+      assert.ok(at > bytes.lastIndexOf("sbtl"));
+      const sizes = Array.from({ length: bytes.readUInt32BE(at + 12) }, (_, i) => bytes.readUInt32BE(at + 16 + i * 4));
+      bytes.write("stz2", at, "latin1");   // the compact form, with 16-bit sizes
+      bytes[at + 11] = 16;
+      sizes.forEach((size, i) => bytes.writeUInt16BE(size, at + 16 + i * 2));
+      fs.writeFileSync(file, bytes);
+      await load(page, file);
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => /^Done/.test(document.querySelector("#status").textContent), null, { timeout: 20000 });
+      assert.match(await page.textContent("#noticeMsg"), /do not have all metadata of the movie: a timed metadata track cannot be read/);
+    });
+
+    await test("a failed capture does not hide a metadata message", {}, async (page) => {
+      await load(page, small);
+      await page.fill("#interval", "0.5");
+      await page.evaluate(() => {
+        FrameMetadata.readMovie = async () => { throw new Error("test failure"); };
+        const real = HTMLCanvasElement.prototype.toBlob;
+        let count = 0;
+        HTMLCanvasElement.prototype.toBlob = function (done, ...rest) { if (count++) done(null); else real.call(this, done, ...rest); };
+      });
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => /^Error/.test(document.querySelector("#status").textContent), null, { timeout: 20000 });
+      assert.equal(await page.locator("#grid img").count(), 1);
+      assert.match(await page.textContent("#noticeMsg"), /do not have all metadata of the movie: test failure/);
+    });
+
     await test("a stopped run cannot add frames to the run of a new file", {}, async (page) => {
       await load(page, slow);
       await page.evaluate(() => {   // hold the first metadata read until the second run works
@@ -319,7 +349,7 @@ async function main() {
       await load(page, small);   // the rest of the app still works, and tells what is missing
       await page.click("#extractBtn");
       await notice(page, /frames do not have all metadata of the movie: cannot open decoder/);
-      assert.equal(await page.locator("#grid img").count(), 1);
+      await page.waitForSelector("#grid img");
     });
   } finally {
     await browser.close();

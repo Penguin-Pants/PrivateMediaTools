@@ -290,7 +290,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     // --- timed metadata: the sample that applies at the time of the frame ------
     function timedTrack(trak, movieScale) {
       const mdia = find(trak, "mdia"), hdlr = find(mdia, "hdlr"), table = find(mdia, "minf", "stbl");
-      if (!hdlr || !table) return null;
+      if (!hdlr || !table) throw new Error("no index");
       const handler = latin(hdlr.subarray(8, 12));
       if (/^(vide|soun|auxv|pict|hint)$/.test(handler)) return null;
       const mdhd = find(mdia, "mdhd"), tkhd = find(trak, "tkhd"), stsd = find(table, "stsd");
@@ -319,7 +319,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (!found) return null;
       }
       const stts = dv("stts"), stsc = dv("stsc"), stsz = dv("stsz"), co64 = dv("co64"), stco = co64 || dv("stco");
-      if (!stts || !stsc || !stsz || !stco) return null;
+      if (!stts || !stsc || !stsz || !stco) throw new Error("unknown index");   // for example a compact "stz2" table
       let sample = 0, clock = 0, hit = -1;
       for (let i = 0; i < stts.getUint32(4) && hit < 0; i++) {
         const n = stts.getUint32(8 + i * 8), delta = stts.getUint32(12 + i * 8);
@@ -375,7 +375,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         try {
           const track = timedTrack(trak.body, view(mvhd).getUint32(mvhd[0] ? 20 : 12));
           if (track) tracks.push(track);
-        } catch (e) { problem = "a timed metadata track is damaged"; }
+        } catch (e) { problem = "a timed metadata track cannot be read"; }
       }
       // A fragmented movie keeps its timed data in many small parts, not in one index.
       if (tracks.length && top.some((b) => b.type === "moof"))
@@ -499,8 +499,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       for (const track of movie.tracks) {
         let range = null;
         try { range = sampleRange(track, time); }
-        catch (e) { movie.problem = "a timed metadata track is damaged"; }
-        if (!range || range[1] > file.size) continue;   // this track has no data at this time
+        catch (e) { movie.problem = "a timed metadata track cannot be read"; }
+        if (!range) continue;   // this track has no data at this time
+        if (range[1] > file.size) { movie.problem = "a timed metadata track cannot be read"; continue; }
         const bytes = new Uint8Array(await file.slice(...range).arrayBuffer());
         timed.push(`track ${track.id} ${track.handler}/${track.format}: base64:${base64(bytes)}`);
       }
@@ -1110,17 +1111,21 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       progress.hidden = false; progress.value = 0; progress.max = times.length;
 
       const source = currentFile;
-      let movie = null, metadataError = "";
+      let movie = null;
+      // Never lose metadata without a message. Show it at once, because a later error can stop the run.
+      const warn = (problem) => {
+        if (problem && source === currentFile) notify("Some or all frames do not have all metadata of the movie: " + problem, true);
+      };
       setStatus("Reading the metadata of the movie…");
-      try { movie = await readMetadata(source); }
-      catch (e) { metadataError = (e && e.message) || String(e); }
+      try { movie = await readMetadata(source); warn(movie && movie.problem); }
+      catch (e) { warn((e && e.message) || String(e)); }
       for (let i = 0; i < times.length; i++) {
         // check before the seek and again after it, because both waits can be cancelled
         let blob = run.cancelled ? null : await captureFrameAt(times[i], mime, quality)
           .catch((e) => { if (!run.cancelled) throw e; });
         if (movie && !run.cancelled) {
-          try { blob = await FrameMetadata.embed(blob, movie, source, times[i], canvas.width, canvas.height); }
-          catch (e) { metadataError = (e && e.message) || String(e); }
+          try { blob = await FrameMetadata.embed(blob, movie, source, times[i], canvas.width, canvas.height); warn(movie.problem); }
+          catch (e) { warn((e && e.message) || String(e)); }
         }
         if (source !== currentFile) return [];   // another movie is loaded: this run must not touch the page
         if (run.cancelled) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
@@ -1138,10 +1143,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         // yield so the UI can paint (frames appear live as they're captured)
         await new Promise((r) => setTimeout(r, 0));
       }
-      // Never lose metadata without a message.
-      metadataError = metadataError || (movie && movie.problem);
-      if (metadataError && extractedFrames.length)
-        notify("Some or all frames do not have all metadata of the movie: " + metadataError, true);
       return extractedFrames;
     }
 
