@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Folders with an exact copy of theme.css and fonts/.
 FOLDERS = [
     "local-video-pixelator/design",
+    "red-light-corrector/design",
 ]
 # Pages with the theme and fonts inside the file, between the START and END lines.
 INLINE = [

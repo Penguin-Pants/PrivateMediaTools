@@ -240,7 +240,7 @@ class ToolTests(unittest.TestCase):
     def red_light(self):
         folder = self.repo / "red-light-corrector"
         dist = folder / "dist/red-light-corrector"
-        for part in ("src", "video", "packaging"):
+        for part in ("src", "video", "packaging", "design/fonts"):
             (folder / part).mkdir(parents=True)
         (folder / "src/app.js").write_text("")
         dist.mkdir(parents=True)
@@ -252,6 +252,11 @@ class ToolTests(unittest.TestCase):
         folder, dist = self.red_light()
         os.utime(folder / "src/app.js", (1000, 1000))
         self.assertTrue(tools.red_light_is_current(folder))
+        theme = folder / "design/theme.css"
+        theme.write_text("")
+        os.utime(theme, (4000000000, 4000000000))
+        self.assertFalse(tools.red_light_is_current(folder))
+        theme.unlink()
         os.utime(dist / "SHA256SUMS.txt", (500, 500))
         self.assertFalse(tools.red_light_is_current(folder))
 

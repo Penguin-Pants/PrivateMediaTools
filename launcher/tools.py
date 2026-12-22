@@ -109,7 +109,7 @@ def red_light_is_current(folder):
     built = folder / "dist/red-light-corrector/SHA256SUMS.txt"
     if not built.is_file():
         return False
-    sources = [p for part in ("src", "video", "packaging") for p in (folder / part).iterdir()]
+    sources = [p for part in ("src", "video", "packaging", "design", "design/fonts") for p in (folder / part).iterdir()]
     sources += [p for p in folder.iterdir() if p.is_file()]
     return all(p.stat().st_mtime <= built.stat().st_mtime for p in sources)
 
