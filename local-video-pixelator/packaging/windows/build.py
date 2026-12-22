@@ -169,6 +169,7 @@ def build():
         ]:
             shutil.copy2(ROOT / path, dest)
         shutil.copytree(ROOT / "models", dest / "models")
+        shutil.copytree(ROOT / "design", dest / "design")
         archive = DIST / "Local-Video-Pixelator-Windows-x64.zip"
         with zipfile.ZipFile(
             archive, "w", zipfile.ZIP_DEFLATED, compresslevel=3

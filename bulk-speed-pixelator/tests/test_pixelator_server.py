@@ -622,6 +622,11 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
         self.assertIn(b"Bulk Speed Pixelator", body)
         self.assertEqual(self.request("GET", "/keep_dates.py")[0], 404)
+        status, headers, _ = self.request("GET", "/design/theme.css")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/css; charset=utf-8"))
+        status, headers, font = self.request("GET", "/design/fonts/inter-latin-wght-normal.woff2")
+        self.assertEqual((status, headers["Content-Type"], font[:4]), (200, "font/woff2", b"wOF2"))
+        self.assertEqual(self.request("GET", "/design/../pixelator_server.py")[0], 404)
 
     def test_stale_session_rejected(self):
         first = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])["session"]

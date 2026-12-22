@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="logo-title logo-description">
+<title id="logo-title">Private Media Tools</title>
+<desc id="logo-description">Private Media Tools in SSS brand typography, with a photograph, video and lock icon and the original winged SSS emblem at bottom right.</desc>
+<rect width="1200" height="360" rx="24" fill="#151019"/>
+<rect x="1" y="1" width="1198" height="358" rx="23" fill="none" stroke="#493D4C" stroke-width="2"/>
+<!-- Media symbol: overlapping photograph and video, secured by a closed lock. -->
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <rect x="64" y="66" width="198" height="145" rx="14" fill="#241D29" stroke="#E82D87" stroke-width="8"/>
+ <circle cx="115" cy="111" r="13" fill="#D9A54B"/>
+ <path d="M75 186 L126 139 L158 169 L193 131 L251 190" stroke="#FFF0DD" stroke-width="7"/>
+ <rect x="107" y="130" width="202" height="146" rx="15" fill="#151019" stroke="#FFF0DD" stroke-width="8"/>
+ <path d="M185 163 L185 242 L246 203 Z" fill="#E82D87" stroke="none"/>
+ <circle cx="285" cy="264" r="47" fill="#151019"/>
+ <circle cx="285" cy="264" r="39" fill="#E82D87"/>
+ <path d="M273 256 V246 A12 12 0 0 1 297 246 V256" stroke="#151019" stroke-width="6"/>
+ <rect x="268" y="254" width="34" height="27" rx="5" fill="#151019"/>
+ <circle cx="285" cy="266" r="4" fill="#FFF0DD"/>
+</g>
+<path d="M355 67 V294" stroke="#493D4C" stroke-width="2"/>
+<g fill="#FFF0DD" transform="translate(393.925 154.000) scale(0.052243 -0.052243)"><path transform="translate(0 0)" d="M78 0V1760H543Q689 1760 774.5 1695.0Q860 1630 897.0 1510.0Q934 1390 934 1224Q934 1064 903.0 945.5Q872 827 792.5 762.0Q713 697 567 697H424V0ZM424 1013H444Q542 1013 564.0 1068.0Q586 1123 586 1230Q586 1330 564.5 1384.5Q543 1439 463 1439H424Z"/><path transform="translate(991 0)" d="M78 0V1760H618Q753 1760 822.0 1698.5Q891 1637 914.5 1526.5Q938 1416 938 1267Q938 1123 901.5 1037.0Q865 951 764 918Q847 901 880.5 835.5Q914 770 914 666V0H567V689Q567 766 535.5 784.5Q504 803 434 803V0ZM436 1108H521Q594 1108 594 1267Q594 1370 578.0 1402.0Q562 1434 518 1434H436Z"/><path transform="translate(1991 0)" d="M62 0V1760H402V0Z"/><path transform="translate(2479 0)" d="M240 0 23 1761H358L487 563L602 1761H937L720 0Z"/><path transform="translate(3464 0)" d="M30 0 200 1760H797L964 0H631L606 284H394L372 0ZM419 565H579L502 1460H486Z"/><path transform="translate(4482 0)" d="M229 0V1422H20V1760H790V1422H581V0Z"/><path transform="translate(5316 0)" d="M78 0V1760H782V1420H436V1077H768V746H436V343H805V0Z"/></g>
+<g fill="#E82D87" transform="translate(393.517 273.080) scale(0.057478 -0.057478)"><path transform="translate(0 0)" d="M78 0V1760H614L762 687L909 1760H1450V0H1128V1268L926 0H610L396 1268V0Z"/><path transform="translate(1552 0)" d="M78 0V1760H782V1420H436V1077H768V746H436V343H805V0Z"/><path transform="translate(2419 0)" d="M78 0V1760H562Q752 1760 848.0 1654.5Q944 1549 944 1346V522Q944 272 856.5 136.0Q769 0 550 0ZM432 311H493Q590 311 590 405V1313Q590 1401 566.5 1426.5Q543 1452 471 1452H432Z"/><path transform="translate(3453 0)" d="M62 0V1760H402V0Z"/><path transform="translate(3941 0)" d="M30 0 200 1760H797L964 0H631L606 284H394L372 0ZM419 565H579L502 1460H486Z"/><path transform="translate(5463 0)" d="M229 0V1422H20V1760H790V1422H581V0Z"/><path transform="translate(6297 0)" d="M498 -16Q287 -16 175.5 111.5Q64 239 64 480V1316Q64 1542 174.5 1659.0Q285 1776 498 1776Q711 1776 821.5 1659.0Q932 1542 932 1316V480Q932 239 820.5 111.5Q709 -16 498 -16ZM501 308Q581 308 581 463V1322Q581 1452 503 1452Q415 1452 415 1319V461Q415 379 435.0 343.5Q455 308 501 308Z"/><path transform="translate(7317 0)" d="M498 -16Q287 -16 175.5 111.5Q64 239 64 480V1316Q64 1542 174.5 1659.0Q285 1776 498 1776Q711 1776 821.5 1659.0Q932 1542 932 1316V480Q932 239 820.5 111.5Q709 -16 498 -16ZM501 308Q581 308 581 463V1322Q581 1452 503 1452Q415 1452 415 1319V461Q415 379 435.0 343.5Q455 308 501 308Z"/><path transform="translate(8337 0)" d="M78 0V1760H430V300H792V0Z"/><path transform="translate(9175 0)" d="M496 -16Q255 -16 148.5 104.0Q42 224 42 486V658H390V438Q390 377 408.5 342.5Q427 308 473 308Q521 308 539.5 336.0Q558 364 558 428Q558 509 542.0 563.5Q526 618 486.5 667.5Q447 717 377 783L219 933Q42 1100 42 1315Q42 1540 146.5 1658.0Q251 1776 449 1776Q691 1776 792.5 1647.0Q894 1518 894 1255H536V1376Q536 1412 515.5 1432.0Q495 1452 460 1452Q418 1452 398.5 1428.5Q379 1405 379 1368Q379 1331 399.0 1288.0Q419 1245 478 1189L681 994Q742 936 793.0 871.5Q844 807 875.0 721.5Q906 636 906 513Q906 265 814.5 124.5Q723 -16 496 -16Z"/></g>
+<!-- Approved winged SSS abbreviation, unmodified except placement and scale. -->
+<svg x="982" y="267" width="188" height="81" viewBox="0 0 1100 473" aria-labelledby="emblem-title emblem-description">
+
+  <title id="emblem-title">Stuttgart Super Sluts winged SSS emblem</title>
+  <desc id="emblem-description">Three magenta S letters in a complete circular badge with three tapered wing bars on each side.</desc>
+
+  <defs>
+    <g id="wing">
+      <path fill="#53062E" d="M700 100 H1060 Q1069 100 1064 108 L1028 168 Q1026 172 1021 172 H1006 L977 222 Q975 226 970 226 H955 L931 272 Q929 276 924 276 H700 Z"/>
+      <g fill="#D62A83">
+        <path d="M700 109 H1047 L1017 157 H700 Z"/>
+        <path d="M700 181 H990 L967 212 H700 Z"/>
+        <path d="M700 234 H938 L917 262 H700 Z"/>
+      </g>
+      <g fill="#EF72B2">
+        <path d="M700 109 H1047 L1043 115 H700 Z"/>
+        <path d="M700 181 H990 L985 187 H700 Z"/>
+        <path d="M700 234 H938 L933 240 H700 Z"/>
+      </g>
+    </g>
+
+    <path id="letter-s" d="M22 0 H63 Q82 0 82 19 V64 H54 V31 H29 V80 L73 113 Q82 120 82 132 V215 Q82 239 60 239 H21 Q0 239 0 216 V173 H29 V209 H54 V146 L9 112 Q0 105 0 94 V23 Q0 0 22 0 Z"/>
+  </defs>
+
+  <g transform="rotate(-6 550 225)">
+    <use href="#wing" xlink:href="#wing"/>
+    <use href="#wing" xlink:href="#wing" transform="translate(1100 0) scale(-1 1)"/>
+  </g>
+
+  <circle cx="550" cy="231" r="204" fill="#53062E"/>
+  <circle cx="550" cy="231" r="195" fill="#D62A83"/>
+  <circle cx="550" cy="231" r="178" fill="#53062E"/>
+
+  <g fill="#D62A83" transform="translate(550 231) rotate(-4) scale(.96) translate(-550 -231)">
+    <use href="#letter-s" xlink:href="#letter-s" x="411" y="113"/>
+    <use href="#letter-s" xlink:href="#letter-s" x="509" y="113"/>
+    <use href="#letter-s" xlink:href="#letter-s" x="607" y="113"/>
+  </g>
+
+</svg>
+</svg>

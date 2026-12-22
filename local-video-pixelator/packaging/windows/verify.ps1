@@ -43,6 +43,8 @@ try {
     if (!$listener) { throw 'Launcher did not start a local server' }
     $page = Invoke-WebRequest "http://127.0.0.1:$($listener.LocalPort)/local-video-pixelator-index.html"
     if ($page.Content -notmatch 'Video workspace') { throw 'Editor page unavailable' }
+    $theme = Invoke-WebRequest "http://127.0.0.1:$($listener.LocalPort)/design/theme.css"
+    if ($theme.Headers['Content-Type'] -notmatch 'text/css') { throw 'Theme unavailable' }
 } finally {
     if ($server) { $server | Stop-Process -ErrorAction SilentlyContinue }
     if (!$launcher.HasExited) { $launcher | Stop-Process }

@@ -100,6 +100,7 @@
       label.textContent = photo.label;
       const status = document.createElement('span');
       status.className = 'file-status';
+      status.dataset.status = photo.status;
       status.textContent = fileState(photo);
       label.append(status);
       button.append(icon, label);
@@ -297,6 +298,7 @@
       job.row = document.createElement('li');
       byId('export-log').append(job.row);
     }
+    job.row.dataset.status = status;
     job.row.textContent = job.name + ' · ' + status + (detail ? ' · ' + detail : '');
   }
 

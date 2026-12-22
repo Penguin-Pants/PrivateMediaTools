@@ -2,6 +2,10 @@
 
 Media tools that run on your own computer. Your photos and videos are not uploaded.
 
+## Start
+
+Double-click `launcher/Private Media Tools.pyw`. The [launcher](launcher/README.md) makes job folders and opens the tools. It needs Python 3.10 or newer.
+
 ## Tools
 
 | Folder | Purpose | Start |
@@ -12,11 +16,13 @@ Media tools that run on your own computer. Your photos and videos are not upload
 | [bgremover](bgremover/README.md) | Remove the background from an image | Open `Start BGremover.cmd` or run `npm start` |
 | [red-light-corrector](red-light-corrector/README.md) | Correct photos and videos taken under red light | Build, then open the packaged `index.html` |
 
-Each tool is independent. Run its commands from its own folder. The README in each folder gives the setup, use and network details.
+Each tool also works without the launcher. Run its commands from its own folder. The README in each folder gives the setup, use and network details.
 
 ## Repository layout
 
 - One folder for each tool. The folder holds the code, tests and documents of that tool.
+- `launcher/`: the start page and New job. The [job folder format](docs/job-format.md) is the contract between the tools.
+- `design/`: the shared [dark theme, fonts and logo](design/README.md).
 - `.github/workflows/`: one workflow for each tool that has CI. It runs when files of that tool change.
 - `.agents/`, `.claude/`, `scripts/` and `docs/`: shared agent standards, skills and templates.
 

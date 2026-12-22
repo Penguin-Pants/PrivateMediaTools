@@ -60,7 +60,6 @@
       };
       const open = document.createElement('button');
       open.type = 'button';
-      open.className = 'secondary';
       open.disabled = Boolean(active);
       open.textContent = item.file.name + (item.override ? ' · Override' : '');
       open.setAttribute('aria-current', String(item === current));

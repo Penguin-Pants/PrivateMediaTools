@@ -4,7 +4,7 @@ Extract individual frames from a video — entirely in your browser. One `index.
 
 ## Privacy guarantee
 - Your video is read with `URL.createObjectURL` and decoded locally by the browser. It is **never** uploaded.
-- There are **zero** network requests at runtime. JSZip is inlined and the universal decoder is in the `decoder` folder. There is no analytics, no error tracking, no CDN and no fonts.
+- There are **zero** network requests at runtime. JSZip is inlined and the universal decoder is in the `decoder` folder. There is no analytics, no error tracking, no CDN and no font from the network. The fonts are inside `index.html`.
 - Works fully offline. Open `index.html` from disk with your network disconnected and it still works.
 - Keep the `decoder` folder next to `index.html`. Without it, everything except the universal decoder still works.
 
