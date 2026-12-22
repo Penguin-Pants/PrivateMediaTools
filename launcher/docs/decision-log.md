@@ -14,3 +14,10 @@
 | L-010 | 2026-12-22 | The page is always dark. There is no light theme. | The owner uses dark mode only. One theme needs fewer tests. |
 | L-011 | 2026-12-22 | Colors, fonts and the logo are in `design/` at the repository root. | All tools must get the same look from one place. |
 | L-012 | 2026-12-22 | If the logo file is missing, the page shows the name as text. | The launcher must also work without the image. |
+| L-013 | 2026-12-22 | The user selects the job once in the launcher. The newest job is the default. | Each tool then opens the correct files with one click. |
+| L-014 | 2026-12-22 | A tool gets the job from an environment variable, or from a local request if it uses a fixed address. The page never gets the path to open. | A tool that already runs cannot get a new variable. A bad page cannot open a folder. |
+| L-015 | 2026-12-22 | The launcher serves Frame Extractor for a job. From disk the tool works as before, with no requests. | A page from disk cannot save in a folder or set a file date. |
+| L-016 | 2026-12-22 | Red light photos always open through the local program of the tool. FFmpeg is needed for videos only. | A page from disk cannot open a job or set file dates. |
+| L-017 | 2026-12-22 | A second red light correction starts from the first input and replaces the first result. | The picture is not corrected twice and no old files stay. |
+| L-018 | 2026-12-22 | The job code has one source in `job-format/` and an exact copy in each tool. | One tested version, and each tool still works alone. |
+| L-019 | 2026-12-22 | A checked video without faces gets the status `clear` and no copy. | The photo tool does the same. The file in the job stays the one to share. |

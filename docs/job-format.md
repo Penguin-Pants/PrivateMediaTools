@@ -2,7 +2,7 @@
 
 A job is one batch of photos and videos in one folder. Every tool reads and writes the same folder, so no file moves by hand.
 
-The reference implementation is [`launcher/jobs.py`](../launcher/jobs.py). Tools share this format, not code.
+The reference implementation is [`launcher/jobs.py`](../launcher/jobs.py). The shared code to read and change a job is in [`job-format/`](../job-format). Each tool has an exact copy, because each tool must work alone. Change the source, then run `python3 scripts/sync-design.py`.
 
 ## Folder
 
@@ -25,6 +25,8 @@ job-name/
 6. Keep every field that you do not know when you write `job.json`. Do not write a job with a `version` above the one you know.
 7. Before you use a path from `job.json`, check that it is relative and that it stays inside the job folder.
 8. Work without a job too.
+9. Do not use a job whose `edited/` or `covered/` is a link to another folder. The link can lead to `originals/`.
+10. A file in `edited/` or `covered/` that only this item named, and that it no longer names, is old. Delete it after you write `job.json`, before you release the lock. Never delete another file.
 
 ## job.json
 
@@ -79,6 +81,7 @@ UTF-8 JSON. Paths are relative to the job folder and use `/`. Times are UTC in I
 | `made_from` | The `id` of the source item, for a frame or a cutout. Otherwise `null`. |
 | `current` | The file that the next tool opens. It starts as the original. |
 | `covered` | The pixelated copy in `covered/`, or `null` |
+| `corrected` | Only after a red light correction: `{"from", "to"}`. While `to` equals `current`, a new correction starts from `from` and replaces `to`. This way the picture is not corrected twice. |
 | `selected` | `false` means that the user rejected the file. Tools skip it. |
 | `status` | See below |
 | `boxes` | Face boxes of a photo. `null` means that no tool saved boxes. `[]` means that the user removed all boxes. |
@@ -122,9 +125,15 @@ Hold the lock for the change only. Do not hold it during an export or while you 
 
 ## How a tool gets the job
 
-The launcher will set the environment variable `PRIVATE_MEDIA_JOB` to the full path of the job folder when it starts a tool from a job. A tool that finds no variable starts as it does today. The launcher does not set it yet, because no tool reads it. That is part of the "Connect the five tools to jobs" step.
+The user selects a job in the launcher and opens a tool. The launcher gives the job folder to the tool in one of three ways. A tool that gets no job works as it does without the launcher.
 
-The two browser pages that open from disk (Frame Extractor and red light photos) cannot read an environment variable or save to a folder without a prompt. That step must decide how they get and save files.
+| Tool | How it gets the job |
+| --- | --- |
+| Local Video Pixelator, Bulk Speed Pixelator, BGremover | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
+| Red Light Corrector, and BGremover if it already runs | The launcher sends `{"folder": "<full path>"}` to `POST /api/job` of the tool. The answer is `{"job": "<id>"}`. The page opens with `?job=<id>`. |
+| Frame Extractor | It has no program of its own. The launcher serves the page and its videos, and saves the frames. |
+
+A page never gets or sends the path to open. The local program checks the `Origin` of each request, so another website cannot open a job.
 
 ## Privacy
 
