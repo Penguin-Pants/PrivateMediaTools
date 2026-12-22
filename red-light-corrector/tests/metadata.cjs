@@ -72,8 +72,11 @@ require('../src/presets.js');
   const extendedBack = await inspect(await bytesOf(extended));
   assert.deepEqual(extendedBack.extendedXmp, [encoder.encode('AB more')]);
   assert.match(new TextDecoder().decode(extendedBack.xmp), /HasExtendedXMP/);
-  const depth = attach(jpeg, { xmp: phoneXmp, extendedXmp: [encoder.encode('AB GDepth:Data')], warnings: [] }, 200, 300);
-  assert.deepEqual(depth.warnings, ['Extended XMP was omitted.']);
+  // Each part starts with 40 bytes of header. A field name can continue in the next part.
+  for (const words of [['<x GDepth:Data="1"/>'], ['<x tiff:Orien', 'tation="6"/>'], ['<exif:PixelXDimension>4000']]) {
+    const omitted = attach(jpeg, { xmp: phoneXmp, extendedXmp: words.map((word) => encoder.encode('-'.repeat(40) + word)), warnings: [] }, 200, 300);
+    assert.deepEqual(omitted.warnings, ['Extended XMP was omitted.'], words[0]);
+  }
 
   // Comments, IPTC and PNG text go to both formats.
   const png = new Blob([Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b550000000049454e44ae426082', 'hex')], { type: 'image/png' });
@@ -86,6 +89,9 @@ require('../src/presets.js');
   assert.equal(asPng.chunks.length, 1);
   const pngAgain = await inspect(await bytesOf(attach(png, asPng, 1, 1)));
   assert.deepEqual([pngAgain.photoshop, pngAgain.chunks], [asPng.photoshop, asPng.chunks]);
+  const bigIptc = Buffer.concat([Buffer.from('3842494d042200000003d090', 'hex'), Buffer.alloc(250000)]);
+  const bigBack = await inspect(await bytesOf(attach(png, { photoshop: [bigIptc], warnings: [] }, 1, 1)));
+  assert.deepEqual([bigBack.photoshop[0]?.length, bigBack.warnings], [bigIptc.length, []]);
   const asJpeg = attach(jpeg, { ...asPng, chunks: [...asPng.chunks, Buffer.from('....tIME1234567....')] }, 1, 1);
   assert.deepEqual((await inspect(await bytesOf(asJpeg))).comments, [comment]);
   assert.deepEqual((await inspect(await bytesOf(asJpeg))).photoshop, [iptc]);

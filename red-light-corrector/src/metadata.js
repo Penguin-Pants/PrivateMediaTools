@@ -33,10 +33,10 @@ globalThis.RlcMetadata = (() => {
       const size = view.getUint32(sizeStart);
       if (sizeStart + 4 + size > end) return null;
       const next = Math.min(end, sizeStart + 4 + size + size % 2);
-      if (!photoshopPreviews.includes(view.getUint16(offset + 4))) kept.push(...data.subarray(offset, next));
+      if (!photoshopPreviews.includes(view.getUint16(offset + 4))) kept.push(data.subarray(offset, next));
       offset = next;
     }
-    return Uint8Array.from(kept);
+    return joined(...kept);
   }
 
   // A "Raw profile type iptc" text field holds the same resources as hex text. zTXt is the compressed form.
@@ -334,9 +334,11 @@ globalThis.RlcMetadata = (() => {
         warnings.push('EXIF was invalid or too large and was omitted.');
       }
     }
-    // Auxiliary images in extended XMP belong to the source pixels.
+    // Auxiliary images and size fields in extended XMP describe the source pixels. An edit would break its checksum.
+    // Each part starts with 40 bytes of header.
+    const extendedText = new TextDecoder('latin1').decode(joined(...extendedXmp.map((part) => part.subarray(40))));
     const keepExtended = isJpeg && extendedXmp.length > 0
-      && !extendedXmp.some((part) => /GDepth|GImage|GainMap|DepthMap|Thumbnail/.test(new TextDecoder('latin1').decode(part)));
+      && !/GDepth|GImage|GainMap|DepthMap|Thumbnail|(?:tiff|exif):(?:Orientation|ImageWidth|ImageLength|Pixel[XY]Dimension|ColorSpace)\b/.test(extendedText);
     if (extendedXmp.length && !keepExtended) warnings.push('Extended XMP was omitted.');
     const xmp = xmpPacket(metadata.xmp, width, height, keepExtended, warnings);
     if (xmp) taken ??= xmpDate(xmp);
