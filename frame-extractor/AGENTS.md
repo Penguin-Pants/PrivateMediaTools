@@ -41,6 +41,7 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 - A `file://` page has no `SharedArrayBuffer`, so the multi-threaded ffmpeg.wasm core cannot start. Keep the single-threaded core.
 - The repository is public. Store only a decoder build whose license permits redistribution (no `--enable-nonfree`).
 - Frames must inherit all metadata of the movie (owner requirement, 2026-12-22). Never lose metadata without a message. The README table tells where each type goes.
+- The dates of a frame are the dates of the movie plus the time of the frame (owner requirement, 2026-12-22). Sorting by date must give the order of the movie.
 - Keep the app in one self-contained `index.html`. Only the decoder is separate.
 
 ## Do not

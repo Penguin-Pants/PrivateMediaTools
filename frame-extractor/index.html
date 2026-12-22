@@ -408,10 +408,18 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     function parseDate(text) {
-      const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:[.,]\d+)?\s*(Z|[+-]\d\d:?\d\d)?/.exec(text || "");
+      const m = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?::(\d\d)(?:[.,](\d+))?)?\s*(Z|[+-]\d\d:?\d\d)?/.exec(text || "");
       if (!m) return null;
-      const zone = !m[7] ? "" : m[7] === "Z" ? "+00:00" : m[7].slice(0, 3) + ":" + m[7].slice(-2);
-      return { text: `${m[1]}:${m[2]}:${m[3]} ${m[4]}:${m[5]}:${m[6]}`, zone };
+      const clock = Date.parse(`${m[1]}T${m[2]}:${m[3] || "00"}.${(m[4] || "").slice(0, 3).padEnd(3, "0")}Z`);   // the local clock, not UTC
+      const zone = !m[5] ? "" : m[5] === "Z" ? "+00:00" : m[5].slice(0, 3) + ":" + m[5].slice(-2);
+      return isNaN(clock) ? null : { clock, zone };
+    }
+
+    // The date of a frame is the date of the movie plus the time of the frame,
+    // with milliseconds, so that programs sort the frames in the correct order.
+    function dateAt(date, time) {
+      const iso = new Date(date.clock + Math.round(time * 1000)).toISOString().slice(0, -1);   // 2024-05-01T12:34:56.700
+      return { iso: iso + date.zone, text: iso.slice(0, 19).replace("T", " ").replace(/-/g, ":"), fraction: iso.slice(-3), zone: date.zone };
     }
 
     function parseLocation(text) {   // ISO 6709, for example +52.3702+004.8952+012.345/
@@ -451,7 +459,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     // --- EXIF ---------------------------------------------------------------
-    function exif(movie, width, height) {
+    function exif(movie, time, width, height) {
       const text = (tag, value) => value ? [tag, 2, join(utf8(value.replace(/\0/g, "")), [0])] : null;
       const rational = (tag, ...values) => {
         const out = new Uint8Array(values.length * 8), dv = view(out);
@@ -463,7 +471,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       };
       const short = (tag, v) => [tag, 3, new Uint8Array([v >> 8, v & 255])];
       const long = (tag, v) => { const out = new Uint8Array(4); view(out).setUint32(0, v); return [tag, 4, out]; };
-      const { captured, location } = movie, changed = movie.changed || captured;
+      const { location } = movie, captured = movie.captured && dateAt(movie.captured, time);
+      const changed = movie.changed ? dateAt(movie.changed, time) : captured;
       const root = [text(0x10e, movie.title), text(0x10f, movie.make), text(0x110, movie.model), short(0x112, 1),
         rational(0x11a, 72), rational(0x11b, 72), short(0x128, 2), short(0x213, 1),
         text(0x131, movie.software), text(0x132, changed && changed.text), text(0x13b, movie.artist), text(0x8298, movie.copyright)];
@@ -471,6 +480,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         short(0xa001, 1), long(0xa002, width), long(0xa003, height),
         text(0x9003, captured && captured.text), text(0x9004, captured && captured.text), text(0x9010, changed && changed.zone),
         text(0x9011, captured && captured.zone), text(0x9012, captured && captured.zone),
+        text(0x9290, changed && changed.fraction), text(0x9291, captured && captured.fraction), text(0x9292, captured && captured.fraction),
         movie.focal35 ? short(0xa405, movie.focal35) : null, text(0xa434, movie.lens)];
       const dms = (v) => { const all = Math.round(Math.abs(v) * 3.6e7) / 1e4; return [Math.floor(all / 3600), Math.floor(all / 60) % 60, all % 60]; };
       const gps = location && [[0, 1, new Uint8Array([2, 3, 0, 0])],
@@ -524,6 +534,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       for (const other of sources)
         for (const node of [...other.getElementsByTagNameNS(RDF, "RDF")[0].children]) root.appendChild(doc.importNode(node, true));
 
+      // These dates must agree with the EXIF dates. movie:Header keeps the original XMP.
+      for (const node of root.children)
+        for (const field of [...node.attributes, ...node.children]) {
+          if (!/^(CreateDate|ModifyDate|DateCreated|DateTimeOriginal|DateTimeDigitized)$/.test(field.localName)) continue;
+          const date = parseDate(field.textContent.trim());
+          if (date) field.textContent = dateAt(date, time).iso;
+        }
+
       const block = doc.createElementNS(RDF, "rdf:Description");
       block.setAttributeNS(RDF, "rdf:about", "");
       const clean = (text) => text.replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "");
@@ -537,6 +555,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       add("FileName", movie.fileName);
       add("FileModifyDate", movie.fileModified);
       add("FrameTime", time.toFixed(3));
+      add("CaptureDate", movie.captured && dateAt(movie.captured, 0).iso);
       add("CreateDate", movie.created);
       add("ModifyDate", movie.modified);
       add("Tags", movie.tags.map(([k, v]) => `${k}=${v}`));
@@ -638,7 +657,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     async function embed(blob, movie, file, time, width, height) {
-      const bytes = new Uint8Array(await blob.arrayBuffer()), exifBytes = exif(movie, width, height), packet = await xmp(movie, file, time);
+      const bytes = new Uint8Array(await blob.arrayBuffer()), exifBytes = exif(movie, time, width, height), packet = await xmp(movie, file, time);
       let parts;
       // Look at the bytes: a browser returns PNG for a format that it cannot write.
       if (bytes[0] === 0xff && bytes[1] === 0xd8) {
@@ -666,7 +685,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const results = $("results"), selectAllBtn = $("selectAllBtn"), downloadSelBtn = $("downloadSelBtn"),
           downloadZipBtn = $("downloadZipBtn"), resultsInfo = $("resultsInfo");
 
-    const BUILD = "v0.9 · 2026-12-22 · frames keep all metadata of the movie";
+    const BUILD = "v1.0 · 2026-12-22 · frames keep all metadata of the movie and have their own date";
     if (buildStamp) buildStamp.textContent = "Build: " + BUILD;
 
     const video = document.createElement("video");
@@ -1138,7 +1157,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (source !== currentFile) return [];   // another movie is loaded: this run must not touch the page
         if (run.cancelled) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
         const name = `${prefix}frame_${pad(i + 1, width)}_${times[i].toFixed(2)}s.${ext}`;
-        const frame = { name, blob, url: URL.createObjectURL(blob), checkbox: null };
+        const frame = { name, blob, time: times[i], url: URL.createObjectURL(blob), checkbox: null };
         // follow new frames only while the latest frame is on screen,
         // so scrolling up to look at earlier frames is not interrupted
         const follow = i === 0 || lastCardVisible();
@@ -1235,11 +1254,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (!frames.length) return;
       setStatus("Building zip…");
       const zip = new JSZip();
-      // Each frame gets the file date of the movie. JSZip writes UTC values, but
-      // unzip programs read them as local time, so shift by the time zone.
-      const modified = new Date(currentFile.lastModified);
-      const date = new Date(modified.getTime() - modified.getTimezoneOffset() * 60000);
-      for (const f of frames) zip.file(f.name, f.blob, { date });
+      // Each frame gets the file date of the movie plus the time of the frame. JSZip writes
+      // UTC values, but unzip programs read them as local time, so shift by the time zone.
+      // A ZIP keeps file dates in steps of 2 seconds. The dates in the images are exact.
+      for (const f of frames) {
+        const date = new Date(currentFile.lastModified + f.time * 1000);
+        zip.file(f.name, f.blob, { date: new Date(date.getTime() - date.getTimezoneOffset() * 60000) });
+      }
       const blob = await zip.generateAsync(
         { type: "blob", compression: "STORE" },   // images are already compressed; STORE is fast
         (meta) => setStatus(`Zipping… ${meta.percent.toFixed(0)}%`)

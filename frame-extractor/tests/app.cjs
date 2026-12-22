@@ -41,6 +41,7 @@ function taggedMovie(video) {
   exiftool("-q", "-q", "-overwrite_original", "-Keys:CreationDate=2024:05:01 12:34:56+02:00", "-Keys:Make=Apple", "-Keys:Model=iPhone 15 Pro",
     "-Keys:Software=17.4.1", "-Keys:GPSCoordinates=52.3702, -4.8952, 12.345", "-Keys:LocationAccuracyHorizontal=4.5",
     "-UserData:Title=Tïtle", "-XMP-dc:Creator=Jane", "-XMP:Rating=4",
+    "-XMP-xmp:CreateDate=2024:05:01 12:34:56+02:00", "-XMP-photoshop:DateCreated=2024:05:01 12:34:59.5+02:00",
     "-QuickTime:CreateDate=2024:05:01 10:34:56", "-QuickTime:ModifyDate=2024:05:02 10:35:00", file);
   fs.utimesSync(file, new Date("2024-05-03T08:09:10Z"), new Date("2024-05-03T08:09:10Z"));
   return { file, large };
@@ -209,9 +210,9 @@ async function main() {
       assert.ok(await page.locator("#notice").isHidden());
     });
 
-    const extract = async (page, file, format) => {
+    const extract = async (page, file, format, interval = "0.7") => {
       await load(page, file);
-      await page.fill("#interval", "0.7");
+      await page.fill("#interval", interval);
       await page.selectOption("#format", "image/" + format);
       await page.click("#extractBtn");
       await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 60000 });
@@ -231,16 +232,21 @@ async function main() {
         assert.equal(files.length, 2);
         assert.match(path.basename(files[0]), /^IMG 1234 é_frame_1_0\.00s\./);
         for (const [index, tag] of tags.entries()) {
+          const fraction = index ? "700" : "000";   // the second frame is 0.7 s later
           assert.equal(tag["ExifTool:Warning"], undefined);
           const expected = {
             "ExifIFD:DateTimeOriginal": "2024:05:01 12:34:56", "ExifIFD:OffsetTimeOriginal": "+02:00",
             "ExifIFD:CreateDate": "2024:05:01 12:34:56", "IFD0:ModifyDate": "2024:05:02 10:35:00", "ExifIFD:OffsetTime": "+00:00",
+            "XMP-xmp:CreateDate": `2024:05:01 12:34:56.${fraction}+02:00`, "XMP-movie:CaptureDate": "2024:05:01 12:34:56.000+02:00",
+            "XMP-photoshop:DateCreated": index ? "2024:05:01 12:35:00.200+02:00" : "2024:05:01 12:34:59.500+02:00",
             "IFD0:Make": "Apple", "IFD0:Model": "iPhone 15 Pro", "IFD0:ImageDescription": "Tïtle", "GPS:GPSAltitude": 12.345,
             "GPS:GPSLatitudeRef": "N", "GPS:GPSLongitudeRef": "W", "GPS:GPSHPositioningError": 4.5, "XMP-xmp:Rating": 4,
             "XMP-movie:FileName": path.basename(tagged.file), "XMP-movie:FileModifyDate": "2024:05:03 08:09:10.000Z",
             "XMP-movie:CreateDate": "2024:05:01 10:34:56Z", "XMP-movie:FrameTime": index * 0.7
           };
           for (const [name, value] of Object.entries(expected)) assert.equal(tag[name], value, name);
+          for (const name of ["SubSecTime", "SubSecTimeOriginal", "SubSecTimeDigitized"])
+            assert.equal(String(tag["ExifIFD:" + name]).padStart(3, "0"), fraction, name);
           assert.equal(String(tag["IFD0:Software"]), "17.4.1");
           assert.deepEqual([tag["XMP-dc:Creator"]].flat(), ["Jane"]);
           assert.ok(Math.abs(tag["GPS:GPSLatitude"] - 52.3702) < 1e-6 && Math.abs(tag["GPS:GPSLongitude"] - 4.8952) < 1e-6);
@@ -258,6 +264,19 @@ async function main() {
         ffmpeg("-i", files[1], "-f", "null", "-");   // the picture is still readable
       });
     }
+
+    await test("the dates of the frames follow the time in the movie", {}, async (page) => {
+      const file = path.join(tmp, "late.mp4");
+      ffmpeg("-i", slow, "-vf", "scale=320:-2", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", file);
+      exiftool("-q", "-q", "-overwrite_original", "-Keys:CreationDate=2024:12:31 23:59:57+01:00", file);
+      fs.utimesSync(file, new Date("2024-12-31T22:59:58Z"), new Date("2024-12-31T22:59:58Z"));
+      const { files, tags } = await extract(page, file, "jpeg", "1.5");
+      assert.deepEqual(tags.map((tag) => tag["ExifIFD:DateTimeOriginal"] + "." + String(tag["ExifIFD:SubSecTimeOriginal"]).padStart(3, "0")),
+        ["2024:12:31 23:59:57.000", "2024:12:31 23:59:58.500", "2025:01:01 00:00:00.000", "2025:01:01 00:00:01.500"]);
+      assert.ok(tags.every((tag) => tag["ExifIFD:OffsetTimeOriginal"] === "+01:00"));
+      const dates = files.map((name) => fs.statSync(name).mtimeMs / 1000 - Date.parse("2024-12-31T22:59:58Z") / 1000);
+      assert.deepEqual(dates, [0, 0, 2, 4]);   // a ZIP keeps dates in steps of 2 seconds
+    });
 
     await test("WebM tags go into the frames", {}, async (page) => {
       const webm = path.join(tmp, "tagged.webm");

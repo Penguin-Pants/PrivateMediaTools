@@ -50,17 +50,17 @@ Each saved frame gets all metadata of the movie. JPEG, PNG and WebP work the sam
 | In the movie | In the frame |
 |---|---|
 | Capture date and time zone, camera make and model, lens, software, GPS position, altitude and accuracy, title, author, copyright | Standard EXIF fields, where photo programs look |
-| XMP | The same XMP fields |
+| XMP | The same XMP fields. Dates get the time of the frame added |
 | Every tag that can be read, by its original name | XMP list `movie:Tags` |
-| Movie file name, file date, creation date, modification date, time of the frame | XMP fields `movie:FileName`, `movie:FileModifyDate`, `movie:CreateDate`, `movie:ModifyDate`, `movie:FrameTime` |
+| Movie file name, file date, capture date, creation date, modification date, time of the frame | XMP fields `movie:FileName`, `movie:FileModifyDate`, `movie:CaptureDate`, `movie:CreateDate`, `movie:ModifyDate`, `movie:FrameTime` |
 | Timed metadata tracks (for example the per-frame data of an iPhone) | The entry that applies at the time of the frame, as exact bytes in `movie:TimedMetadata` |
 | All movie, track, codec, color and HDR descriptions, also tags with no known meaning | Exact bytes of the movie header in `movie:Header` (gzip, base64) |
 
-- All frames have the capture date of the movie. The time of the frame in the movie is in its file name and in `movie:FrameTime`.
+- The date of a frame is the date of the movie plus the time of the frame, with milliseconds. A frame at 0:10 is dated 10 seconds later, so programs can sort the frames by date. The `movie:` date fields keep the original dates of the movie.
 - If the movie has only a UTC date, the frame has that UTC date with the time zone `+00:00`.
 - The frame has no rotation tag, because the picture is already upright.
 - The sample index of the movie (the positions of the pictures and sound in the file) is not copied. It has no meaning in an image.
-- The frame name starts with the movie name. Files in the ZIP have the file date of the movie. A single download gets the date of the download, because a web page cannot set a file date.
+- The frame name starts with the movie name. Files in the ZIP have the file date of the movie plus the time of the frame. A ZIP keeps file dates in steps of 2 seconds, so frames that are close together can have the same file date. The dates in the images are exact. A single download gets the date of the download, because a web page cannot set a file date.
 - WebM, MKV and AVI tags are read with the included decoder. Subtitles, cover pictures and attached files in these types are not copied, and the page shows a message.
 - If metadata cannot be copied, the page shows a message. This includes the timed metadata of a fragmented MP4, which some recording apps make.
 
