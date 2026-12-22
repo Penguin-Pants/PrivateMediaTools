@@ -1,6 +1,6 @@
 # Shared design
 
-The look of all Private Media Tools. The launcher uses it now. The five tools do not use it yet.
+The look of all Private Media Tools. The launcher uses these files directly. Each tool must work without the launcher, so each tool has its own copy.
 
 | File | Purpose |
 | --- | --- |
@@ -26,5 +26,13 @@ The look of all Private Media Tools. The launcher uses it now. The five tools do
 ```
 
 The Content Security Policy of the page must allow `style-src 'self'` and `font-src 'self'`.
+
+## Copies in the tools
+
+1. Change `design/` only. Do not change a copy.
+2. Run `python3 scripts/sync-design.py`. It updates every copy.
+3. To add a tool, add one line to `FOLDERS` or `INLINE` in that script and run it. `FOLDERS` is for an exact copy of `theme.css` and `fonts/`. `INLINE` is for a page that must stay one file. Put `/* design/theme.css: start */` and `/* design/theme.css: end */` on two lines in its `<style>`.
+
+The "Design checks" workflow fails if a copy differs from `design/`.
 
 The font files come from the npm packages `@fontsource-variable/inter` and `@fontsource/rajdhani`.

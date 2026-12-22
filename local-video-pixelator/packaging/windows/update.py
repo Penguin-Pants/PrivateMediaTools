@@ -17,6 +17,11 @@ FILES = (
     "local-video-pixelator-index.html",
     "README.md",
     "portable.py",
+    *sorted(
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "design").rglob("*")
+        if p.is_file()
+    ),
 )
 
 

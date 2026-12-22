@@ -33,6 +33,9 @@ except (ImportError, OSError):
     raise
 
 PAGE = "local-video-pixelator-index.html"
+DESIGN = Path(__file__).with_name("design")
+# Windows can map .css to a wrong type, so the types are fixed here.
+DESIGN_TYPES = {".css": "text/css", ".woff2": "font/woff2"}
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 token = secrets.token_urlsafe(32)
 origin = ""
@@ -165,7 +168,7 @@ async def guard(request: Request, call_next):
         {
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'self'; frame-ancestors 'none'",
+            "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src blob: data:; connect-src 'self'; frame-ancestors 'none'",
         }
     )
     return response
@@ -174,6 +177,14 @@ async def guard(request: Request, call_next):
 @app.get("/" + PAGE)
 def page():
     return FileResponse(Path(__file__).with_name(PAGE))
+
+
+@app.get("/design/{name:path}")
+def design(name: str):
+    for path in DESIGN.rglob("*"):
+        if path.suffix in DESIGN_TYPES and path.relative_to(DESIGN).as_posix() == name:
+            return FileResponse(path, media_type=DESIGN_TYPES[path.suffix])
+    raise HTTPException(404)
 
 
 def check_picker():
