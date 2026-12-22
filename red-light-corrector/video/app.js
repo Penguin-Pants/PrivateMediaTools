@@ -221,8 +221,9 @@
         let result;
         try {
           result = await requestVideo('export', item.video, item.settings, signal);
-          const { color, copiedAudio, convertedAudio } = result.notes;
-          const notes = color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted.';
+          const { color, copiedAudio, convertedAudio, omitted } = result.notes;
+          const notes = color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted. Metadata kept.'
+            + (omitted.length ? ' Left out: ' + omitted.join(', ') + '.' : '');
           if (target) {
             const path = await saveOutput(name, result, item.video.file, signal);
             row.textContent = 'Saved as ' + path + '. ' + notes;
