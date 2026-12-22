@@ -1,14 +1,14 @@
 'use strict';
 
 globalThis.RlcMetadata = (() => {
-  const types = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8, 4];
-  const pointers = new Set([0x8769, 0x8825, 0xa005]);
-  const invalidated = new Set([0x0111, 0x0116, 0x0117, 0x0144, 0x0145, 0x014a, 0x0201, 0x0202, 0x927c]);
   const text = (data, start, size) => String.fromCharCode(...data.subarray(start, start + size));
   const utf8 = new TextEncoder();
   const xmpJpeg = 'http://ns.adobe.com/xap/1.0/\0';
   const xmpPng = 'XML:com.adobe.xmp';
+  const xmpExtension = 'http://ns.adobe.com/xmp/extension/\0';
   const photoshop = 'Photoshop 3.0\0';
+  const photoshopPreviews = [0x0409, 0x040c];
+  const jpegLimit = 65533;
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const crcTable = Uint32Array.from({ length: 256 }, (_, i) => {
     for (let bit = 0; bit < 8; bit += 1) i = (i >>> 1) ^ ((i & 1) ? 0xedb88320 : 0);
@@ -21,29 +21,28 @@ globalThis.RlcMetadata = (() => {
     return (crc ^ -1) >>> 0;
   }
 
-  function photoshopIptc(data, start, end) {
-    if (end - start < photoshop.length || text(data, start, photoshop.length) !== photoshop) return null;
+  // Returns the resources without previews, or null if the block is damaged.
+  function photoshopResources(data, start, end) {
+    if (text(data, start, photoshop.length) !== photoshop) return null;
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-    let iptc = null;
-    let other = false;
+    const kept = [];
     for (let offset = start + photoshop.length; offset < end;) {
       if (offset + 12 > end || text(data, offset, 4) !== '8BIM') return null;
-      const id = view.getUint16(offset + 4);
       const nameLength = data[offset + 6] + 1;
       const sizeStart = offset + 6 + nameLength + nameLength % 2;
       if (sizeStart + 4 > end) return null;
       const size = view.getUint32(sizeStart);
-      const next = sizeStart + 4 + size + size % 2;
-      if (next > end) return null;
-      if (id === 0x0404 && size > 0 && data[sizeStart + 4] === 0x1c && !iptc) iptc = data.subarray(offset, next);
-      else other = true;
+      if (sizeStart + 4 + size > end) return null;
+      const next = Math.min(end, sizeStart + 4 + size + size % 2);
+      if (!photoshopPreviews.includes(view.getUint16(offset + 4))) kept.push(...data.subarray(offset, next));
       offset = next;
     }
-    return { iptc, other };
+    return Uint8Array.from(kept);
   }
 
+  // `comments` holds text bytes. `chunks` holds full PNG chunks.
   function inspect(data) {
-    const result = { exif: null, xmp: null, iptc: null, warnings: [] };
+    const result = { exif: null, xmp: null, extendedXmp: [], photoshop: [], comments: [], chunks: [], warnings: [] };
     const add = (message) => {
       if (!result.warnings.includes(message)) result.warnings.push(message);
     };
@@ -60,15 +59,18 @@ globalThis.RlcMetadata = (() => {
         } else if (marker === 225 && text(data, start, xmpJpeg.length) === xmpJpeg) {
           if (result.xmp) add('An additional XMP block was omitted.');
           else result.xmp = data.subarray(start + xmpJpeg.length, end);
-        } else if (marker === 225) {
-          add('A source application segment or extended XMP block was omitted.');
+        } else if (marker === 225 && text(data, start, xmpExtension.length) === xmpExtension) {
+          result.extendedXmp.push(data.subarray(start + xmpExtension.length, end));
         } else if (marker === 237) {
-          const block = photoshopIptc(data, start, end);
-          if (block?.iptc && !result.iptc) result.iptc = block.iptc;
-          else add('An unreadable or additional Photoshop/IPTC block was omitted.');
-          if (block?.other) add('Other Photoshop resources were omitted.');
-        } else if ((marker === 226 && text(data, start, 12) !== 'ICC_PROFILE\0') || marker === 254) {
-          add('Source auxiliary data or image comments were omitted.');
+          const block = photoshopResources(data, start, end);
+          if (block?.length) result.photoshop.push(block);
+          else if (!block) add('An unreadable Photoshop/IPTC block was omitted.');
+        } else if (marker === 254) {
+          result.comments.push(data.subarray(start, end));
+        } else if ((marker === 226 && text(data, start, 12) !== 'ICC_PROFILE\0') || marker === 235) {
+          add('Extra images, HDR layers or content credentials were omitted.');
+        } else if (marker > 226 && marker < 240 && marker !== 238) {
+          add('A source application segment was omitted.');
         }
         offset = end;
       }
@@ -91,7 +93,12 @@ globalThis.RlcMetadata = (() => {
           } else {
             result.xmp = data.subarray(translationEnd + 1, end - 4);
           }
-        } else if (['iTXt', 'tEXt', 'zTXt', 'tIME'].includes(kind)) add('PNG text or timestamp chunks were omitted.');
+        } else if (['iTXt', 'tEXt', 'zTXt'].includes(kind)) {
+          // These old forms of EXIF, XMP and ICC would describe the source pixels.
+          if (/^Raw profile type (exif|app1|xmp|icc|icm)\0/i.test(text(data, offset + 8, Math.min(length, 40)))) {
+            add('An old-style PNG metadata profile was omitted.');
+          } else result.chunks.push(data.subarray(offset, end));
+        } else if (['tIME', 'pHYs'].includes(kind)) result.chunks.push(data.subarray(offset, end));
         else if (['cICP', 'mDCV', 'cLLI'].includes(kind)) add('Source HDR signaling is not copied to the SDR export.');
         offset = end;
       }
@@ -99,101 +106,100 @@ globalThis.RlcMetadata = (() => {
     return result;
   }
 
-  function writeExif(input, width, height) {
-    const original = new DataView(input.buffer, input.byteOffset, input.byteLength);
-    const little = original.getUint16(0) === 0x4949;
-    if ((!little && original.getUint16(0) !== 0x4d4d) || original.getUint16(2, little) !== 42) throw new Error('Invalid EXIF');
+  // Changes only the fields that describe the old pixels. All other bytes stay in place, so maker notes stay valid.
+  // `thumbnail` is { bytes, width, height } and replaces an existing one. `taken` is the capture time in ms or null.
+  function writeExif(input, width, height, thumbnail = null) {
     if (input.byteLength > 1024 * 1024) throw new Error('Oversized EXIF');
-    const warnings = new Set();
-    const seen = new Set();
-    let orientation = 1;
+    let output = Uint8Array.from(input);
+    let view = new DataView(output.buffer);
+    const little = view.getUint16(0) === 0x4949;
+    if ((!little && view.getUint16(0) !== 0x4d4d) || view.getUint16(2, little) !== 42) throw new Error('Invalid EXIF');
+    const u16 = (at) => view.getUint16(at, little);
+    const u32 = (at) => view.getUint32(at, little);
+    const warnings = [];
 
-    function read(offset, scope, depth) {
-      if (seen.has(offset) || depth > 4) throw new Error('Invalid EXIF directory');
-      seen.add(offset);
-      const count = original.getUint16(offset, little);
-      if (count > 1024 || offset + count * 12 + 6 > input.byteLength) throw new Error('Invalid EXIF directory');
-      const entries = [];
-      for (let i = 0; i < count; i += 1) {
-        const position = offset + 2 + i * 12;
-        const tag = original.getUint16(position, little);
-        const type = original.getUint16(position + 2, little);
-        const length = original.getUint32(position + 4, little);
-        const size = (types[type] || 0) * length;
-        if (scope !== 'gps' && invalidated.has(tag)) {
-          warnings.add('Embedded thumbnails, offset-dependent notes or stale image-data references were omitted.');
-          continue;
-        }
-        if (!size || size > input.byteLength) {
-          warnings.add('An unsupported EXIF field was omitted.');
-          continue;
-        }
-        const start = size <= 4 ? position + 8 : original.getUint32(position + 8, little);
-        if (start + size > input.byteLength) throw new Error('Invalid EXIF value');
-        if (scope !== 'gps' && pointers.has(tag) && length === 1 && (type === 4 || type === 13)) {
-          const child = read(original.getUint32(start, little), tag === 0x8825 ? 'gps' : 'exif', depth + 1);
-          entries.push({ tag, type: 4, length: 1, child });
-          continue;
-        }
-        if (type === 13) {
-          warnings.add('An unsupported EXIF pointer was omitted.');
-          continue;
-        }
-        let bytes = input.slice(start, start + size);
-        if (scope !== 'gps' && [0x0112, 0x0100, 0x0101, 0xa002, 0xa003].includes(tag)) {
-          if (tag === 0x0112 && type === 3 && length === 1) orientation = original.getUint16(start, little);
-          bytes = new Uint8Array(4);
-          const value = tag === 0x0112 ? 1 : tag === 0x0100 || tag === 0xa002 ? width : height;
-          if (tag === 0x0112) {
-            new DataView(bytes.buffer).setUint16(0, value, little);
-            entries.push({ tag, type: 3, length: 1, bytes });
-          } else {
-            new DataView(bytes.buffer).setUint32(0, value, little);
-            entries.push({ tag, type: 4, length: 1, bytes });
-          }
-          continue;
-        }
-        entries.push({ tag, type, length, bytes });
-      }
-      if (original.getUint32(offset + count * 12 + 2, little)) warnings.add('Secondary EXIF directories and embedded previews were omitted.');
-      return entries;
+    function directory(offset) {
+      const next = offset + 2 + u16(offset) * 12;
+      const fields = new Map();
+      for (let at = offset + 2; at < next; at += 12) fields.set(u16(at), at);
+      return { fields, next, following: u32(next) };
+    }
+    function set({ fields }, tag, value) {
+      const at = fields.get(tag);
+      if (at === undefined || u32(at + 4) !== 1) return;
+      if (u16(at + 2) === 3) view.setUint16(at + 8, value, little);
+      else if (u16(at + 2) === 4) view.setUint32(at + 8, value, little);
+    }
+    function string({ fields }, tag) {
+      const at = fields.get(tag);
+      if (at === undefined) return '';
+      const length = u32(at + 4);
+      const start = length > 4 ? u32(at + 8) : at + 8;
+      return text(output, start, Math.min(length, 64)).split('\0')[0].trim();
     }
 
-    const root = read(original.getUint32(4, little), 'root', 0);
-    let length = 8;
-    const place = (entries) => {
-      const start = length;
-      length += 6 + entries.length * 12;
-      for (const entry of entries) {
-        if (entry.child) entry.offset = place(entry.child);
-        else if (entry.bytes.length > 4) {
-          entry.offset = length;
-          length += entry.bytes.length + entry.bytes.length % 2;
-        }
+    const root = directory(u32(4));
+    const orientationAt = root.fields.get(0x0112);
+    const orientation = orientationAt !== undefined && u16(orientationAt + 2) === 3 ? u16(orientationAt + 8) : 1;
+    set(root, 0x0112, 1);
+    set(root, 0x0100, width);
+    set(root, 0x0101, height);
+    let taken = null;
+    if (root.fields.has(0x8769)) {
+      const exif = directory(u32(root.fields.get(0x8769) + 8));
+      set(exif, 0xa002, width);
+      set(exif, 0xa003, height);
+      set(exif, 0xa001, 0xffff); // The ICC profile gives the color space of the export.
+      const parts = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)$/.exec(string(exif, 0x9003));
+      if (parts) {
+        const fraction = /^\d+/.exec(string(exif, 0x9291))?.[0].slice(0, 3) || '0';
+        // Without an offset, this is the local time of this computer.
+        const offset = /^[+-]\d\d:\d\d$/.exec(string(exif, 0x9011))?.[0] || '';
+        const time = Date.parse(parts.slice(1, 4).join('-') + 'T' + parts[4] + '.' + fraction + offset);
+        if (!Number.isNaN(time)) taken = time;
       }
-      return start;
-    };
-    place(root);
-    if (length > 1024 * 1024) throw new Error('Oversized rebuilt EXIF');
-    const output = new Uint8Array(length);
-    const view = new DataView(output.buffer);
-    view.setUint16(0, little ? 0x4949 : 0x4d4d);
-    view.setUint16(2, 42, little);
-    view.setUint32(4, 8, little);
-    function write(entries, offset) {
-      view.setUint16(offset, entries.length, little);
-      entries.forEach((entry, index) => {
-        const start = offset + 2 + index * 12;
-        view.setUint16(start, entry.tag, little);
-        view.setUint16(start + 2, entry.type, little);
-        view.setUint32(start + 4, entry.length, little);
-        if (entry.offset) view.setUint32(start + 8, entry.offset, little);
-        if (entry.child) write(entry.child, entry.offset);
-        else output.set(entry.bytes, entry.offset || start + 8);
-      });
     }
-    write(root, 8);
-    return { output, warnings: [...warnings], orientation };
+
+    if (root.following) {
+      const second = directory(root.following);
+      const startAt = second.fields.get(0x0201);
+      const lengthAt = second.fields.get(0x0202);
+      const start = startAt && u32(startAt + 8);
+      const isJpeg = startAt && lengthAt && u16(startAt + 2) === 4 && u16(lengthAt + 2) === 4
+        && output[start] === 255 && output[start + 1] === 216;
+      const room = isJpeg ? Math.min(u32(lengthAt + 8), output.length - start) : 0;
+      if (isJpeg) output.fill(0, start, start + room);
+      if (isJpeg && thumbnail) {
+        let place = start;
+        if (thumbnail.bytes.length > room) {
+          place = output.length + output.length % 2;
+          const longer = new Uint8Array(place + thumbnail.bytes.length);
+          longer.set(output);
+          output = longer;
+          view = new DataView(output.buffer);
+        }
+        output.set(thumbnail.bytes, place);
+        view.setUint32(startAt + 8, place, little);
+        view.setUint32(lengthAt + 8, thumbnail.bytes.length, little);
+        set(second, 0x0112, 1);
+        set(second, 0x0100, thumbnail.width);
+        set(second, 0x0101, thumbnail.height);
+      } else {
+        view.setUint32(root.next, 0);
+        warnings.push('The embedded thumbnail was omitted.');
+      }
+    }
+    return { output, warnings, orientation, taken };
+  }
+
+  function joined(...arrays) {
+    const output = new Uint8Array(arrays.reduce((total, array) => total + array.length, 0));
+    let at = 0;
+    for (const array of arrays) {
+      output.set(array, at);
+      at += array.length;
+    }
+    return output;
   }
 
   function pngChunk(kind, data) {
@@ -227,17 +233,24 @@ globalThis.RlcMetadata = (() => {
     return new Blob(parts, { type: 'image/png' });
   }
 
-  function xmpPacket(bytes, warnings) {
+  function xmpPacket(bytes, width, height, keepExtended, warnings) {
     if (!bytes) return null;
     try {
       if (bytes.length > 1024 * 1024) throw new Error('Oversized XMP');
-      const xml = decoder.decode(bytes);
-      const stale = /<!DOCTYPE|<!ENTITY|:HasExtendedXMP\b|:(Orientation|ImageWidth|ImageHeight|ImageLength|PixelXDimension|PixelYDimension|Thumbnail|Thumbnails|PreviewImage|DateTimeOriginal|SubSecTimeOriginal|OffsetTimeOriginal|GainMap|DepthMap)\b/i;
-      if (!/<(?:[\w.-]+:)?RDF[\s>]/i.test(xml) || stale.test(xml)) {
-        warnings.push('XMP with incompatible geometry, capture fields, auxiliary data or external declarations was omitted.');
-        return null;
+      let xml = decoder.decode(bytes);
+      if (!/<(?:[\w.-]+:)?RDF[\s>]/i.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('Invalid XMP');
+      const values = { Orientation: 1, ImageWidth: width, ImageLength: height,
+        PixelXDimension: width, PixelYDimension: height, ColorSpace: 65535 };
+      for (const [name, value] of Object.entries(values)) {
+        xml = xml
+          .replace(new RegExp('(\\s(?:tiff|exif):' + name + '\\s*=\\s*)("[^"]*"|\'[^\']*\')', 'g'), (_, start) => start + '"' + value + '"')
+          .replace(new RegExp('(<((?:tiff|exif):' + name + ')\\s*>)[^<]*(</\\2\\s*>)', 'g'), (_, start, tag, end) => start + value + end);
       }
-      return bytes;
+      // Old previews, and the claim that the file has an HDR gain map.
+      xml = xml.replace(/<((?:[\w.-]+:)?Thumbnails)\b[^>]*\/>|<((?:[\w.-]+:)?Thumbnails)\b[^>]*>.*?<\/\2\s*>/gs, '')
+        .replace(/\shdrgm:Version\s*=\s*("[^"]*"|'[^']*')/g, '');
+      if (!keepExtended) xml = xml.replace(/\sxmpNote:HasExtendedXMP\s*=\s*("[^"]*"|'[^']*')/g, '');
+      return utf8.encode(xml);
     } catch {
       warnings.push('Malformed or oversized XMP was omitted.');
       return null;
@@ -251,46 +264,66 @@ globalThis.RlcMetadata = (() => {
     return [marker, utf8.encode(prefix), data];
   }
 
-  function attach(blob, metadata, width, height) {
+  function attach(blob, metadata, width, height, thumbnail = null) {
+    const { extendedXmp = [], photoshop: resources = [], comments = [], chunks: sourceChunks = [] } = metadata;
     const warnings = [...metadata.warnings];
+    const isJpeg = blob.type === 'image/jpeg';
+    const exifLimit = isJpeg ? jpegLimit - 6 : 2 * 1024 * 1024;
     let exif = null;
+    let taken = null;
     if (metadata.exif) {
       try {
-        const sanitized = writeExif(metadata.exif, width, height);
-        exif = sanitized.output;
-        warnings.push(...sanitized.warnings);
+        exif = writeExif(metadata.exif, width, height, thumbnail);
+        if (exif.output.length > exifLimit) exif = writeExif(metadata.exif, width, height);
+        taken = exif.taken;
+        warnings.push(...exif.warnings);
       } catch {
         warnings.push('EXIF was invalid or too large and was omitted.');
       }
     }
-    const xmp = xmpPacket(metadata.xmp, warnings);
-    if (blob.type === 'image/jpeg') {
-      const parts = [];
-      if (exif && exif.length + 8 <= 65535) parts.push(...jpegSegment(225, 'Exif\0\0', exif));
-      else if (exif) warnings.push('EXIF exceeds the JPEG segment limit and was omitted.');
-      if (xmp && xmp.length + xmpJpeg.length + 2 <= 65535) parts.push(...jpegSegment(225, xmpJpeg, xmp));
-      else if (xmp) warnings.push('XMP exceeds the JPEG segment limit and was omitted.');
-      if (metadata.iptc && metadata.iptc.length + photoshop.length + 2 <= 65535) {
-        parts.push(...jpegSegment(237, photoshop, metadata.iptc));
-      } else if (metadata.iptc) warnings.push('IPTC exceeds the JPEG segment limit and was omitted.');
-      return {
-        blob: parts.length ? new Blob([blob.slice(0, 2), ...parts, blob.slice(2)], { type: blob.type }) : blob,
-        warnings,
+    // Auxiliary images in extended XMP belong to the source pixels.
+    const keepExtended = isJpeg && extendedXmp.length > 0
+      && !extendedXmp.some((part) => /GDepth|GImage|GainMap|DepthMap|Thumbnail/.test(new TextDecoder('latin1').decode(part)));
+    if (extendedXmp.length && !keepExtended) warnings.push('Extended XMP was omitted.');
+    const xmp = xmpPacket(metadata.xmp, width, height, keepExtended, warnings);
+    const parts = [];
+    if (isJpeg) {
+      const add = (marker, prefix, data, name) => {
+        if (prefix.length + data.length <= jpegLimit) parts.push(...jpegSegment(marker, prefix, data));
+        else warnings.push(name + ' exceeds the JPEG segment limit and was omitted.');
       };
+      if (exif) add(225, 'Exif\0\0', exif.output, 'EXIF');
+      if (xmp) add(225, xmpJpeg, xmp, 'XMP');
+      if (keepExtended) for (const part of extendedXmp) add(225, xmpExtension, part, 'Extended XMP');
+      for (const block of resources) add(237, photoshop, block, 'IPTC');
+      for (const comment of comments) add(254, '', comment, 'A comment');
+      for (const chunk of sourceChunks) {
+        const kind = text(chunk, 4, 4);
+        const body = chunk.subarray(8, -4);
+        const end = body.indexOf(0);
+        if (kind === 'tEXt' && end > 0 && !text(body, 0, end).startsWith('Raw profile type ')) {
+          const keyword = text(body, 0, end);
+          const label = keyword === 'Comment' ? '' : keyword + ': ';
+          add(254, label, body.subarray(end + 1), 'A PNG text field');
+        } else if (kind !== 'pHYs') warnings.push('A PNG text or time field has no JPEG form and was omitted.');
+      }
+    } else {
+      if (exif) parts.push(pngChunk('eXIf', exif.output));
+      if (xmp) parts.push(pngChunk('iTXt', joined(utf8.encode(xmpPng + '\0\0\0\0\0'), xmp)));
+      if (resources.length) {
+        // PNG has no IPTC field. ExifTool and ImageMagick read and write this form.
+        const all = joined(...resources);
+        const hex = Array.from(all, (byte) => byte.toString(16).padStart(2, '0')).join('').replace(/.{72}/g, '$&\n');
+        parts.push(pngChunk('tEXt', utf8.encode('Raw profile type iptc\0\niptc\n' + String(all.length).padStart(8) + '\n' + hex + '\n')));
+      }
+      for (const comment of comments) parts.push(pngChunk('tEXt', joined(utf8.encode('Comment\0'), comment)));
+      parts.push(...sourceChunks);
     }
-    const chunks = [];
-    if (metadata.iptc) warnings.push('JPEG IPTC was omitted from PNG because this build has no verified equivalent mapping.');
-    if (exif) chunks.push(pngChunk('eXIf', exif));
-    if (xmp) {
-      const header = utf8.encode(xmpPng + '\0\0\0\0\0');
-      const text = new Uint8Array(header.length + xmp.length);
-      text.set(header);
-      text.set(xmp, header.length);
-      chunks.push(pngChunk('iTXt', text));
-    }
+    const at = isJpeg ? 2 : 33;
     return {
-      blob: chunks.length ? new Blob([blob.slice(0, 33), ...chunks, blob.slice(33)], { type: blob.type }) : blob,
-      warnings,
+      blob: parts.length ? new Blob([blob.slice(0, at), ...parts, blob.slice(at)], { type: blob.type }) : blob,
+      warnings: [...new Set(warnings)],
+      taken,
     };
   }
 

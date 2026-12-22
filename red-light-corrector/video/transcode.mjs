@@ -47,6 +47,13 @@ async function run(command, args, signal, label, { output = false } = {}) {
   });
 }
 
+// Returns the time in ms, or null.
+function captureTime(tags = {}) {
+  const text = tags['com.apple.quicktime.creationdate'] || tags.creation_time || '';
+  const time = Date.parse(text.replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+  return Number.isNaN(time) ? null : time;
+}
+
 const inputOptions = ['-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0'];
 
 export async function probe(command, input, signal) {
@@ -67,7 +74,7 @@ export async function probe(command, input, signal) {
   if (dolby && !hdr) throw new Error('This Dolby Vision color format is unsupported. Export an SDR copy first.');
   const audio = data.streams.filter((stream) => stream.codec_type === 'audio');
   if (audio.length > 16) throw new Error('The clip contains more than 16 audio tracks.');
-  return { video, audio, duration, hdr, dolby: Boolean(dolby) };
+  return { video, audio, duration, hdr, dolby: Boolean(dolby), taken: captureTime(data.format?.tags) };
 }
 
 export function filterGraph(info, correction, preview) {

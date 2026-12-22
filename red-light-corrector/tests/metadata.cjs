@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { phoneExif } = require('./fixtures.cjs');
 require('../src/metadata.js');
 require('../src/zip.js');
 require('../src/presets.js');
@@ -18,13 +19,67 @@ require('../src/presets.js');
   const jpeg = new Blob([Uint8Array.of(255, 216, 255, 217)], { type: 'image/jpeg' });
   const safeXmp = new TextEncoder().encode('<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description/></rdf:RDF>');
   const iptc = Uint8Array.from(Buffer.from('3842494d04040000000000061c0219000141', 'hex'));
-  const tagged = await attach(jpeg, { exif, xmp: safeXmp, iptc, warnings: [] }, 200, 300);
+  const tagged = await attach(jpeg, { exif, xmp: safeXmp, photoshop: [iptc], warnings: [] }, 200, 300);
   const parsed = inspect(new Uint8Array(await tagged.blob.arrayBuffer()));
   assert.deepEqual(parsed.exif, written.output);
   assert.deepEqual(parsed.xmp, safeXmp);
-  assert.deepEqual(parsed.iptc, iptc);
-  const unsafeXmp = new TextEncoder().encode('<rdf:RDF><rdf:Description tiff:Orientation="6"/></rdf:RDF>');
-  assert.match(attach(jpeg, { xmp: unsafeXmp, warnings: [] }, 200, 300).warnings[0], /incompatible geometry/);
+  assert.deepEqual(parsed.photoshop, [iptc]);
+  const bytesOf = async ({ blob }) => new Uint8Array(await blob.arrayBuffer());
+  const encoder = new TextEncoder();
+
+  // Maker notes hold offsets, so the bytes of the EXIF block must stay in place.
+  const preview = Uint8Array.of(255, 216, ...encoder.encode('OLD PREVIEW'), 255, 217);
+  const thumbnail = { bytes: Uint8Array.of(255, 216, ...encoder.encode('NEW'), 255, 217), width: 160, height: 107 };
+  const phone = phoneExif(preview);
+  const changed = writeExif(phone.tiff, 200, 300, thumbnail);
+  const block = Buffer.from(changed.output);
+  assert.equal(changed.output.length, phone.tiff.length);
+  assert.deepEqual(block.subarray(phone.noteAt, phone.noteAt + phone.note.length), phone.note);
+  assert.equal(changed.taken, Date.parse('2024-05-06T07:08:09.123+02:00'));
+  assert.equal(block.includes('OLD PREVIEW'), false);
+  assert.equal(block.includes(thumbnail.bytes), true);
+  assert.equal(phone.tiff.includes('OLD PREVIEW'), true, 'The source bytes must not change.');
+  const large = { ...thumbnail, bytes: Uint8Array.of(255, 216, ...encoder.encode('N'.repeat(99)), 255, 217) };
+  assert.equal(Buffer.from(writeExif(phone.tiff, 200, 300, large).output).includes(large.bytes), true);
+  const bare = writeExif(phone.tiff, 200, 300);
+  assert.equal(Buffer.from(bare.output).includes('OLD PREVIEW'), false);
+  assert.match(bare.warnings[0], /thumbnail was omitted/);
+  assert.throws(() => writeExif(phone.tiff.subarray(0, 40), 200, 300));
+  const broken = attach(jpeg, { exif: phone.tiff.subarray(0, 40), warnings: [] }, 200, 300);
+  assert.match(broken.warnings[0], /EXIF was invalid/);
+  assert.equal(broken.taken, null);
+
+  // XMP with a rotation or a capture date stays, with the fields of the new pixels.
+  const phoneXmp = encoder.encode('<rdf:RDF><rdf:Description tiff:Orientation="6" exif:DateTimeOriginal="2024-05-06T07:08:09" hdrgm:Version="1.0" xmpNote:HasExtendedXMP="AB">'
+    + '<exif:PixelXDimension>999</exif:PixelXDimension><xmp:Thumbnails><rdf:Alt>OLD</rdf:Alt></xmp:Thumbnails></rdf:Description></rdf:RDF>');
+  const kept = inspect(await bytesOf(attach(jpeg, { xmp: phoneXmp, warnings: [] }, 200, 300)));
+  assert.equal(new TextDecoder().decode(kept.xmp), '<rdf:RDF><rdf:Description tiff:Orientation="1" exif:DateTimeOriginal="2024-05-06T07:08:09">'
+    + '<exif:PixelXDimension>200</exif:PixelXDimension></rdf:Description></rdf:RDF>');
+  const entity = encoder.encode('<!DOCTYPE x><rdf:RDF></rdf:RDF>');
+  assert.match(attach(jpeg, { xmp: entity, warnings: [] }, 200, 300).warnings[0], /Malformed/);
+  const extended = attach(jpeg, { xmp: phoneXmp, extendedXmp: [encoder.encode('AB more')], warnings: [] }, 200, 300);
+  const extendedBack = inspect(await bytesOf(extended));
+  assert.deepEqual(extendedBack.extendedXmp, [encoder.encode('AB more')]);
+  assert.match(new TextDecoder().decode(extendedBack.xmp), /HasExtendedXMP/);
+  const depth = attach(jpeg, { xmp: phoneXmp, extendedXmp: [encoder.encode('AB GDepth:Data')], warnings: [] }, 200, 300);
+  assert.deepEqual(depth.warnings, ['Extended XMP was omitted.']);
+
+  // Comments, IPTC and PNG text go to both formats.
+  const png = new Blob([Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b550000000049454e44ae426082', 'hex')], { type: 'image/png' });
+  const comment = encoder.encode('A comment');
+  const asPng = inspect(await bytesOf(attach(png, { photoshop: [iptc], comments: [comment], warnings: [] }, 1, 1)));
+  const fields = asPng.chunks.map((chunk) => Buffer.from(chunk.subarray(8, -4)).toString('latin1'));
+  assert.equal(fields[0], 'Raw profile type iptc\0\niptc\n      18\n' + Buffer.from(iptc).toString('hex') + '\n');
+  assert.equal(fields[1], 'Comment\0A comment');
+  const pngAgain = inspect(await bytesOf(attach(png, asPng, 1, 1)));
+  assert.deepEqual(pngAgain.chunks, asPng.chunks);
+  const asJpeg = attach(jpeg, asPng, 1, 1);
+  assert.deepEqual(inspect(await bytesOf(asJpeg)).comments, [comment]);
+  assert.match(asJpeg.warnings[0], /no JPEG form/);
+  const oldPreview = Buffer.from('3842494d040c00000000000401020304', 'hex');
+  const segment = Buffer.concat([Buffer.from([255, 216, 255, 237, 0, 0]), Buffer.from('Photoshop 3.0\0'), oldPreview, iptc, Buffer.from([255, 217])]);
+  segment.writeUInt16BE(2 + 14 + oldPreview.length + iptc.length, 4);
+  assert.deepEqual(inspect(new Uint8Array(segment)).photoshop, [iptc]);
 
   const used = new Set();
   const name = RlcZip.filename('CON.jpg', 'Natural', 'image/jpeg', used);
@@ -36,6 +91,17 @@ require('../src/presets.js');
   assert.equal(zip.readUInt32LE(0), 0x04034b50);
   assert.equal(zip.readUInt32LE(14), 0xcbf43926);
   assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
+
+  const dated = new RlcZip.Volume();
+  const date = new Date(2024, 4, 6, 7, 8, 10);
+  await dated.add('a.jpg', new Blob(['1']), date.getTime());
+  const entry = Buffer.from(await dated.finish().arrayBuffer());
+  for (const at of [10, 30 + 5 + 9 + 1 + 12]) {
+    assert.equal(entry.readUInt16LE(at), 7 * 2048 + 8 * 32 + 5);
+    assert.equal(entry.readUInt16LE(at + 2), 44 * 512 + 5 * 32 + 6);
+  }
+  assert.equal(entry.readUInt16LE(35), 0x5455);
+  assert.equal(entry.readInt32LE(40), date.getTime() / 1000);
 
   const storage = new Map();
   const browserStorage = { setItem: (key, value) => storage.set(key, value), getItem: (key) => storage.get(key) };

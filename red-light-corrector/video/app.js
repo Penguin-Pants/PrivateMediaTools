@@ -22,7 +22,6 @@
   let active;
   let shared = { preset: 'Natural', ...presets.Natural };
   byId('video-app').hidden = false;
-  if (typeof window.showDirectoryPicker !== 'function') byId('video-destination').value = 'downloads';
 
   function say(message) {
     byId('video-status').textContent = message;
@@ -194,27 +193,13 @@
     return output;
   }
 
-  async function exportDirectory() {
-    if (typeof window.showDirectoryPicker !== 'function') throw new Error('Folder access is unavailable. Choose Prepare downloads.');
-    const parent = await window.showDirectoryPicker({ mode: 'readwrite' });
-    const name = 'Red Light Corrector Videos ' + crypto.randomUUID();
-    const directory = await parent.getDirectoryHandle(name, { create: true });
-    for await (const key of directory.keys()) {
-      if (key) throw new Error('The dedicated output folder is not empty.');
-    }
-    return { directory, name };
-  }
-
-  async function saveOutput(directory, name, result, signal) {
-    for await (const key of directory.keys()) {
-      if (key.toLowerCase() === name.toLowerCase()) throw new Error('That output already exists.');
-    }
-    const file = await directory.getFileHandle(name, { create: true });
-    if ((await file.getFile()).size) throw new Error('That output already exists.');
-    const response = await fetch(result.corrected, { signal });
-    if (!response.ok || !response.body) throw new Error('The corrected file is not available.');
-    const writer = await file.createWritable({ mode: 'exclusive' });
-    await response.body.pipeTo(writer, { signal });
+  async function saveOutput(name, result, file, signal) {
+    const response = await fetch('/api/media/' + result.id + '/save?' + new URLSearchParams({ name, date: file.lastModified }), {
+      method: 'POST', headers: { 'X-RLC-Video': '1' }, signal,
+    });
+    const saved = await response.json();
+    if (!response.ok) throw new Error(saved.error);
+    return saved.path;
   }
 
   function exportChecked() {
@@ -223,9 +208,8 @@
     }));
     if (!chosen.length) return;
     const outputList = byId('video-output');
-    const saveFolder = byId('video-destination').value === 'folder';
     return operation(async (signal) => {
-      const target = saveFolder ? await exportDirectory() : null;
+      const target = byId('video-destination').value === 'folder';
       const used = new Set(Array.from(outputList.querySelectorAll('a[download]'), (link) => link.download.toLowerCase()));
       let done = 0;
       let failed = 0;
@@ -241,8 +225,8 @@
           const { color, copiedAudio, convertedAudio } = result.notes;
           const notes = color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted.';
           if (target) {
-            await saveOutput(target.directory, name, result, signal);
-            row.textContent = name + ' saved in ' + target.name + '. ' + notes;
+            const path = await saveOutput(name, result, item.video.file, signal);
+            row.textContent = 'Saved as ' + path + '. ' + notes;
             await discard(result.id);
           } else {
             const link = document.createElement('a');
