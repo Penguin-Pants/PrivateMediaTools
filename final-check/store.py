@@ -121,7 +121,8 @@ class Checker:
         self.lock = threading.Lock()  # one decision at a time
         self.running, self.failed, self.every, self.last = None, {}, set(), None
         self.wake, self.closed = threading.Event(), False
-        threading.Thread(target=self.work, daemon=True).start()
+        self.worker = threading.Thread(target=self.work, daemon=True)
+        self.worker.start()
 
     def open(self, folder):
         files = open_files(folder)
@@ -130,8 +131,10 @@ class Checker:
         self.wake.set()
 
     def close(self):
+        """Stop, but let a change of job.json finish. Otherwise its lock stays and blocks the other tools."""
         self.closed = True
         self.wake.set()
+        self.worker.join(10)
 
     # ---------- Background work ----------
 

@@ -276,6 +276,22 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual((box["y"], box["x"] + box["w"], box["n"]), (0, 100, 12))
         self.assertEqual(len(store.new_boxes(check, [{"box": [0, 0, 1, 1]}] * 9, [box] * 195)), 200)
 
+    def test_close_waits_for_the_change_of_the_job(self):
+        saved = []
+
+        class Slow(store.Checker):
+            def examine(self, *args):
+                time.sleep(0.5)
+                saved.append(1)
+
+        checker = Slow()
+        checker.due = lambda files: ("item", "path", "stamp")
+        checker.files = object()
+        checker.wake.set()
+        time.sleep(0.1)
+        checker.close()
+        self.assertEqual((saved, checker.worker.is_alive()), ([1], False))
+
     def test_nothing_to_undo(self):
         checker = store.Checker()
         self.addCleanup(checker.close)
