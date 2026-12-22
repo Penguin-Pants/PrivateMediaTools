@@ -220,7 +220,7 @@ function renderJobs() {
       const date = new Date(job.created);
       line = media(job) + (isNaN(date) ? "" : " · " + date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }));
       if (job.state !== "ready") line = "The import did not finish. Create the job again with a new name.";
-      else if (job.photos + job.videos) line += ` · ${job.checked} of ${job.photos + job.videos} checked for faces`;
+      else if (job.photos + job.videos) line += ` · ${job.checked} of ${job.photos + job.videos} checked for faces` + (job.approved ? ` · ${job.approved} approved` : "");
     }
     text.append(make("p", line, { className: "muted" }));
     const open = make("button", "Open folder", { type: "button", onclick: () => act("open", { folder: job.folder }) });

@@ -265,6 +265,7 @@ def list_jobs(root):
                 "photos": sum(i.get("kind") == "photo" for i in items),
                 "videos": sum(i.get("kind") == "video" for i in items),
                 "checked": sum(i.get("status", "new") != "new" for i in items),
+                "approved": sum(i.get("status") == "approved" for i in items),
                 "problems": job.get("problems", [])})
         except JobError as err:
             found.append({"folder": folder.name, "created": "", "error": str(err)})
