@@ -140,12 +140,12 @@ class App:
             path = self.pick()
             return self.open(path) if path else {}
         if action == "run":
-            photos = self.photos(body.get("session"))
             try:
                 settings = watermark.check_settings(body["settings"])
             except (KeyError, TypeError, ValueError) as err:
                 raise JobError(UNEXPECTED) from err
-            with self.lock:
+            with self.lock:  # another tab can open a folder at this moment
+                photos = self.photos(body.get("session"))
                 self.not_busy()
                 if not self.logo:
                     raise JobError("Choose a logo first.")

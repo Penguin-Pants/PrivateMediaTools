@@ -329,8 +329,10 @@ def mark_png(source, stamp):
     with Image.open(io.BytesIO(source)) as im:
         im.load()
         turns, icc = exif_turns(im), im.info.get("icc_profile")
-        # A palette has no room for the colors of the logo.
-        mode = {"P": "RGBA" if "transparency" in im.info else "RGB", "1": "L"}.get(im.mode, im.mode)
+        # A palette has no room for the colors of the logo. One transparent color can hide parts of the logo.
+        mode = {"P": "RGB", "1": "L"}.get(im.mode, im.mode)
+        if "transparency" in im.info:
+            mode = {"RGB": "RGBA", "L": "LA"}.get(mode, mode)
         plain = im.convert(mode) if mode != im.mode else im.copy()
     plain.info = {}
     out, _ = stamp.stored(plain, turns, icc)

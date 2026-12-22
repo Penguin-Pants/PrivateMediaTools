@@ -172,6 +172,16 @@ class PngTests(PhotoCase):
         self.assertEqual(out.getpixel((x + w // 2, y + h // 2)), (255, 0, 0, 255))
         self.assertEqual(out.getpixel((5, 5))[3], 128)
 
+    def test_a_transparent_color_does_not_hide_the_logo(self):
+        logo = fx.logo_png(color=(0, 0, 0, 255))
+        for mode, key in (("RGB", (0, 0, 0)), ("L", 0), ("1", 0)):
+            buf = io.BytesIO()
+            Image.new(mode, (400, 300), key).save(buf, "PNG", transparency=key)
+            out = Image.open(io.BytesIO(watermark.mark_png(buf.getvalue(), stamp(logo)))).convert("RGBA")
+            x, y, w, h = watermark.place(400, 300, 200, 100, SETTINGS)
+            self.assertEqual(out.getpixel((x + w // 2, y + h // 2)), (0, 0, 0, 255), mode)
+            self.assertEqual(out.getpixel((5, 5))[3], 0, mode)
+
     def test_palette_and_gray(self):
         for mode in ("P", "L", "1", "LA"):
             source = fx.png(mode=mode)

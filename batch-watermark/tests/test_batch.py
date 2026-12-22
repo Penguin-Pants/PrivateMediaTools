@@ -172,6 +172,15 @@ class JobTests(Case):
         self.assertEqual(jobfile.read_job(job)["items"][0]["watermarked"], "watermarked/a (2).jpg")
         self.assertEqual(len(list((job / "watermarked").iterdir())), 2)
 
+    def test_a_failed_job_change_keeps_the_earlier_copy(self):
+        job = self.make()
+        finish(batch.Run(batch.open_photos(job), stamp()))
+        before = {p.name: p.read_bytes() for p in (job / "watermarked").iterdir()}
+        other = watermark.Stamp(watermark.read_logo(fx.logo_png()), {**watermark.DEFAULTS, "size": 90})
+        with mock.patch.object(jobfile, "write_json", side_effect=OSError(5, "no")):
+            self.assertEqual(len(finish(batch.Run(batch.open_photos(job), other))["failed"]), 2)
+        self.assertEqual({p.name: p.read_bytes() for p in (job / "watermarked").iterdir()}, before)
+
     def test_a_path_outside_the_job_is_refused(self):
         job = self.make()
 
@@ -249,6 +258,35 @@ class ServerTests(Case):
                 self.assertIn("Wait", answer["error"])
             hold.set()
             srv.app.run.thread.join(20)
+
+    def test_a_run_cannot_start_for_a_folder_that_another_tab_replaces(self):
+        self.folder()
+        app = self.serve().app
+        app.set_logo("a.png", fx.logo_png())
+        session = app.open(self.root / "photos")["session"]
+        scanning, go, errors, real = threading.Event(), threading.Event(), [], batch.open_photos
+
+        def slow(path):
+            scanning.set()
+            go.wait(20)
+            return real(path)
+
+        def run():
+            try:
+                app.act("run", {"session": session, "settings": watermark.DEFAULTS})
+            except jobfile.JobError as err:
+                errors.append(str(err))
+        with mock.patch.object(batch, "open_photos", slow):
+            threads = [threading.Thread(target=app.open, args=(self.root / "photos",)), threading.Thread(target=run)]
+            threads[0].start()
+            scanning.wait(20)
+            threads[1].start()
+            time.sleep(0.1)
+            go.set()
+            for thread in threads:
+                thread.join(20)
+        self.assertIsNone(app.run)
+        self.assertIn("another tab", errors[0])
 
     def test_a_job_opens_at_the_start(self):
         job = JobTests.make(self)

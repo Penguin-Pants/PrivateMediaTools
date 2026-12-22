@@ -100,10 +100,10 @@ class Job:
 
     def finish(self, key, temp):
         """Give the copy its name and write it in job.json, in one locked step."""
-        made = None
+        made = kept = None
 
         def change(job):
-            nonlocal made
+            nonlocal made, kept
             item = next((i for i in jobfile.items(job) if i["id"] == key), None)
             if item is None or self.source(item) != self.sources[key]:
                 raise JobError(jobfile.CHANGED)
@@ -114,14 +114,26 @@ class Job:
             if not (isinstance(own, str) and re.fullmatch(pattern, own) and own not in others):
                 used = {n.casefold() for n in os.listdir(self.out)} | {str(f).rsplit("/", 1)[-1].casefold() for f in others}
                 own = f"{OUT}/{jobfile.free_name(name, used)}"
-                made = self.folder / own
-            jobfile.replace(temp, self.folder / own)
+            target = self.folder / own
+            if target.exists():  # keep the earlier copy until job.json is written
+                aside = temp.with_name(f".old-{secrets.token_hex(8)}")
+                jobfile.replace(target, aside)
+                kept = aside
+            made = target
+            jobfile.replace(temp, target)
             item[OUT] = own
 
         def undo():
-            if made:
+            if kept:
+                jobfile.replace(kept, made)
+            elif made:
                 made.unlink(missing_ok=True)
-        jobfile.update_job(self.folder, change, failed=undo)
+
+        def clean(job):
+            if kept:
+                with contextlib.suppress(OSError):
+                    kept.unlink()
+        jobfile.update_job(self.folder, change, clean, undo)
 
 
 def job_of(folder):
