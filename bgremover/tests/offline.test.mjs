@@ -305,6 +305,12 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     );
     const page = await context.newPage();
     await page.goto(origin);
+    const look = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const style = getComputedStyle(document.documentElement);
+      return [style.colorScheme, style.backgroundColor, [...document.fonts].some((f) => f.status === "loaded" && f.family.includes("Inter"))];
+    });
+    assert.deepEqual(look, ["dark", "rgb(21, 16, 25)", true], "the page is dark in a light browser and uses the local font");
     await page.setInputFiles("#file-input", photo);
     await page.waitForFunction(() => /^(failed|\d+x\d+)/.test(document.querySelector("#status").textContent), null, {
       timeout: 170_000,

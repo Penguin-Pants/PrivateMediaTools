@@ -10,7 +10,7 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 ## Stack
 
 - Plain HTML, CSS and JavaScript in one file (`index.html`). No build step.
-- JSZip and pako are inlined in `index.html` (`<script>` at line 126).
+- JSZip and pako are inlined in `index.html` (the first `<script>`).
 - Opt-in universal decoder: single-threaded ffmpeg.wasm core (`@ffmpeg/core` 0.13.0), stored in `decoder/ffmpeg-core.pack.js`, loaded only on user click and run in a Web Worker.
 
 ## Commands
@@ -25,7 +25,7 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 
 ## Key paths
 
-- `index.html`: the whole app (styles lines 7-58, inlined JSZip lines 126-141, app code from line 142).
+- `index.html`: the whole app (first `<style>`: copy of the shared theme, second `<style>`: page styles, first `<script>`: JSZip, last `<script>`: app code).
 - `decoder/`: the packed decoder, its license files and `pack.mjs`. Do not edit `ffmpeg-core.pack.js` by hand.
 - `tests/app.cjs`: browser tests from a `file://` page.
 - `README.md`: usage, privacy guarantee, codec table and decoder notes.
@@ -41,10 +41,11 @@ none found
 - A `file://` page has no `SharedArrayBuffer`, so the multi-threaded ffmpeg.wasm core cannot start. Keep the single-threaded core.
 - The repository is public. Store only a decoder build whose license permits redistribution (no `--enable-nonfree`).
 - Keep the app in one self-contained `index.html`. Only the decoder is separate.
+- Do not edit the theme block between the `design/theme.css` marker lines. Change `../design/` and run `python3 ../scripts/sync-design.py`.
 
 ## Do not
 
-- Do not edit the inlined JSZip and pako block (`index.html` lines 126-141). It is vendored and minified.
+- Do not edit the inlined JSZip and pako block (the first `<script>` in `index.html`). It is vendored and minified.
 - Do not add dependencies or a server component.
 - Do not commit video files or zip files (`.gitignore` blocks `*.mp4`, `*.mov`, `*.webm`, `*.zip`).
 

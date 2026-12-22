@@ -16,13 +16,16 @@ const assets = new Map([
   ['/index.html', 'index.html'],
   ['/video.html', 'video.html'],
   ['/styles.css', 'styles.css'],
+  ['/design/theme.css', 'design/theme.css'],
+  ...['inter-latin-wght', 'inter-latin-ext-wght', 'rajdhani-latin-700', 'rajdhani-latin-ext-700']
+    .map((font) => 'design/fonts/' + font + '-normal.woff2').map((file) => ['/' + file, file]),
   ['/video.css', 'video.css'],
   ['/decoder-source.js', 'decoder-source.js'],
   ['/worker-source.js', 'worker-source.js'],
   ...['app.js', 'metadata.js', 'presets.js', 'zip.js'].map((file) => ['/src/' + file, 'src/' + file]),
   ['/video/app.js', 'video/app.js'],
 ]);
-const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' };
 
 function json(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -176,7 +179,7 @@ export async function startVideoServer({
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src blob:; worker-src blob:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src blob:; worker-src blob:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     if (req.headers.host !== host || !req.url?.startsWith('/') || req.url.startsWith('//')) {
       return json(res, 403, { error: 'Only the local app address is allowed.' });
     }

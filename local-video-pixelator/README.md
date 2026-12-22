@@ -66,7 +66,7 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 
 Each lane shows where a face is covered, including predicted boxes between sightings. Amber marks on a lane indicate uncertainty for enabled tracks. Use **Next problem** to select the face and see the face number, reason and frame range. Warnings describe the underlying estimate and can remain after a manual correction. Check the preview and the exported file. An entirely missed face may have no warning.
 
-![Synthetic review example](docs/face-tracks-after.png)
+![Synthetic review example](docs/editor-dark.png)
 
 **Review every video before sharing.** Detection can miss profiles, occlusions and faces under about 40 pixels wide in 4K video. It can also cover an object that looks like a face. Clear that track to uncover it. Tracks can swap when faces cross. The tracker follows image features between detections and checks recent frames for late detections (up to two seconds or 95 earlier frames). It can follow motion for longer than two seconds. If it loses visual evidence, it holds the last mask for up to two seconds and interpolates if the face returns in time. Abrupt scene changes reset tracking. A held mask can miss a moving face or cover the background. Pixelation is not a guarantee of anonymity. Audio, GPS coordinates, cover art and identifying metadata are intentionally retained.
 

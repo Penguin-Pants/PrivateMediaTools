@@ -1,5 +1,6 @@
 """Public copy at the actual worker and HTTP boundaries."""
 
+import re
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +32,19 @@ class Messages(unittest.TestCase):
         ):
             app.command("preview", app.Edit())
         self.assertNotIn(RAW, str(exc.exception.detail))
+
+    def test_theme_files(self):
+        page = Path(app.__file__).with_name(app.PAGE).read_text(encoding="utf-8")
+        self.assertIn('href="design/theme.css"', page)
+        css = app.design("theme.css")
+        self.assertEqual(css.media_type, "text/css")
+        fonts = re.findall(r'url\("([^"]+)"\)', Path(css.path).read_text("utf-8"))
+        self.assertTrue(fonts)
+        for font in fonts:
+            self.assertEqual(app.design(font).media_type, "font/woff2")
+        for name in ("", "fonts", "../app.py", "fonts/Inter-LICENSE.txt"):
+            with self.subTest(name), self.assertRaises(app.HTTPException):
+                app.design(name)
 
     def test_storage(self):
         with patch(

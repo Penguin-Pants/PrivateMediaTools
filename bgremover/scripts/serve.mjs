@@ -22,6 +22,8 @@ const MAX_CUTOUT_BYTES = 400 * 1024 * 1024;
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".woff2": "font/woff2",
   ".js": "text/javascript",
   ".mjs": "text/javascript",
 };

@@ -1,12 +1,9 @@
-#video-output a { color: #772820; text-underline-offset: .18em; }
-#startup { margin: 1rem 0; }
-#videos { max-height: 65vh; overflow: auto; }
-#videos li { display: flex; align-items: center; gap: .4rem; margin: .28rem 0; }
-#videos button { width: 100%; min-width: 0; text-align: start; overflow-wrap: anywhere; }
-#videos button[aria-current=true] { background: #f3ded9; }
-#video-settings { display: block; border: 0; padding: 0; }
-figure video { display: block; width: 100%; max-height: 57vh; object-fit: contain; }
-.preview-controls { margin: .65rem 0; align-items: end; }
-.preview-controls input { display: block; width: 7rem; }
-#video-destination { max-width: 16rem; margin-bottom: .5rem; }
-#video-output li { border-top: 1px solid #ede2da; padding: .3rem 0; overflow-wrap: anywhere; }
+/* Only for the video page. Shared layout: styles.css. */
+#startup { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
+code { font-family: var(--font-mono); }
+.preview-controls { align-items: end; }
+.preview-controls input { width: 8rem; }
+.workspace input { color: var(--media-text); background: var(--media-bg-inset); border-color: var(--media-control-border); }
+.workspace input:disabled { color: var(--media-disabled-text); }
+#video-destination { max-width: 20rem; }
+#video-export { justify-self: start; }

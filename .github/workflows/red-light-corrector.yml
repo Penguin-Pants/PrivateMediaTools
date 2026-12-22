@@ -71,6 +71,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/rlc-ci" --no-audit --no-fund --no-package-lock playwright@1.62.1
           "$RUNNER_TEMP/rlc-ci/node_modules/.bin/playwright" install --with-deps chromium
 
+      - name: Test the look of the pages from disk
+        run: NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules" node tests/look.cjs
+
       - name: Test the packaged app
         run: |
           python3 -m http.server 18748 --bind 127.0.0.1 --directory dist/red-light-corrector &

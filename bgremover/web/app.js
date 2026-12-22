@@ -22,6 +22,7 @@ function baseName(nameOrUrl) {
 
 function setStatus(text) {
   statusEl.textContent = text;
+  statusEl.className = text.startsWith("failed") ? "note danger" : "";
 }
 
 function setBusy(busy) {

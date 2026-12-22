@@ -4,6 +4,10 @@ Correct photos taken under strong red lighting in Chrome on Windows 11. The app 
 
 The **Video** tab batch-corrects MP4 and MOV clips using local FFmpeg. It requires the loopback launcher described in the [user guide](docs/user-guide.md#correct-videos).
 
+The app is always dark. The area around a photo or video is pure gray, because a colored surround changes how you see the correction. `design/` is a copy of the shared theme. Change it only in the [shared design folder](../design/README.md).
+
+![The photo page with the original and the corrected photo](docs/photos.png)
+
 ## Prepare and test
 
 Install Node.js 22 or later, open a terminal in the extracted repository, and run:

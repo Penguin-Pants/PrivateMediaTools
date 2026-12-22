@@ -1,0 +1,134 @@
+/* Shared look of all Private Media Tools. Dark only. Rules: README.md in this folder. */
+
+/* ---------- Fonts (local files, no network) ---------- */
+@font-face { font-family: "Inter"; font-weight: 100 900; font-display: swap; src: url("fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Inter"; font-weight: 100 900; font-display: swap; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: url("fonts/rajdhani-latin-ext-700-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: url("fonts/rajdhani-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+
+/* ---------- Tokens ---------- */
+:root {
+  color-scheme: dark;
+
+  /* Fixed brand colors. Pages use the --ui tokens, not these. */
+  --brand-magenta: #E82D87;
+  --brand-black: #151019;
+  --brand-black-deep: #0C090F;
+  --brand-cream: #FFF0DD;
+  --brand-gold: #D9A54B;
+  --brand-gray: #B8B0BA;
+
+  --font-heading: "Rajdhani", "Arial Narrow", sans-serif;
+  --font-body: "Inter", system-ui, "Segoe UI", Arial, sans-serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --control-height: 44px;
+  --motion-fast: 120ms;
+  --reading-max: 72ch;
+
+  --ui-bg: var(--brand-black);
+  --ui-surface: #241D29;
+  --ui-surface-raised: #302637;
+  --ui-surface-inset: var(--brand-black-deep);
+  --ui-text: var(--brand-cream);
+  --ui-text-muted: var(--brand-gray);
+  --ui-border: #493D4C;
+  --ui-control-border: #88768B;
+  --ui-primary: var(--brand-magenta);
+  --ui-primary-hover: #F65BA2;
+  --ui-primary-active: #ED4996;
+  --ui-on-primary: var(--brand-black);
+  --ui-link: #FF71B3;
+  --ui-link-hover: #FFA0CE;
+  --ui-selected-bg: #412339;
+  --ui-selected-text: #FF95C8;
+  --ui-focus: var(--brand-gold);
+  --ui-success: #76D6A0;
+  --ui-success-bg: #183728;
+  --ui-warning: #F2CB75;
+  --ui-warning-bg: #3B2E19;
+  --ui-danger: #FF95A4;
+  --ui-danger-bg: #44222D;
+  --ui-info: #8CC8FF;
+  --ui-info-bg: #1B3046;
+  --ui-disabled-bg: #332B38;
+  --ui-disabled-text: #968B99;
+}
+
+/* ---------- Base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { background: var(--ui-bg); color: var(--ui-text); font: 400 1rem/1.5 var(--font-body); }
+body { margin: 0; }
+h1, h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+h1, h2 { font-family: var(--font-heading); font-weight: 700; }
+h1 { font-size: 2rem; line-height: 1.2; }
+h2 { font-size: 1.625rem; line-height: 1.25; }
+h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
+a { color: var(--ui-link); }
+a:hover { color: var(--ui-link-hover); }
+:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+
+/* ---------- Components ---------- */
+.muted { color: var(--ui-text-muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+.panel { background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--radius-md); padding: var(--space-6); }
+
+button, .button { min-height: var(--control-height); padding: var(--space-2) var(--space-4); font: 600 0.9375rem/1.4 var(--font-body);
+  color: var(--ui-text); background: var(--ui-surface); border: 1px solid var(--ui-control-border); border-radius: var(--radius-sm);
+  cursor: pointer; transition: background-color var(--motion-fast) ease-out; }
+button:hover, .button:hover { background: var(--ui-surface-raised); }
+button:active, .button:active { background: var(--ui-surface-inset); }
+button.primary { color: var(--ui-on-primary); background: var(--ui-primary); border-color: transparent; }
+button.primary:hover { background: var(--ui-primary-hover); }
+button.primary:active { background: var(--ui-primary-active); }
+button.quiet { background: transparent; border-color: transparent; }
+button.quiet:hover { background: var(--ui-surface-raised); }
+button:disabled, button.primary:disabled, button.quiet:disabled { color: var(--ui-disabled-text); background: var(--ui-disabled-bg);
+  border-color: transparent; cursor: not-allowed; }
+
+label { display: block; margin-bottom: var(--space-1); font-size: 0.9375rem; font-weight: 600; line-height: 1.4; }
+input:not([type]), input[type=text], input[type=number], select { min-height: var(--control-height); width: 100%; padding: var(--space-2) var(--space-3);
+  font: inherit; color: var(--ui-text); background: var(--ui-surface-inset); border: 1px solid var(--ui-control-border); border-radius: var(--radius-sm); }
+[aria-invalid=true] { border-color: var(--ui-danger) !important; }
+.field-error { margin-top: var(--space-1); font-size: 0.875rem; color: var(--ui-danger); }
+input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--ui-primary); }
+
+.note { padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); overflow-wrap: anywhere; color: var(--ui-text); background: var(--ui-info-bg); }
+.note strong { color: var(--ui-info); }
+.note.success { background: var(--ui-success-bg); }
+.note.success strong { color: var(--ui-success); }
+.note.warning { background: var(--ui-warning-bg); }
+.note.warning strong { color: var(--ui-warning); }
+.note.danger { background: var(--ui-danger-bg); }
+.note.danger strong { color: var(--ui-danger); }
+
+progress { appearance: none; display: block; width: 100%; height: 12px; border: 1px solid var(--ui-control-border); border-radius: 9999px;
+  overflow: hidden; background: var(--ui-surface-inset); }
+progress::-webkit-progress-bar { background: var(--ui-surface-inset); }
+progress::-webkit-progress-value { background: var(--ui-primary); }
+progress::-moz-progress-bar { background: var(--ui-primary); }
+
+summary { width: fit-content; padding: var(--space-2) 0; font-size: 0.875rem; font-weight: 600; color: var(--ui-link); cursor: pointer; }
+summary:hover { color: var(--ui-link-hover); }
+
+@media (max-width: 640px) {
+  h1 { font-size: 1.75rem; }
+  h2 { font-size: 1.5rem; }
+  .panel { padding: var(--space-4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

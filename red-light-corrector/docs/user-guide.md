@@ -34,7 +34,7 @@ A saved file gets the date when the photo or video was taken. If the source has 
 
 | How you save | File date |
 | --- | --- |
-| **Save to folder** in the app from the launcher (`node launch.mjs`) | Capture date. On Windows, "Date created" is also set |
+| **Save to folder** in the app that `node launch.mjs` starts | Capture date. On Windows, "Date created" is also set |
 | **Save to the output folder** for videos | Capture date. On Windows, "Date created" is also set |
 | **Export ZIP** | Capture date, after you extract the files |
 | **Save to folder** in the app opened from `index.html` | Export date |

@@ -1,100 +1,36 @@
 ---
 name: Local Video Pixelator design spec
-status: approved 2026-12-22
-version: 0.3
+status: replaces version 0.3
+version: 1.0
 scope: local-video-pixelator-index.html
-basis: Rules 1 to 13 come from the current page and merge near-duplicate values. Rules 14 to 18 come from ../.agents/conventions.md (WCAG AA).
-colors:
-  page: "#f5f6fa"
-  surface: "#ffffff"
-  stage: "#141722"
-  text: "#1b2031"
-  text-muted: "#626b80"
-  text-on-stage: "#ffffff"
-  text-muted-on-stage: "#bfc2d4"
-  border: "#dfe2eb"
-  border-divider: "#e6e8ef"
-  accent: "#6146e8"
-  accent-hover: "#5135d4"
-  accent-text: "#5235cc"
-  accent-tint: "#eeeaff"
-  accent-mark: "#8266fa"
-  ok-text: "#287253"
-  ok-surface: "#e8f7ef"
-  ok-dot: "#23a56f"
-  danger-text: "#b23939"
-  warn-mark: "#b86e00"
-  canvas-box: "#bcffb5"
-  faces: ["#6146e8", "#0b7a75", "#c2185b", "#1565c0", "#2e7d32", "#8e24aa", "#0080ab", "#b71c1c", "#455a64", "#d0349f", "#1b2a6b", "#558000", "#6d4c5b", "#008a60"]
-  stage-glow: "#292943"
-  stage-dots: "#303348"
-  backdrop: "#12142199"
-  logo-light: "#bcb0ff"
-  illustration: ["#8278cb", "#c1b6ff", "#9281ed", "#ebe6ff", "#55429f", "#7860ed", "#ab9aff"]
-typography:
-  family: '"Segoe UI", Arial, sans-serif'
-  mono: 'ui-monospace, Consolas, monospace'
-  body: 14px
-  h1: visually hidden (class `sr`), for screen readers only
-  brand: 23px
-  h2: 15px
-  h2-empty-state: 21px
-  control: 13px
-  small: 12px
-  mono-size: 12px
-  weights: [400, 600, 750]
-  letter-spacing: negative tracking only on brand and headings, from -1px to -0.25px
-spacing: [4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 32]
-radius:
-  control: 9px
-  card: 16px
-  dialog: 14px
-  badge: 6px
-  mark: 4px
-  pill: 20px
-shadow:
-  card: "0 3px 8px #1b203106"
-icons:
-  size: 18px
-  stroke: 1.8px
-  style: outline, currentColor, round caps and joins
+basis: ../../design/README.md
 ---
 
 # Local Video Pixelator design spec
 
-This spec describes the page as built, with near-duplicate values merged into one token each. The owner approved it on 2026-12-22. Version 0.2 adds values the first audit found undefined and darkens `warn-mark` to meet rule 14. Version 0.3 adds the face colors and the hidden `h1` from the face tracks layout. Only rules in this file count as requirements.
+The look comes from the [shared design](../../design/README.md): dark only, `--ui-*` tokens, Inter and Rajdhani. `design/` in this folder is a copy. Do not change the copy. Run `python3 scripts/sync-design.py` from the repository root.
 
-Scope: `local-video-pixelator-index.html`. The repository has no `src/` folder.
+This file holds only the rules that are special to this tool.
 
 ## Color
 
-1. Use only the tokens in the front matter. Do not add a new hex value in CSS or JavaScript without adding a token here.
-2. Accent (`accent`) marks the one primary action in a view. Hover uses `accent-hover`.
-3. Status colors carry meaning. `ok-*` means offline and safe. `danger-text` means error. `warn-mark` means a problem span on the timeline.
-4. Do not use color as the only signal. Pair color with text or an icon. Each face track uses one color from `faces`, in order, together with its face number. From face 15 on, `faceColor()` calculates the color. Face colors never use amber, which is reserved for `warn-mark`.
-5. Decor tokens (`stage-*`, `backdrop`, `logo-light`, `illustration`) are for decoration only. Do not use them for text or controls.
+1. Face tracks use the colors in `faceColors`, in order, together with the face number. From face 15 on, `faceColor()` calculates the color. Each color has 3:1 or more on a normal and on a selected lane.
+2. Amber (`--ui-warning`) marks a problem on the timeline and in the face list. Face colors never use amber.
+3. The box that you draw is a light line (`--ui-text`) on a wider dark line (`--ui-surface-inset`). One of the two lines shows on every video. The line width follows the size on the screen, not the size of the video.
+4. The face colors and `theme-color` are the only color values in the page.
 
-## Typography
+## Differences from the shared design
 
-6. Use the sizes and weights in the front matter. Use `mono` only for time, frame and numeric output.
-7. One `h1` per page. The `h1` "Video workspace" is visually hidden so that 14 face rows fit at 1366 x 869. Section titles use `h2`. Do not skip levels.
-8. Muted text uses `text-muted` on light surfaces and `text-muted-on-stage` on the dark stage.
-
-## Layout, shape and depth
-
-9. Use the spacing scale in the front matter for padding, margin and gap.
-10. Cards and the side panel use `radius.card`, a 1px `border` and `shadow.card`. Buttons use `radius.control`. Badges use `radius.badge`. Dialogs use `radius.dialog`.
-11. Use no other shadow. Separate stacked sections with a 1px `border-divider` line.
+| Rule | Here | Reason |
+| --- | --- | --- |
+| Controls are 44 px high | 36 px from 960 px window width. Smaller in the face rows (28 px times, 34 px row) and lanes (13 px). Below 960 px, 44 px except the lanes | 14 faces must fit at 1366 x 869 without a scroll bar. Each lane has the same action in its face row |
+| Page title is a visible `h1` | The `h1` "Video workspace" is for screen readers only | The same space limit |
+| Body text is 16 px | 14 px, and 12 px for captions, times and problem text | The same space limit |
 
 ## Components
 
-12. Buttons have three kinds: default (white, 1px border), primary (`accent` fill, white text) and icon-only (no border). Every icon-only button has an `aria-label`.
-13. Icons are inline SVG outline icons that use `currentColor`. Do not use emoji or text glyphs as icons.
-
-## Accessibility (from the engineering conventions)
-
-14. Text contrast is at least 4.5:1. Large text and interface parts are at least 3:1.
-15. Every interactive element has a visible focus indicator with at least 3:1 contrast. Do not remove the default outline without a replacement.
-16. Use native controls (`button`, `input`, `label`, `dialog`). Every input has a programmatic label.
-17. Every action has a keyboard path. The video canvas has a text or keyboard alternative for adding and removing boxes where the design allows it.
-18. Motion respects `prefers-reduced-motion`. Status changes use `role="status"` or `role="alert"`.
+- Icons are inline SVG outline icons that use `currentColor`. Do not use emoji or text glyphs as icons. Every icon-only button has an `aria-label`.
+- Use the monospace font only for time, frame and numeric output.
+- Use native controls (`button`, `input`, `label`, `dialog`).
+- Every action has a keyboard path where the design allows it. Drawing a box needs a pointer.
+- Status changes use `role="status"` or `role="alert"`.
