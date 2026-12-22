@@ -6,6 +6,11 @@
   "bin": {
     "bgremover": "./bin/bgremover.mjs"
   },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "node scripts/serve.mjs --open",
+    "test": "node --test tests/offline.test.mjs"
+  },
   "engines": {
     "node": ">=20"
   },
