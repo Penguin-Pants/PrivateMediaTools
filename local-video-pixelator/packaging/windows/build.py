@@ -158,6 +158,7 @@ def build():
         tools(dest / "tools")
         for path in [
             "app.py",
+            "jobfile.py",
             "tracking.py",
             "media.py",
             "recovery.py",

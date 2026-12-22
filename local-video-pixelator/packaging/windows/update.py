@@ -10,6 +10,7 @@ FULL = ROOT / "dist/Local-Video-Pixelator-Windows-x64.zip"
 UPDATE = DOWNLOADS / "Reliability-update.zip"
 FILES = (
     "app.py",
+    "jobfile.py",
     "media.py",
     "recovery.py",
     "tracking.py",
