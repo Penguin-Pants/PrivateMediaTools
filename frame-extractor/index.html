@@ -294,8 +294,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const handler = latin(hdlr.subarray(8, 12));
       if (/^(vide|soun|auxv|pict|hint)$/.test(handler)) return null;
       const mdhd = find(mdia, "mdhd"), tkhd = find(trak, "tkhd"), stsd = find(table, "stsd");
+      const elst = find(trak, "edts", "elst"), ctts = find(table, "ctts");
+      // sampleRange() does not know these forms, and it must not give the data of a wrong moment.
+      for (let i = 0, wide = elst && elst[0] === 1, size = wide ? 20 : 12; elst && i < view(elst).getUint32(4); i++) {
+        const next = 8 + (i + 1) * size, gap = view(elst).getInt32(next - (wide ? 12 : 8)) < 0;
+        if (!gap && view(elst).getUint32(next - 4) !== 0x10000) throw new Error("not at normal speed");
+      }
+      for (let i = 0; ctts && i < view(ctts).getUint32(4); i++)
+        if (view(ctts).getUint32(12 + i * 8)) throw new Error("composition offsets");
       return {
-        handler, table, movieScale, elst: find(trak, "edts", "elst"),
+        handler, table, movieScale, elst,
         id: view(tkhd).getUint32(tkhd[0] ? 20 : 12), format: latin(stsd.subarray(12, 16)),
         scale: view(mdhd).getUint32(mdhd[0] ? 20 : 12)
       };

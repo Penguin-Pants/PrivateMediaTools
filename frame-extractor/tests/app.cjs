@@ -307,6 +307,36 @@ async function main() {
       assert.equal(tags[1]["XMP-movie:TimedMetadata"], undefined);
     });
 
+    const unsupportedTiming = {
+      "another speed": (bytes) => {
+        const elst = bytes.lastIndexOf("elst");   // the timed track is the last track
+        assert.equal(bytes.readUInt32BE(elst + 20), 0x10000, "normal speed");
+        bytes.writeUInt32BE(0x20000, elst + 20);
+        return bytes;
+      },
+      "composition offsets": (bytes) => {
+        const stbl = bytes.lastIndexOf("stbl") - 4, start = stbl - 36;
+        assert.equal(bytes.toString("latin1", start + 4, start + 8), "dinf");   // use its space, so that no data moves
+        const head = Buffer.alloc(44);   // stbl header, ctts with two samples, free
+        head.writeUInt32BE(bytes.readUInt32BE(stbl) + 36, 0); head.write("stbl", 4, "latin1");
+        head.writeUInt32BE(24, 8); head.write("ctts", 12, "latin1");
+        head.writeUInt32BE(1, 20); head.writeUInt32BE(2, 24); head.writeUInt32BE(1000, 28);
+        head.writeUInt32BE(12, 32); head.write("free", 36, "latin1");
+        head.copy(bytes, start);
+        return bytes;
+      }
+    };
+    for (const [name, change] of Object.entries(unsupportedTiming)) {
+      await test(`a timed track with ${name} gives a message and no wrong data`, {}, async (page) => {
+        const file = path.join(tmp, name + ".mp4");
+        fs.writeFileSync(file, change(fs.readFileSync(tagged.file)));
+        const { tags } = await extract(page, file, "jpeg");
+        assert.match(await page.textContent("#noticeMsg"), /do not have all metadata of the movie: a timed metadata track cannot be read/);
+        assert.equal(tags.length, 2);
+        for (const tag of tags) assert.equal(tag["XMP-movie:TimedMetadata"], undefined);
+      });
+    }
+
     await test("a failed capture does not hide a metadata message", {}, async (page) => {
       await load(page, small);
       await page.fill("#interval", "0.5");
