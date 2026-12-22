@@ -6,6 +6,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
 
@@ -445,3 +446,40 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(clip.info["streams"][0]["duration_ts"], 599)
         export(clip, 16, noop, noop)
         self.assertEqual(clip.status, "Exported")
+
+    def test_vfr_hevc_with_b_frames_keeps_frame_times(self):
+        # iPhone HEVC: MOV derives avg_frame_rate from decode-order deltas, one tick off the frame times.
+        path = self.root / "bframes.MOV"
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x240:r=30:d=4",
+            "-vf",
+            "settb=1/600,setpts=N*20-floor(N/7)",
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base",
+            "1/600",
+            "-c:v",
+            "libx265",
+            "-x265-params",
+            "log-level=error",
+            "-tag:v",
+            "hvc1",
+            "-video_track_timescale",
+            "600",
+            "-movie_timescale",
+            "600",
+            path,
+        )
+        clip = self.edited(path)
+        v = clip.info["streams"][0]
+        frames = int(v["nb_frames"])
+        self.assertNotEqual(
+            Fraction(v["avg_frame_rate"]), Fraction(frames * 600, int(v["duration_ts"]))
+        )
+        export(clip, 16, noop, noop)
+        self.assertEqual(clip.status, "Exported")
+        with av.open(str(self.root / "pixelated" / path.name)) as result:
+            self.assertEqual([f.pts for f in result.decode(video=0)], clip.pts)
