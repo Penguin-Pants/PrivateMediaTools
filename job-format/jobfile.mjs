@@ -223,9 +223,14 @@ export async function saveCorrected(folder, id, current, temp, name, keepBoxes =
 }
 
 // Moves a new file, such as a cutout, to edited/ and adds an item for it.
-export async function saveNewItem(folder, id, temp, name, kind) {
+// corrected: the file is another correction of the item, so a later correction starts from the same input.
+export async function saveNewItem(folder, id, temp, name, kind, corrected = false) {
   const made = { id: random(6), kind, original: null, made_from: id, current: null, covered: null, selected: true, status: 'new', boxes: null };
-  await changeItem(folder, id, null, (job, item, file) => job.items.push(Object.assign(made, { current: file })), { temp, area: 'edited', name });
+  await changeItem(folder, id, null, (job, item, file) => {
+    made.current = file;
+    if (corrected) made.corrected = { from: correctionSource(item), to: file };
+    job.items.push(made);
+  }, { temp, area: 'edited', name });
   return made;
 }
 

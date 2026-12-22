@@ -55,6 +55,15 @@ test('a second correction starts from the first input and leaves one file', asyn
   assert.equal(correctionSource(await get('a')), 'edited/trim.jpg');
 });
 
+test('a second version of a correction keeps the first input', async () => {
+  await saveCorrected(folder, 'a', 'originals/a.jpg', await output(), 'a_natural.jpg');
+  const made = await saveNewItem(folder, 'a', await output(), 'a_balanced.jpg', 'photo', true);
+  assert.equal(correctionSource(await get(made.id)), 'originals/a.jpg');
+  await saveCorrected(folder, made.id, 'edited/a_balanced.jpg', await output(), 'a_strong.jpg');
+  assert.deepEqual((await names('edited')).sort(), ['a_natural.jpg', 'a_strong.jpg']);
+  assert.equal('corrected' in await saveNewItem(folder, 'a', await output(), 'cutout.jpg', 'photo'), false);
+});
+
 test('new items at the same time get different names', async () => {
   await Promise.all(Array.from({ length: 12 }, async () => saveNewItem(folder, 'a', await output(), 'A.png', 'photo')));
   const { items } = await readJob(folder);
