@@ -52,6 +52,7 @@ const files = [
   ['video/app.js', 'video/app.js'],
   ['video/server.mjs', 'video/server.mjs'],
   ['video/transcode.mjs', 'video/transcode.mjs'],
+  ['video/save.mjs', 'video/save.mjs'],
   ['src/app.js', 'src/app.js'],
   ['src/metadata.js', 'src/metadata.js'],
   ['src/presets.js', 'src/presets.js'],

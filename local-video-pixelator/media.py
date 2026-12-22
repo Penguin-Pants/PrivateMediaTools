@@ -1266,26 +1266,8 @@ def assemble(clip, encoded, target, stop, progress, physical):
     quicktime.repair(clip.path, target, stop)
     restore_tracks(clip, target, stop)
     progress(0.82)
-    stage(
-        progress,
-        stop,
-        free_space(folder, target.stat().st_size, "Copying tags"),
-    )
-    exiftool(
-        stop,
-        "-api",
-        "LargeFileSupport=1",
-        "-overwrite_original",
-        "-TagsFromFile",
-        clip.path,
-        "-all:all",
-        "-Keys:all",
-        "-UserData:all",
-        "-ItemList:all",
-        "-QuickTime:CreateDate",
-        "-QuickTime:ModifyDate",
-        target,
-    )
+    stage(progress, stop, "Copying tags")
+    quicktime.restore_tags(clip.path, target, stop)
 
 
 def export(clip, block, stop, progress):

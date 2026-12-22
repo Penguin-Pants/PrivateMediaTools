@@ -89,7 +89,7 @@ app.py · job,Initial status from server,Choose a video to begin,Low,Choose Open
 app.py · STAGES,Encoding progress,"Encoding · {required} MiB needed, {free} MiB available",Medium,Applying pixelation,VERIFIED,tests/test_messages.py · test_stage_labels and Chrome and Edge · tests/browser_messages.py
 app.py · STAGES,Remuxing progress,"Remuxing · {required} MiB needed, {free} MiB available",Medium,Combining the video with its original sound and other tracks,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Repairing track headers progress,"Repairing track headers · {required} MiB needed, {free} MiB available",Medium,Restoring video details,VERIFIED,tests/test_messages.py · test_stage_labels
-app.py · STAGES,Copying tags progress,"Copying tags · {required} MiB needed, {free} MiB available",Medium,Copying the original video details,VERIFIED,tests/test_messages.py · test_stage_labels
+app.py · STAGES,Copying tags progress,Copying tags,Medium,Copying the original video details,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Copying progress,"Copying · {required} MiB needed, {free} MiB available",Medium,Copying the video without pixelation,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Verifying tracks and frames progress,Verifying tracks and frames,Medium,"Checking the picture, sound and timing",VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Comparing metadata and dates progress,Comparing metadata and dates,Medium,Checking video details and file dates,VERIFIED,tests/test_messages.py · test_stage_labels

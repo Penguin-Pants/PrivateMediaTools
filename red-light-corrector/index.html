@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#151019">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; worker-src blob:; img-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; worker-src blob:; img-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Red Light Corrector</title>
   <link rel="stylesheet" href="design/theme.css">
   <link rel="stylesheet" href="styles.css">
@@ -100,7 +100,7 @@
         <button id="download" class="primary" type="button" hidden>Download ZIP</button>
         <button id="retry-export" type="button" hidden>Retry incomplete exports</button>
       </div>
-      <p>Exports can retain GPS and other compatible EXIF fields. Metadata changes appear below.</p>
+      <p>Exports keep the metadata of the photo, including GPS. Items that could not be kept appear below. To save files with the date of the photo, open the app through the launcher or use Export ZIP.</p>
       <ul id="export-log" aria-label="Export results"></ul>
     </section>
   </main>

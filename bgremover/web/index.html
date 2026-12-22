@@ -21,6 +21,7 @@
   #cv.visible { display: block; }
   #status { min-height: 1.5em; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   #status.note { width: 100%; color: var(--ui-text); }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   #file-input { display: none; }
   @media (min-width: 640px) { main { padding-inline: var(--space-6); } }
 </style>
@@ -37,7 +38,10 @@
 
   <canvas id="cv"></canvas>
   <div id="status" role="status"></div>
-  <button id="dl" class="primary" disabled>Download PNG</button>
+  <div class="actions">
+    <button id="save" class="primary" disabled>Save</button>
+    <button id="dl" disabled>Download PNG</button>
+  </div>
 </main>
 
   <script type="module" src="./app.js"></script>
