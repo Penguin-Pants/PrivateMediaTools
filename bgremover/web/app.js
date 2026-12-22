@@ -43,7 +43,7 @@ function process(source, name) {
 }
 
 worker.onerror = (event) => {
-  setStatus(`failed: ${event.message ?? "worker could not start"}`);
+  setStatus(`failed: ${event.message ?? "the app files did not load. Run npm run setup, then reload this page"}`);
   setBusy(false);
 };
 

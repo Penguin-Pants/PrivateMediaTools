@@ -8,24 +8,37 @@ BGremover has two parts:
 - A browser app. It runs in your browser tab, on your GPU.
 - A CLI tool. It runs in Node, on your CPU.
 
+## Setup
+
+Requires [Node.js](https://nodejs.org) 20 or later. Setup is the only step that needs a network connection. It downloads about 340 MB of model files.
+
+**Windows:** double-click `Start BGremover.cmd`. The first start does the setup. Later starts only open the app.
+
+**All systems:**
+
+```
+npm ci
+npm run setup
+```
+
+Setup copies the browser runtime to `web/vendor/` and downloads the model to `web/models/`. It uses one fixed model revision and checks the SHA-256 of each file. A file that does not match is not installed. You can run setup again to repair the files.
+
+To use BGremover on a computer with no network connection, do the setup on a computer with the same operating system. Then copy the full `bgremover` folder.
+
 ## Browser app
 
-Serve the `web/` folder over local HTTP, then open it in a browser:
+On Windows, double-click `Start BGremover.cmd`. On other systems, run:
 
 ```
-npx serve web
+npm start
 ```
 
-Opening `web/index.html` directly from disk (a `file://` URL) does not work. Browsers block ES module scripts, which this app relies on, from loading over `file://`.
+The app opens at `http://localhost:3000/`. Only your own computer can open it. Keep the terminal window open while you use the app. To use a different port, set the `PORT` environment variable.
 
-**No server available?** Open `bgremover-standalone.html` instead. It is the same app packed into one file, and opens fine directly from disk. It is generated from `web/`, so regenerate it after changing anything there:
-
-```
-node scripts/build-standalone.mjs
-```
+Opening `web/index.html` directly from disk (a `file://` URL) does not work. Browsers do not let such a page load the model files.
 
 **Manual use**
-1. Open the served page.
+1. Start the app.
 2. Drop an image on the page, or click the drop zone to choose a file.
 3. Wait for the status line to show the result size and time.
 4. Click **Download PNG**.
@@ -33,7 +46,7 @@ node scripts/build-standalone.mjs
 **Automated use**
 
 Add query parameters to the URL to process an image without clicking anything:
-- `?src=<image-url>` loads and processes that image on page load.
+- `?src=<image-url>` loads and processes that image on page load. An image on another server needs a network connection.
 - `&bg=white`, `&bg=black`, `&bg=<css-colour-name>` or `&bg=<hex-without-the-hash>` fills the background with a solid colour instead of leaving it transparent.
 
 Example: `http://localhost:3000/index.html?src=https://example.com/photo.jpg&bg=white`
@@ -44,14 +57,13 @@ The page exposes a fixed set of elements and behaviour for automation:
 - Read the result with `document.querySelector('#cv').toDataURL('image/png')`, or click `#dl` to download `<name>-no-bg.png`.
 - The model runs in a Web Worker, off the main thread. Headless Chrome can poll `#status` while it waits. Launch Chrome with `--enable-unsafe-webgpu` for GPU support in headless mode.
 
-The first run downloads the fp16 model to the browser cache (roughly a hundred megabytes). Later runs reuse it. A GPU with WebGPU support processes an image in a few seconds after that. Without WebGPU, the page falls back to a slower CPU path in the browser.
+A GPU with WebGPU support processes an image in a few seconds. Without WebGPU, the page falls back to a slower CPU path in the browser.
 
 ## CLI tool
 
-Requires Node 20 or later.
+Do the setup first.
 
 ```
-npm install
 node bin/bgremover.mjs photo.jpg
 node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 ```
@@ -60,10 +72,18 @@ node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 - `--bg <color>` fills the background with a solid colour (name or hex) instead of alpha.
 - `--out <dir>` writes all output files to this folder instead.
 
-The first run downloads the fp32 model to `~/.cache/huggingface` (roughly twice the browser app's download, since it is full precision). Later runs reuse it. Processing takes longer than the browser app, since the CLI runs on CPU only; expect on the order of several seconds to tens of seconds per image depending on your machine.
+Processing takes longer than the browser app, since the CLI runs on CPU only; expect on the order of several seconds to tens of seconds per image depending on your machine.
 
 ## How it works
 
 Both parts use the `background-removal` pipeline from [`@huggingface/transformers`](https://www.npmjs.com/package/@huggingface/transformers) with the [`onnx-community/BiRefNet_lite-ONNX`](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) model. The browser app loads a half-precision (fp16) copy of the model on the GPU through WebGPU, or falls back to WASM on the CPU. The CLI loads the full-precision (fp32) copy on the CPU, using [`sharp`](https://sharp.pixelplumbing.com/) for the optional solid-background fill.
 
-No part of this tool sends an image, a URL or a result to any server other than the one hosting the model weights on first download.
+The browser app and the CLI do not download code or model files. Only `npm ci` and `npm run setup` do. No part of this tool uploads an image or a result.
+
+## Tests
+
+```
+npm test
+```
+
+The tests block the network, then make a cutout with the CLI and with the browser app. They use a stub model. To use the installed model, set `BGREMOVER_REAL_MODEL=1`. The browser test needs [Playwright](https://playwright.dev) on `NODE_PATH`.

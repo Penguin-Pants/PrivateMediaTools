@@ -1,8 +1,21 @@
-import { pipeline } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.2.0/+esm";
+import { env, pipeline } from "./vendor/transformers.min.js";
 import { MODEL_ID } from "./shared.mjs";
 
 const MODEL_LOAD_TIMEOUT_MS = 120_000;
 const INFERENCE_TIMEOUT_MS = 60_000;
+
+// Load everything from this folder. "npm run setup" puts the files there.
+env.allowRemoteModels = false;
+env.allowLocalModels = true;
+// Use a path, not a full URL. The library does not find the processor file through an http: URL.
+env.localModelPath = new URL("./models/", import.meta.url).pathname;
+env.useBrowserCache = false;
+env.useWasmCache = false;
+// The library sets CDN addresses here. Keep its choice of build, but use the local copy.
+const { wasmPaths } = env.backends.onnx.wasm;
+for (const kind of ["mjs", "wasm"]) {
+  wasmPaths[kind] = new URL(`./vendor/${wasmPaths[kind].split("/").pop()}`, import.meta.url).href;
+}
 
 let segmenterPromise = null;
 
@@ -42,7 +55,7 @@ async function createSegmenter() {
     }
   }
 
-  return pipeline("background-removal", MODEL_ID, { device: "wasm", progress_callback });
+  return pipeline("background-removal", MODEL_ID, { device: "wasm", dtype: "fp32", progress_callback });
 }
 
 self.onmessage = async (event) => {
