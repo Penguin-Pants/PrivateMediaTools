@@ -278,13 +278,20 @@ async function main() {
       assert.deepEqual(dates, [0, 0, 2, 4]);   // a ZIP keeps dates in steps of 2 seconds
     });
 
-    await test("a capture date that is only in the XMP goes into the EXIF", {}, async (page) => {
-      const file = path.join(tmp, "xmp-date.mp4");
+    await test("metadata that is only in the XMP goes into the EXIF", {}, async (page) => {
+      const file = path.join(tmp, "xmp-only.mp4");
       ffmpeg("-i", small, "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", file);   // no date in the header
-      exiftool("-q", "-q", "-overwrite_original", "-XMP-xmp:CreateDate=2024:05:03 00:00:00Z", "-XMP-photoshop:DateCreated=2024:05:01 12:34:56+02:00", file);
+      exiftool("-q", "-q", "-overwrite_original", "-XMP-xmp:CreateDate=2024:05:03 00:00:00Z", "-XMP-photoshop:DateCreated=2024:05:01 12:34:56+02:00",
+        "-XMP-tiff:Make=Canon", "-XMP-exif:FocalLengthIn35mmFormat=50", "-XMP-tiff:Model=EOS R5", "-XMP-exifEX:LensModel=RF 50mm", "-XMP-xmp:CreatorTool=Editor 1", "-XMP-dc:Title=Tïtle",
+        "-XMP-dc:Creator=Jane", "-XMP-dc:Creator=Joe", "-XMP-dc:Rights=Free", "-XMP-exif:GPSLatitude=-33.8568", "-XMP-exif:GPSLongitude=151.2153",
+        "-XMP-exif:GPSAltitude=12.5", "-XMP-exif:GPSAltitudeRef=Below Sea Level", file);
       const { tags } = await extract(page, file, "jpeg");
       assert.deepEqual(tags.map((tag) => tag["ExifIFD:DateTimeOriginal"] + "." + String(tag["ExifIFD:SubSecTimeOriginal"]).padStart(3, "0") + tag["ExifIFD:OffsetTimeOriginal"]),
         ["2024:05:01 12:34:56.000+02:00", "2024:05:01 12:34:56.700+02:00"]);
+      const expected = { "IFD0:Make": "Canon", "ExifIFD:FocalLengthIn35mmFormat": 50, "IFD0:Model": "EOS R5", "ExifIFD:LensModel": "RF 50mm", "IFD0:Software": "Editor 1", "IFD0:ImageDescription": "Tïtle",
+        "IFD0:Artist": "Jane; Joe", "IFD0:Copyright": "Free", "GPS:GPSLatitudeRef": "S", "GPS:GPSLongitudeRef": "E", "GPS:GPSAltitude": 12.5, "GPS:GPSAltitudeRef": 1 };
+      for (const [name, value] of Object.entries(expected)) assert.equal(tags[0][name], value, name);
+      assert.ok(Math.abs(tags[0]["GPS:GPSLatitude"] - 33.8568) < 1e-5 && Math.abs(tags[0]["GPS:GPSLongitude"] - 151.2153) < 1e-5);
     });
 
     await test("WebM tags go into the frames", {}, async (page) => {
