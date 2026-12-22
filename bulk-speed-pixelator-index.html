@@ -52,10 +52,12 @@
 
 <main id="start" class="screen">
   <h1>Bulk Speed Pixelator</h1>
-  <p>Open a folder of photos. Drag boxes over faces. Right Arrow saves a copy to the <b>pixelated</b> subfolder.</p>
+  <p>Review each photo for missed faces. Adjust the boxes, then press Right Arrow to save and advance.</p>
+  <label><input id="autoFaces" type="checkbox" checked> Suggest face boxes locally</label>
+  <p class="fine">Detection may miss faces or suggest extra boxes. Only the next photo is prepared in advance.</p>
   <button id="openBtn" type="button">Open folder</button>
   <p id="startMsg" role="alert"></p>
-  <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies keep the same name, format, quality, metadata (including GPS). Their file dates are set to the date taken. Only the boxes change.<br>HDR and depth data and hidden previews are not copied, because they show faces.</p>
+  <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies go in the pixelated subfolder and retain GPS data. HEIC compression can affect nearby pixels.<br>HDR and depth data and hidden previews are not copied, because they show faces.</p>
 </main>
 
 <div id="viewer" hidden>
@@ -77,7 +79,7 @@
     <div id="stageMsg" aria-live="polite"></div>
   </div>
   <footer id="legend">
-    <span><kbd>Drag</kbd> add box</span>
+    <span>Drag to add or move · Drag a corner to resize · Right-click to remove</span>
     <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo box</span>
     <span><kbd>Esc</kbd> clear boxes</span>
     <span><kbd>↑</kbd> <kbd>]</kbd> bigger blocks</span>
@@ -135,6 +137,7 @@ const S = {
   loading: false,
   busy: false,               // true while a write is in progress
   token: 0,                  // guards against stale async loads
+  detection: new Map(),
   boxesByName: new Map(),    // name -> [{ x, y, w, h, n, shape }] in image pixels
   draft: null,
   blocks: DEFAULT_BLOCKS,
@@ -195,7 +198,7 @@ function resetSession(files) {
   if (S.bitmap) S.bitmap.close();
   Object.assign(S, {
     files, index: 0, bitmap: null, draft: null, busy: false, loading: false,
-    boxesByName: new Map(), saved: new Set(), savedBoxes: new Map(), skipped: new Set(),
+    detection: new Map(), boxesByName: new Map(), saved: new Set(), savedBoxes: new Map(), skipped: new Set(),
   });
   hideError();
 }
@@ -212,9 +215,14 @@ function showDone() {
 function load(i) {
   let entry = S.cache.get(i);
   if (!entry) {
-    entry = { bitmap: null, dead: false };
-    entry.promise = api(photoUrl("/api/image", S.files[i].name))
-      .then((r) => r.blob())
+    const name = S.files[i].name;
+    const detect = $("autoFaces").checked && !S.saved.has(name) && !S.boxesByName.has(name);
+    entry = { bitmap: null, dead: false, controller: new AbortController() };
+    entry.promise = api(photoUrl("/api/image", name) + (detect ? "&faces=1" : ""), { signal: entry.controller.signal })
+      .then((r) => {
+        if (detect) entry.faces = JSON.parse(r.headers.get("X-Face-Boxes"));
+        return r.blob();
+      })
       .then((b) => createImageBitmap(b))
       .then((bmp) => {
         if (entry.dead) { bmp.close(); throw new Error("stale"); }
@@ -233,6 +241,7 @@ function drop(i) {
   if (!entry) return;
   S.cache.delete(i);
   entry.dead = true;
+  entry.controller.abort();
   if (entry.bitmap && entry.bitmap !== S.bitmap) entry.bitmap.close();
 }
 
@@ -251,6 +260,7 @@ async function show(i) {
   $("stage").dataset.state = "loading";
   $("stageMsg").textContent = "Loading…";
   updateStatus();
+  for (const k of [...S.cache.keys()]) if (k < i || k > i + 1) drop(k);
   let bmp;
   try {
     bmp = await load(i);
@@ -267,6 +277,15 @@ async function show(i) {
     return;
   }
   if (token !== S.token) return;
+  // Only install suggestions when the photo becomes current. A cleared
+  // list is a user decision, including after going back and reloading.
+  const name = current().name;
+  const faces = S.cache.get(i).faces;
+  if (!S.boxesByName.has(name) && faces !== undefined) {
+    S.boxesByName.set(name, (faces || []).map(([x, y, w, h]) => ({ x, y, w, h, n: S.blocks, shape: "rect" })));
+    S.detection.set(name, faces === null ? "Detector unavailable. Draw manually." :
+      faces.length ? "Review suggested boxes" : "No faces detected. Check for misses.");
+  }
   setBitmap(bmp);
   S.loading = false;
   hideError();
@@ -274,7 +293,6 @@ async function show(i) {
   $("stageMsg").textContent = "";
   layout();
   updateStatus();
-  for (const k of [...S.cache.keys()]) if (k < i - 1 || k > i + 1) drop(k);
   if (i + 1 < S.files.length) load(i + 1);   // preload the next photo
 }
 
@@ -349,7 +367,7 @@ function render() {
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(bmp, 0, 0);
   const list = boxes();
-  const all = S.draft ? [...list, S.draft] : list;
+  const all = S.draft ? [...list.filter(b => b !== S.draft.original), S.draft] : list;
   for (const box of all) pixelate(ctx, bmp, box);
   // Outlines are for the screen only. They are not saved.
   ctx.lineWidth = 1.5 / k;
@@ -362,6 +380,10 @@ function render() {
     ctx.setLineDash([6 / k, 4 / k]);
     ctx.strokeStyle = isCurrent ? "#ffc107" : "rgba(255,255,255,0.9)";
     ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    const r = 3 / scale;
+    for (const x of [box.x, box.x + box.w]) for (const y of [box.y, box.y + box.h])
+      ctx.fillRect(x - r, y - r, 2*r, 2*r);
   });
 }
 
@@ -380,6 +402,8 @@ function updateStatus() {
   const shape = S.shape === "ellipse" ? "Ellipse" : "Rectangle";
   $("info").textContent =
     `${list.length} ${list.length === 1 ? "box" : "boxes"} · Next shape: ${shape} · Block: side ÷ ${S.blocks} (${px})`;
+  if (!S.loading && !S.saved.has(f.name) && S.detection.has(f.name))
+    $("info").textContent += " · " + S.detection.get(f.name);
   const warn = $("warn");
   warn.hidden = !S.saved.has(f.name);
   warn.textContent = S.savedBoxes.has(f.name)
@@ -408,23 +432,57 @@ function toImage(e) {
   };
 }
 
+function hitBox(p) {
+  const radius = 9 / scale;
+  for (const b of [...boxes()].reverse()) {
+    for (const x of [b.x, b.x + b.w]) for (const y of [b.y, b.y + b.h]) {
+      if (Math.hypot(p.x - x, p.y - y) <= radius)
+        return { ...b, original: b, ax: 2*b.x + b.w - x, ay: 2*b.y + b.h - y };
+    }
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h)
+      return { ...b, original: b, offset: { x: p.x - b.x, y: p.y - b.y } };
+  }
+}
+
+canvas.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (!S.bitmap || S.busy || S.loading || S.draft) return;
+  const hit = hitBox(toImage(e));
+  if (hit) {
+    const list = boxes();
+    list.splice(list.indexOf(hit.original), 1);
+    updateStatus();
+    scheduleRender();
+  }
+});
+
 function updateDraft(p) {
   const d = S.draft;
+  if (d.offset) {
+    d.x = Math.min(S.bitmap.width - d.w, Math.max(0, Math.round(p.x - d.offset.x)));
+    d.y = Math.min(S.bitmap.height - d.h, Math.max(0, Math.round(p.y - d.offset.y)));
+    return;
+  }
   const x0 = Math.round(Math.min(d.ax, p.x)), x1 = Math.round(Math.max(d.ax, p.x));
   const y0 = Math.round(Math.min(d.ay, p.y)), y1 = Math.round(Math.max(d.ay, p.y));
   Object.assign(d, { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) });
 }
 
 canvas.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || !S.bitmap || S.loading || S.busy) return;
+  if (e.button !== 0 || S.draft || !S.bitmap || S.loading || S.busy) return;
   canvas.setPointerCapture(e.pointerId);
   const p = toImage(e);
-  S.draft = { ax: p.x, ay: p.y, x: Math.round(p.x), y: Math.round(p.y), w: 1, h: 1, n: S.blocks, shape: S.shape };
+  S.draft = hitBox(p) || { ax: p.x, ay: p.y, x: Math.round(p.x), y: Math.round(p.y), w: 1, h: 1, n: S.blocks, shape: S.shape };
   scheduleRender();
 });
 
 canvas.addEventListener("pointermove", (e) => {
-  if (!S.draft) return;
+  if (!S.draft) {
+    const hit = S.bitmap && !S.loading && hitBox(toImage(e));
+    canvas.style.cursor = !hit ? "crosshair" : hit.offset ? "move" :
+      (hit.ax === hit.x) === (hit.ay === hit.y) ? "nwse-resize" : "nesw-resize";
+    return;
+  }
   updateDraft(toImage(e));
   scheduleRender();
 });
@@ -437,6 +495,7 @@ canvas.addEventListener("pointerup", (e) => {
   if (d.w >= MIN_BOX_PX && d.h >= MIN_BOX_PX) {
     const name = current().name;
     const list = S.boxesByName.get(name) || [];
+    if (d.original) list.splice(list.indexOf(d.original), 1);
     list.push({ x: d.x, y: d.y, w: d.w, h: d.h, n: d.n, shape: d.shape });
     S.boxesByName.set(name, list);
   }
@@ -449,7 +508,7 @@ canvas.addEventListener("pointercancel", () => { S.draft = null; scheduleRender(
 /* ---------- Keyboard ---------- */
 
 function changeBlocks(delta) {
-  if (S.busy) return;   // the boxes being saved must not change
+  if (S.busy || S.draft || S.loading) return;   // the boxes being saved must not change
   S.blocks = Math.min(MAX_BLOCKS, Math.max(MIN_BLOCKS, S.blocks + delta));
   const list = boxes();
   if (list.length) list[list.length - 1].n = S.blocks;

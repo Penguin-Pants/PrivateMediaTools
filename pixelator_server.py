@@ -203,7 +203,7 @@ def saved_names(folder):
     return sorted(e.name for e in os.scandir(out) if e.is_file() and not e.name.startswith("."))
 
 
-def display_png(path):
+def display_png(path, suggestions=None):
     im = Image.open(path)
     if image_type(str(path)) != "heif":
         im = ImageOps.exif_transpose(im)  # HEIC is upright on open (E1)
@@ -214,6 +214,12 @@ def display_png(path):
         im = im.convert("RGBA")
     elif im.mode not in ("RGB", "RGBA"):
         im = im.convert("RGB")
+    if suggestions is not None:
+        try:
+            from face_detection import detect
+            suggestions["faces"] = detect(im, MAX_BOXES)
+        except Exception:  # Keep manual editing available if the model or runtime fails.
+            suggestions["faces"] = None
     buf = io.BytesIO()
     im.save(buf, "PNG", compress_level=1, icc_profile=icc)  # explicit (E8): correct preview colors
     return buf.getvalue()
@@ -763,12 +769,16 @@ class Handler(BaseHTTPRequestHandler):
             if photo is None:
                 return
             try:
-                body = display_png(photo[0] / photo[1])
+                suggestions = {} if parse_qs(url.query).get("faces") == ["1"] else None
+                with srv.preview_lock:
+                    body = display_png(photo[0] / photo[1], suggestions)
             except Exception as err:  # noqa: BLE001 - reported to the page
                 self.send_json(500, {"error": str(err)})
                 return
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
+            if suggestions is not None:
+                self.send_header("X-Face-Boxes", json.dumps(suggestions["faces"], separators=(",", ":")))
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -834,6 +844,7 @@ def make_server(pick=None, port=0, idle_exit=300, save_delay=0.0):
     srv.token = secrets.token_hex(16)
     srv.state = (None, None, frozenset())  # (session, folder, photo names), replaced as one value
     srv.save_lock = threading.Lock()
+    srv.preview_lock = threading.Lock()
     srv.last_ping = time.monotonic()
     srv.pick_path = pick
     srv.idle_exit = idle_exit
