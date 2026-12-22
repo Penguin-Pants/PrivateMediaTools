@@ -16,16 +16,14 @@ import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { copyRuntime, installFile } from "../scripts/setup.mjs";
-import { MODEL_ID } from "../web/shared.mjs";
+import { MODEL_ID } from "../lib/model.mjs";
+import { installFile } from "../scripts/setup.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const run = promisify(execFile);
 const rootDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const realModel = process.env.BGREMOVER_REAL_MODEL === "1";
 const PORT = 18751;
-// Uses a real GPU if there is one, or else the software GPU in Chromium.
-const launchArgs = ["--enable-unsafe-webgpu"];
 
 let tmp;
 let app;
@@ -35,27 +33,24 @@ let blocker;
 before(async () => {
   tmp = await mkdtemp(path.join(os.tmpdir(), "bgremover-"));
   app = path.join(tmp, "app");
-  for (const dir of ["bin", "scripts", "web"]) {
-    await cp(path.join(rootDir, dir), path.join(app, dir), {
-      recursive: true,
-      filter: (source) => realModel || path.relative(rootDir, source) !== path.join("web", "models"),
-    });
+  for (const dir of ["bin", "lib", "scripts", "web", ...(realModel ? ["models"] : [])]) {
+    await cp(path.join(rootDir, dir), path.join(app, dir), { recursive: true });
   }
   await symlink(path.join(rootDir, "node_modules"), path.join(app, "node_modules"), "junction");
-  await copyRuntime(app);
 
   // A white disc on black.
   photo = path.join(tmp, "disc.png");
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240"/><circle cx="160" cy="120" r="70" fill="#fff"/></svg>';
   await sharp(Buffer.from(svg)).png().toFile(photo);
 
-  // Makes every fetch, DNS lookup and socket in the CLI fail.
+  // Stops the CLI and the local server if they open an outgoing connection.
   blocker = path.join(tmp, "no-network.mjs");
   await writeFile(
     blocker,
     `import dns from "node:dns"; import net from "node:net";
 const block = () => { console.error("NETWORK USED"); process.exit(99); };
-globalThis.fetch = block; dns.lookup = block; net.Socket.prototype.connect = block;`,
+const { lookup } = dns;
+globalThis.fetch = block; dns.lookup = (host, ...rest) => (host === "localhost" ? lookup(host, ...rest) : block()); net.Socket.prototype.connect = block;`,
   );
 });
 
@@ -65,7 +60,7 @@ const runCli = (...args) => run(process.execPath, ["--import", pathToFileURL(blo
 
 async function installModel() {
   if (realModel) return;
-  const modelDir = path.join(app, "web", "models", MODEL_ID);
+  const modelDir = path.join(app, "models", MODEL_ID);
   await mkdir(path.join(modelDir, "onnx"), { recursive: true });
   await writeFile(path.join(modelDir, "config.json"), '{"model_type":"swin","transformers.js_config":{"dtype":"fp32"}}');
   await writeFile(
@@ -77,9 +72,7 @@ async function installModel() {
       resample: 2, rescale_factor: 1 / 255, size: { height: 256, width: 256 },
     }),
   );
-  const stub = path.join(rootDir, "tests", "stub-model.onnx");
-  await copyFile(stub, path.join(modelDir, "onnx", "model.onnx"));
-  await copyFile(stub, path.join(modelDir, "onnx", "model_fp16.onnx"));
+  await copyFile(path.join(rootDir, "tests", "stub-model.onnx"), path.join(modelDir, "onnx", "model.onnx"));
 }
 
 async function assertCutout(png) {
@@ -130,18 +123,18 @@ test("the CLI makes a cutout with no network", async () => {
   await assertCutout(path.join(tmp, "out", "disc-no-bg.png"));
 });
 
-test("the browser app explains that it needs a GPU", async () => {
-  const worker = await readFile(path.join(rootDir, "web", "worker.js"), "utf8");
-  const start = worker.indexOf("async function createSegmenter");
-  const source = worker.slice(start, worker.indexOf("self.onmessage"));
-  const createSegmenter = new Function("navigator", `${source}; return createSegmenter;`);
-  await assert.rejects(createSegmenter({})(), /cannot use the GPU/);
-  await assert.rejects(createSegmenter({ gpu: { requestAdapter: async () => null } })(), /cannot use the GPU/);
+test("the CLI applies the rotation that a phone stores in the photo", async () => {
+  await installModel();
+  // Orientation 6: the stored pixels are on their side, 240x320, and a viewer shows 320x240.
+  const phonePhoto = path.join(tmp, "phone.jpg");
+  await sharp(await sharp(photo).rotate(270).toBuffer()).withMetadata({ orientation: 6 }).jpeg().toFile(phonePhoto);
+  await runCli(phonePhoto, "--out", path.join(tmp, "out"));
+  await assertCutout(path.join(tmp, "out", "phone-no-bg.png"));
 });
 
 test("the browser app makes a cutout with no network", { timeout: 180_000 }, async () => {
   await installModel();
-  const server = spawn(process.execPath, [path.join(app, "scripts", "serve.mjs")], {
+  const server = spawn(process.execPath, ["--import", pathToFileURL(blocker).href, path.join(app, "scripts", "serve.mjs")], {
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -153,8 +146,10 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     });
     const origin = `http://localhost:${PORT}`;
     assert.equal((await fetch(`${origin}/..%2f..%2fdisc.png`)).status, 404, "files outside web/ must not be served");
+    const foreign = await fetch(`${origin}/cutout`, { method: "POST", headers: { origin: "https://example.com" }, body: "x" });
+    assert.equal(foreign.status, 403, "other websites must not use the server");
 
-    browser = await chromium.launch({ args: launchArgs });
+    browser = await chromium.launch();
     const context = await browser.newContext();
     const outside = [];
     await context.route(
@@ -175,6 +170,11 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     assert.match(status, /^320x240/);
     const dataUrl = await page.evaluate(() => document.querySelector("#cv").toDataURL("image/png"));
     await assertCutout(Buffer.from(dataUrl.split(",")[1], "base64"));
+
+    const notes = path.join(tmp, "notes.png");
+    await writeFile(notes, "not an image");
+    await page.setInputFiles("#file-input", notes);
+    await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("failed"));
     assert.deepEqual(outside, [], "the page must not contact other servers");
   } finally {
     await browser?.close();

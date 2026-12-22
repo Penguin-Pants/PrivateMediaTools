@@ -13,8 +13,6 @@ const downloadBtn = document.querySelector("#dl");
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
 
-const worker = new Worker("./worker.js", { type: "module" });
-
 let downloadName = "image";
 
 function baseName(nameOrUrl) {
@@ -32,54 +30,48 @@ function setBusy(busy) {
   if (busy) downloadBtn.disabled = true;
 }
 
-function process(source, name) {
-  if (source instanceof File && source.size > MAX_FILE_BYTES) {
+// source: a File, or the address of an image.
+async function process(source, name) {
+  if (source.size > MAX_FILE_BYTES) {
     setStatus(`failed: file too large (max ${MAX_FILE_BYTES / (1024 * 1024)}MB)`);
     return;
   }
   downloadName = name;
   setBusy(true);
-  worker.postMessage({ source });
+  try {
+    let image = source;
+    if (typeof source === "string") {
+      const response = await fetch(source);
+      if (!response.ok) throw new Error(`could not load the image (HTTP ${response.status})`);
+      image = await response.blob();
+    }
+    setStatus("processing…");
+    const start = performance.now();
+    const response = await fetch("/cutout", { method: "POST", body: image }).catch(() => {
+      throw new Error("BGremover is not running. Start it again, then retry");
+    });
+    if (!response.ok) throw new Error(await response.text());
+    showCutout(await createImageBitmap(await response.blob()), (performance.now() - start) / 1000);
+    downloadBtn.disabled = false;
+  } catch (err) {
+    setStatus(`failed: ${err.message}`);
+  }
+  setBusy(false);
 }
 
-worker.onerror = (event) => {
-  setStatus(`failed: ${event.message ?? "the app files did not load. Run npm run setup, then reload this page"}`);
-  setBusy(false);
-};
-
-worker.onmessage = (event) => {
-  const msg = event.data;
-  if (msg.type === "status") {
-    setStatus(msg.text);
-    return;
+function showCutout(cutout, seconds) {
+  const { width, height } = cutout;
+  canvas.width = width;
+  canvas.height = height;
+  canvas.classList.add("visible");
+  const bgColor = normalizeColor(bgParam);
+  if (bgColor) {
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, width, height);
   }
-  if (msg.type === "result") {
-    const { width, height, buffer, seconds } = msg;
-    canvas.width = width;
-    canvas.height = height;
-    canvas.classList.add("visible");
-
-    const offscreen = new OffscreenCanvas(width, height);
-    offscreen.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer), width, height), 0, 0);
-
-    ctx.clearRect(0, 0, width, height);
-    const bgColor = normalizeColor(bgParam);
-    if (bgColor) {
-      ctx.fillStyle = bgColor;
-      ctx.fillRect(0, 0, width, height);
-    }
-    ctx.drawImage(offscreen, 0, 0);
-
-    setStatus(`${width}x${height} · ${seconds.toFixed(1)}s`);
-    setBusy(false);
-    downloadBtn.disabled = false;
-    return;
-  }
-  if (msg.type === "error") {
-    setStatus(`failed: ${msg.message}`);
-    setBusy(false);
-  }
-};
+  ctx.drawImage(cutout, 0, 0);
+  setStatus(`${width}x${height} · ${seconds.toFixed(1)}s`);
+}
 
 downloadBtn.addEventListener("click", () => {
   const link = document.createElement("a");

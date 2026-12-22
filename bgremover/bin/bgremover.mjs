@@ -1,24 +1,10 @@
 #!/usr/bin/env node
-import { env, pipeline } from "@huggingface/transformers";
 import { access, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { MODEL_ID, normalizeColor } from "../web/shared.mjs";
-
-// Use only the files that "npm run setup" installed.
-env.allowRemoteModels = false;
-env.localModelPath = fileURLToPath(new URL("../web/models/", import.meta.url));
+import { loadModel, removeBackground, requireModel, withTimeout } from "../lib/remover.mjs";
+import { normalizeColor } from "../web/shared.mjs";
 
 const MKDIR_TIMEOUT_MS = 10_000;
-const MODEL_LOAD_TIMEOUT_MS = 120_000;
-const INFERENCE_TIMEOUT_MS = 60_000;
-
-function withTimeout(promise, ms, label) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out`)), ms)),
-  ]);
-}
 
 function printUsage() {
   console.log(`bgremover - remove image backgrounds locally. Nothing is uploaded.
@@ -134,20 +120,8 @@ async function main() {
   }
 
   try {
-    await access(path.join(env.localModelPath, MODEL_ID, "onnx", "model.onnx"));
-  } catch {
-    console.error("the model is not installed. Run: npm run setup");
-    process.exitCode = 1;
-    return;
-  }
-
-  let segmenter;
-  try {
-    segmenter = await withTimeout(
-      pipeline("background-removal", MODEL_ID, { device: "cpu" }),
-      MODEL_LOAD_TIMEOUT_MS,
-      "loading model",
-    );
+    await requireModel();
+    await loadModel();
   } catch (err) {
     console.error(`failed to load model: ${err.message}`);
     // process.exit: a timed-out load may still be running in the background.
@@ -161,7 +135,7 @@ async function main() {
     const start = performance.now();
     try {
       await access(input);
-      const cutout = await withTimeout(segmenter(input), INFERENCE_TIMEOUT_MS, "processing");
+      const cutout = await removeBackground(input);
       if (bgColor) {
         await cutout.toSharp().flatten({ background: bgColor }).png().toFile(outPath);
       } else {

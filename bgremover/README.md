@@ -5,12 +5,12 @@ BGremover removes the background from an image. All processing runs on your own 
 The idea and the interface follow [bg-gone](https://bentossell.com/bg-gone/) by [Ben Tossell](https://bentossell.com). This repository is a separate, original implementation. It uses the same class of open model (BiRefNet lite, MIT license) through [transformers.js](https://github.com/huggingface/transformers.js).
 
 BGremover has two parts:
-- A browser app. It runs in your browser tab, on your GPU.
-- A CLI tool. It runs in Node, on your CPU.
+- A browser app. The page runs in your browser. A small local server on your computer does the processing.
+- A CLI tool.
 
 ## Setup
 
-Requires [Node.js](https://nodejs.org) 20 or later. Setup is the only step that needs a network connection. It downloads about 340 MB of model files.
+Requires [Node.js](https://nodejs.org) 20 or later. Setup is the only step that needs a network connection. It downloads a model file of about 224 MB.
 
 **Windows:** double-click `Start BGremover.cmd`. The first start does the setup. Later starts only open the app.
 
@@ -21,7 +21,7 @@ npm ci
 npm run setup
 ```
 
-Setup copies the browser runtime to `web/vendor/` and downloads the model to `web/models/`. It uses one fixed model revision and checks the SHA-256 of each file. A file that does not match is not installed. You can run setup again to repair the files.
+Setup downloads the model to `models/`. It uses one fixed model revision and checks the SHA-256 of each file. A file that does not match is not installed. You can run setup again to repair the files.
 
 To use BGremover on a computer with no network connection, do the setup on a computer with the same operating system. Then copy the full `bgremover` folder.
 
@@ -35,7 +35,7 @@ npm start
 
 The app opens at `http://localhost:3000/`. Only your own computer can open it. Keep the terminal window open while you use the app. To use a different port, set the `PORT` environment variable.
 
-Opening `web/index.html` directly from disk (a `file://` URL) does not work. Browsers do not let such a page load the model files.
+Opening `web/index.html` directly from disk (a `file://` URL) does not work. The page needs the local server.
 
 **Manual use**
 1. Start the app.
@@ -55,9 +55,7 @@ The page exposes a fixed set of elements and behaviour for automation:
 - The cutout renders into `canvas#cv`.
 - `#status` reads `WxH · Ns` when the cutout is done, or starts with `failed` if it could not process the image.
 - Read the result with `document.querySelector('#cv').toDataURL('image/png')`, or click `#dl` to download `<name>-no-bg.png`.
-- The model runs in a Web Worker, off the main thread. Headless Chrome can poll `#status` while it waits. Launch Chrome with `--enable-unsafe-webgpu` for GPU support in headless mode.
-
-A GPU with WebGPU support processes an image in a few seconds. The page does not work without WebGPU, because the model needs more memory than a browser can use on the CPU. Use the CLI on such a computer.
+- The local server runs the model on your CPU. The first image after a start takes longer, because the model must load.
 
 ## CLI tool
 
@@ -72,11 +70,13 @@ node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 - `--bg <color>` fills the background with a solid colour (name or hex) instead of alpha.
 - `--out <dir>` writes all output files to this folder instead.
 
-Processing takes longer than the browser app, since the CLI runs on CPU only; expect on the order of several seconds to tens of seconds per image depending on your machine.
+Processing runs on the CPU. Expect several seconds to tens of seconds for each image, depending on your computer.
 
 ## How it works
 
-Both parts use the `background-removal` pipeline from [`@huggingface/transformers`](https://www.npmjs.com/package/@huggingface/transformers) with the [`onnx-community/BiRefNet_lite-ONNX`](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) model. The browser app loads a half-precision (fp16) copy of the model on the GPU through WebGPU, or the full-precision (fp32) copy if the GPU does not support fp16. The CLI loads the full-precision (fp32) copy on the CPU, using [`sharp`](https://sharp.pixelplumbing.com/) for the optional solid-background fill.
+Both parts use the `background-removal` pipeline from [`@huggingface/transformers`](https://www.npmjs.com/package/@huggingface/transformers) with the [`onnx-community/BiRefNet_lite-ONNX`](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) model. Both run the full-precision (fp32) model in Node on the CPU and share the code in `lib/`. They use [`sharp`](https://sharp.pixelplumbing.com/) to read and write images.
+
+The model does not run inside the browser. A browser stops it with an error, because the model needs more GPU buffers for one step than Chrome allowed in our tests (11, limit 10), and more than the 4 GB of memory that a browser tab can use on the CPU.
 
 The browser app and the CLI do not download code or model files. Only `npm ci` and `npm run setup` do. No part of this tool uploads an image or a result.
 

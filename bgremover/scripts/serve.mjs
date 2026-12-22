@@ -1,25 +1,54 @@
 #!/usr/bin/env node
-// Serves web/ on this computer only. Use --open to open the page in the default browser.
+// Runs the browser app on this computer only. The page sends an image here and gets the cutout back.
+// Use --open to open the page in the default browser.
 
 import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { access, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MODEL_ID } from "../web/shared.mjs";
+import { removeBackground, requireModel } from "../lib/remover.mjs";
 
 const webDir = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "web");
+
+const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
   ".mjs": "text/javascript",
-  ".json": "application/json",
-  ".wasm": "application/wasm",
 };
 
+async function cutout(req, res) {
+  // Other websites must not be able to use this server.
+  if (req.headers.origin !== origin) {
+    res.writeHead(403).end("not allowed");
+    return;
+  }
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_IMAGE_BYTES) throw new Error("the image is too large");
+      chunks.push(chunk);
+    }
+    const image = await removeBackground(Buffer.concat(chunks));
+    const png = await image.toSharp().png().toBuffer();
+    res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length }).end(png);
+  } catch (err) {
+    console.error(err);
+    if (!res.headersSent) res.writeHead(422, { "Content-Type": "text/plain; charset=utf-8", Connection: "close" });
+    res.end(err.message);
+  }
+}
+
 async function handle(req, res) {
+  if (req.method === "POST" && req.url === "/cutout") {
+    await cutout(req, res);
+    return;
+  }
   let file;
   let info;
   try {
@@ -55,13 +84,13 @@ function openBrowser(url) {
 }
 
 const port = Number(process.env.PORT || 3000);
-const url = `http://localhost:${port}/`;
+const origin = `http://localhost:${port}`;
+const url = `${origin}/`;
 
 try {
-  await access(path.join(webDir, "vendor", "transformers.min.js"));
-  await access(path.join(webDir, "models", MODEL_ID, "onnx", "model.onnx"));
-} catch {
-  console.error("BGremover is not set up. Run: npm ci && npm run setup");
+  await requireModel();
+} catch (err) {
+  console.error(err.message);
   process.exit(1);
 }
 
