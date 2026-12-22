@@ -69,9 +69,9 @@ jobs:
 
       - name: Test video preview and export
         run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v exiftool >/dev/null; then
             sudo apt-get update
-            sudo apt-get install -y ffmpeg
+            sudo apt-get install -y ffmpeg libimage-exiftool-perl
           fi
           export NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules"
           node tests/video.cjs

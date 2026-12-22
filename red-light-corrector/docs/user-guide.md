@@ -24,7 +24,15 @@ Open `dist/red-light-corrector/index.html` in Chrome on Windows 11. You can copy
 
 The launcher listens only on `127.0.0.1`, on port 18749 by default. Set `RLC_VIDEO_PORT` if that port is in use. Photo preferences saved through the launcher belong to that address. Photo preferences saved from the HTML file belong to its file location. The launcher reads the browser-selected file into a local temporary directory, removes the temporary input after processing and keeps prepared files there until cleared or the launcher closes. A forced process kill can leave a `red-light-video-*` directory in the system temporary folder. No files are sent off the computer.
 
-Video exports use H.264 MP4 and SDR Rec. 709. Supported HDR base layers are tone-mapped to SDR. HDR and Dolby Vision metadata are not retained. Dolby Vision Profile 5 is rejected. Audio streams compatible with MP4 are copied. Other audio streams are encoded as AAC. The export keeps source frame timing without forcing a constant frame rate. It keeps source resolution apart from orientation normalization and up to one pixel of padding for odd dimensions. Metadata, chapters, subtitles and auxiliary tracks are omitted. The original files are unchanged.
+Video exports use H.264 MP4 and SDR Rec. 709. Supported HDR base layers are tone-mapped to SDR. The HDR and Dolby Vision picture data are not retained, because the output is SDR. Dolby Vision Profile 5 is rejected. Audio streams compatible with MP4 are copied. Other audio streams are encoded as AAC. The export keeps source frame timing without forcing a constant frame rate. It keeps source resolution apart from orientation normalization and up to one pixel of padding for odd dimensions. The original files are unchanged.
+
+Video exports keep the metadata of the original. This includes GPS, camera, capture dates, track dates, languages, XMP, tags with unknown names, chapters, subtitles, time code and timed metadata tracks. The app copies tag data byte for byte and needs no extra tool. The export result lists each track that was left out, such as a second video track. If the metadata cannot be copied, the export fails with a message. These items change:
+
+- The picture is stored upright, so the rotation flag is not set. Positions inside timed metadata tracks still refer to the original orientation.
+- Fields that describe the encoding, such as codec, size and bitrate, describe the new file.
+- The file date in Windows is the export date. The browser cannot set it. The capture dates inside the file are kept.
+
+Kept metadata can show where and when a video was made. Think about this before you share an export.
 
 The app processes one video at a time. It accepts up to 100 files, with a limit of 8 GiB per file. Prepared results share a 32 GiB session limit. Use folder export to release temporary outputs as the batch runs. RGB settings stay fixed through each clip to avoid frame-to-frame color shifts. Severe red illumination can still leave color missing.
 
