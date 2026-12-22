@@ -30,7 +30,9 @@ jobs:
           persist-credentials: false
       - name: Install FFmpeg and ExifTool on Windows
         if: runner.os == 'Windows'
-        run: choco install ffmpeg exiftool --yes --no-progress
+        run: |
+          choco install ffmpeg --version 9.1.0 --yes --no-progress
+          choco install exiftool --version 13.59.0 --yes --no-progress
       - name: Install FFmpeg and ExifTool on Linux
         if: runner.os == 'Linux'
         run: |

@@ -23,6 +23,11 @@ const exiftool = (...args) => {
     : execFileSync("exiftool", options, io);
 };
 
+// Windows has no unzip, but its own tar reads ZIP files. The tar of Git Bash does not.
+const unzip = (folder, name) => process.platform === "win32"
+  ? execFileSync(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", name], { cwd: folder })
+  : execFileSync("unzip", ["-q", name], { cwd: folder });
+
 // Each frame shows its own number as black and white columns, so a test can
 // read which frame was saved. All frames depend on the first, so seeks are slow.
 function numberedVideo(name, size, seconds, codec) {
@@ -245,7 +250,7 @@ async function main() {
       await page.click("#downloadZipBtn");
       const folder = fs.mkdtempSync(path.join(tmp, "out-"));
       await (await download).saveAs(path.join(folder, "frames.zip"));
-      execFileSync("unzip", ["-q", "frames.zip"], { cwd: folder });
+      unzip(folder, "frames.zip");
       const files = fs.readdirSync(folder).filter((name) => name !== "frames.zip").sort().map((name) => path.join(folder, name));
       return { files, tags: JSON.parse(exiftool("-j", "-b", "-n", "-q", "-G1", "-s", "-struct", "-a", "-All", "-Validate", "-Warning", ...files)) };
     };
