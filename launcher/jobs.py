@@ -123,13 +123,18 @@ def scan(sources, root):
 
 def set_times(path, st):
     """Copy the file dates. Windows also gets the creation date."""
-    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    set_dates(path, st.st_mtime_ns, getattr(st, "st_birthtime_ns", st.st_ctime_ns), st.st_atime_ns)
+
+
+def set_dates(path, modified, created, accessed=None):
+    """Set the file dates in ns. Only Windows has a creation date that a program can set."""
+    os.utime(path, ns=(accessed or modified, modified))
     if os.name != "nt":
         return
     import ctypes
     from ctypes import wintypes
 
-    created = getattr(st, "st_birthtime_ns", st.st_ctime_ns) // 100 + EPOCH_AS_FILETIME
+    ticks = created // 100 + EPOCH_AS_FILETIME
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateFileW.restype = wintypes.HANDLE
     kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
@@ -142,7 +147,7 @@ def set_times(path, st):
     if handle in (None, wintypes.HANDLE(-1).value):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        value = wintypes.FILETIME(created & 0xFFFFFFFF, created >> 32)
+        value = wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)
         if not kernel32.SetFileTime(handle, ctypes.byref(value), None, None):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:

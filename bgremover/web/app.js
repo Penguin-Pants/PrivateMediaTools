@@ -13,7 +13,13 @@ const saveBtn = document.querySelector("#save");
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
 
-let result = null; // { name, blob, date } of the cutout on screen
+const jobId = params.get("job");
+const jobBox = document.querySelector("#job");
+const jobLabel = document.querySelector("#job-name");
+const jobFile = document.querySelector("#job-file");
+
+const jobFiles = new Map(); // id -> { name, size, lastModified }
+let result = null; // { name, blob, date, item } of the cutout on screen. item: the id of a photo in the job
 
 function baseName(nameOrUrl) {
   const last = nameOrUrl.split("/").pop().split("?")[0].split("#")[0];
@@ -26,13 +32,13 @@ function setStatus(text) {
 }
 
 function setBusy(busy) {
-  fileInput.disabled = busy;
+  fileInput.disabled = jobFile.disabled = busy;
   dropzone.classList.toggle("disabled", busy);
   downloadBtn.disabled = saveBtn.disabled = busy || !result;
 }
 
-// source: a File, or the address of an image.
-async function process(source, name) {
+// source: a File, the address of an image, or a photo of the job.
+async function process(source, name, item) {
   if (source.size > MAX_FILE_BYTES) {
     setStatus(`failed: file too large (max ${MAX_FILE_BYTES / (1024 * 1024)}MB)`);
     return;
@@ -48,13 +54,14 @@ async function process(source, name) {
     }
     setStatus("processing…");
     const start = performance.now();
-    const response = await fetch(`/cutout${bgParam ? `?bg=${encodeURIComponent(bgParam)}` : ""}`, { method: "POST", body: image }).catch(() => {
+    const query = new URLSearchParams({ ...(bgParam && { bg: bgParam }), ...(item && { job: jobId, item }) });
+    const response = await fetch(`/cutout?${query}`, { method: "POST", body: item ? null : image }).catch(() => {
       throw new Error("BGremover is not running. Start it again, then retry");
     });
     if (!response.ok) throw new Error(await response.text());
     const blob = await response.blob();
     showCutout(await createImageBitmap(blob), (performance.now() - start) / 1000);
-    result = { name, blob, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
+    result = { name, blob, item, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
   } catch (err) {
     setStatus(`failed: ${err.message}`);
   }
@@ -79,10 +86,10 @@ downloadBtn.addEventListener("click", () => {
 });
 
 saveBtn.addEventListener("click", async () => {
-  const { name, blob, date } = result;
+  const { name, blob, date, item } = result;
   setBusy(true);
   try {
-    const response = await fetch(`/save?${new URLSearchParams({ name, date })}`, { method: "POST", body: blob });
+    const response = await fetch(`/save?${new URLSearchParams({ name, date, ...(item && { job: jobId, item }) })}`, { method: "POST", body: blob });
     const text = await response.text();
     if (!response.ok) throw new Error(text);
     setStatus(`Saved: ${text}`);
@@ -101,7 +108,38 @@ dropzone.addEventListener("keydown", (e) => {
 });
 fileInput.addEventListener("change", () => {
   const file = fileInput.files[0];
-  if (file) process(file, baseName(file.name));
+  if (file) start(file);
+});
+
+function start(file) {
+  jobFile.value = ""; // this file is not in the job
+  process(file, baseName(file.name));
+}
+
+async function openJob() {
+  jobBox.hidden = false;
+  jobLabel.textContent = "Job";
+  try {
+    const response = await fetch(`/api/job/files?job=${encodeURIComponent(jobId)}`, { method: "POST" });
+    if (!response.ok) throw new Error(await response.text());
+    const { name, items } = await response.json();
+    jobLabel.textContent = `Photo from the job ${name}`;
+    jobFile.replaceChildren(new Option("Choose a photo", ""));
+    for (const { id, name, size, modified, missing } of items) {
+      const option = new Option(missing ? `${name} (file not found)` : name, id);
+      option.disabled = missing;
+      jobFile.append(option);
+      if (!missing) jobFiles.set(id, { name, size, lastModified: modified });
+    }
+  } catch (err) {
+    jobFile.disabled = true;
+    setStatus(`failed: ${err.message}`);
+  }
+}
+
+jobFile.addEventListener("change", () => {
+  const file = jobFiles.get(jobFile.value);
+  if (file) process(file, baseName(file.name), jobFile.value);
 });
 
 for (const evt of ["dragover", "dragleave", "drop"]) {
@@ -112,9 +150,10 @@ dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover
 dropzone.addEventListener("drop", (e) => {
   dropzone.classList.remove("dragover");
   const file = e.dataTransfer.files[0];
-  if (file) process(file, baseName(file.name));
+  if (file) start(file);
 });
 
+if (jobId) openJob();
 if (srcParam) {
   setStatus("loading image…");
   process(srcParam, baseName(srcParam));

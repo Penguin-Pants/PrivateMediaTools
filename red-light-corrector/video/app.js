@@ -20,6 +20,7 @@
   let current;
   let preview;
   let active;
+  const jobId = new URLSearchParams(location.search).get('job');
   let shared = { preset: 'Natural', ...presets.Natural };
   byId('video-app').hidden = false;
 
@@ -146,14 +147,15 @@
   }
 
   async function requestVideo(action, item, correction, signal) {
-    const response = await fetch('/api/' + action, {
+    const target = item.inJob ? '?' + new URLSearchParams({ job: jobId, item: item.inJob.id }) : '';
+    const response = await fetch('/api/' + action + target, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/octet-stream',
         'X-RLC-Video': '1',
         'X-RLC-Settings': JSON.stringify(correction),
       },
-      body: item.file,
+      body: item.inJob ? null : item.file,
       signal,
     });
     const result = await response.json();
@@ -192,12 +194,15 @@
     return output;
   }
 
-  async function saveOutput(name, result, file, signal) {
-    const response = await fetch('/api/media/' + result.id + '/save?' + new URLSearchParams({ name, date: file.lastModified }), {
+  // A video of the job goes back to the job. Other videos go to the output folder.
+  async function saveOutput(name, result, { file, inJob }, signal) {
+    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current } : {};
+    const response = await fetch('/api/media/' + result.id + '/save?' + new URLSearchParams({ name, date: file.lastModified, ...target }), {
       method: 'POST', headers: { 'X-RLC-Video': '1' }, signal,
     });
     const saved = await response.json();
     if (!response.ok) throw new Error(saved.error);
+    if (inJob) inJob.current = saved.current;
     return saved.path;
   }
 
@@ -225,7 +230,7 @@
           const notes = color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted. Metadata kept.'
             + (omitted.length ? ' Left out: ' + omitted.join(', ') + '.' : '');
           if (target) {
-            const path = await saveOutput(name, result, item.video.file, signal);
+            const path = await saveOutput(name, result, item.video, signal);
             row.textContent = 'Saved as ' + path + '. ' + notes;
             await discard(result.id);
           } else {
@@ -252,6 +257,28 @@
       }
       say(done + ' videos ' + (target ? 'saved' : 'ready to download') + ', ' + failed + ' failed.');
     });
+  }
+
+  async function openJob() {
+    byId('video-job').hidden = false;
+    byId('photo-link').href = 'index.html?job=' + encodeURIComponent(jobId);
+    byId('video-destination').options[0].textContent = 'Save to the job';
+    try {
+      const response = await fetch('/api/job/files?' + new URLSearchParams({ job: jobId, kind: 'video' }));
+      const job = await response.json();
+      if (!response.ok) throw new Error(job.error);
+      const missing = job.items.filter((item) => item.missing).length;
+      byId('video-job-name').textContent = 'Job: ' + job.name + (missing ? ' · ' + missing + ' files not found' : '');
+      for (const { id, name, current: file, size, modified } of job.items.filter((item) => !item.missing)) {
+        // Most videos of a job do not need a correction, so the user checks them.
+        videos.push({ file: { name, size, lastModified: modified }, inJob: { id, current: file }, checked: false, override: null });
+      }
+      current ||= videos[0];
+      render();
+      say(videos.length ? 'Check the videos that need a correction. The originals do not change.' : 'This job has no videos.');
+    } catch (error) {
+      byId('video-job-name').textContent = error.message;
+    }
   }
 
   byId('video-files').onchange = ({ target }) => {
@@ -319,4 +346,5 @@
   };
   byId('video-export').onclick = exportChecked;
   render();
+  if (jobId) void openJob();
 })();

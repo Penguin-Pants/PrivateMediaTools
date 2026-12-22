@@ -20,6 +20,7 @@ try:
     from pydantic import BaseModel, Field
     from starlette.exceptions import HTTPException as StarletteHTTPException
 
+    import jobfile
     import recovery
     from media import Clip, Notice, SpaceNeeded, export, run, video
     from quicktime import MovieError
@@ -41,6 +42,7 @@ token = secrets.token_urlsafe(32)
 origin = ""
 clips = []
 lock = threading.RLock()
+app.state.job = jobfile.from_environment()  # the folder of the job from the launcher
 cancel = threading.Event()
 job = {"busy": False, "progress": 0, "message": "Choose Open video to begin."}
 last = time.monotonic()
@@ -54,6 +56,7 @@ class Edit(BaseModel):
     offset: int = Field(ge=0, le=2**31 - 1, default=0)
     end: int | None = Field(ge=0, default=None)
     revision: str | None = None
+    item: str | None = None
     box: tuple[float, float, float, float] | None = None
 
 
@@ -92,6 +95,8 @@ REASONS = {
 def public_error(exc, action):
     if isinstance(exc, (Notice, SpaceNeeded)):
         return exc.message
+    if isinstance(exc, jobfile.JobError):
+        return str(exc)
     if isinstance(exc, MovieError):
         return "Some video details could not be preserved. Try a fresh copy of the original."
     if isinstance(exc, FileExistsError):
@@ -210,7 +215,70 @@ def check():
         raise InterruptedError("Cancelled")
 
 
-def work(action, block, frame=0, end=None):
+def job_videos():
+    """List the videos of the job that the launcher opened."""
+    folder = app.state.job
+    if not folder:
+        return {"name": None, "items": []}
+    found = []
+    for item in jobfile.items(jobfile.open_ready(folder), "video"):
+        try:
+            missing = not jobfile.resolve(folder, item.get("current")).is_file()
+        except jobfile.JobError:
+            missing = True
+        found.append(
+            {
+                "id": item["id"],
+                "name": str(item.get("current")).rsplit("/", 1)[-1],
+                "status": item.get("status"),
+                "missing": missing,
+            }
+        )
+    return {"name": folder.name, "items": found}
+
+
+def job_file(folder, item_id=None, path=None):
+    """Return the path and the job details of one video. Find it by its id or by its path."""
+    for item in jobfile.items(jobfile.open_ready(folder), "video"):
+        if item_id is None or item["id"] == item_id:
+            found = jobfile.resolve(folder, item.get("current"))
+            if path is None or found == path:
+                return found, (Path(folder), item["id"], item["current"])
+    raise jobfile.JobError(
+        "This is not the current file of a video in the job. Choose the video from the job."
+    )
+
+
+def chosen_job(path):
+    """A video that the user picks inside a job folder belongs to that job."""
+    path = path.resolve(strict=True)
+    folder = path.parent.parent
+    if (
+        path.parent.name in ("originals", "edited", "covered")
+        and (folder / "job.json").is_file()
+    ):
+        return job_file(folder, path=path)
+    return path, None
+
+
+def save_job(clip, block, progress):
+    """Save the copy in the job. Without a box, only mark the video as checked. Returns the message."""
+    if not clip.has_edits():
+        clip.check_source()
+        jobfile.set_clear(*clip.job)
+        return "Marked as checked in the job. All faces remain visible, so there is no covered copy."
+    export(
+        clip,
+        block,
+        check,
+        progress,
+        clip.job[0].resolve(strict=True) / "covered",
+        lambda target: jobfile.save_covered(*clip.job, target, clip.path.name),
+    )
+    return "Saved in the covered folder of the job. Review the video before sharing."
+
+
+def work(action, block, frame=0, end=None, item=None):
     global last
     clip = None
 
@@ -221,7 +289,11 @@ def work(action, block, frame=0, end=None):
     step = "pick" if action == "open" else action
     try:
         if action == "open":
-            selected = app.state.file_picker()
+            if item:
+                step = "open"
+                selected, member = job_file(app.state.job, item)
+            else:
+                selected, member = app.state.file_picker(), None
             check()
             if not selected:
                 job["message"] = "No video selected. Choose Open video to try again."
@@ -239,7 +311,8 @@ def work(action, block, frame=0, end=None):
                 )
             with full_range_detector() as detector:
                 check()
-                clip = Clip(path.resolve(strict=True))
+                path, member = (path, member) if member else chosen_job(path)
+                clip = Clip(path, job=member)
                 with lock:
                     for old in clips:
                         old.report.db.close()
@@ -268,7 +341,10 @@ def work(action, block, frame=0, end=None):
             if clip.pts and frame < len(clip.pts):
                 recovery.save(clip, frame, block)
             job["message"] = "Checking space for the export"
-            export(clip, block, check, progress)
+            if clip.job:
+                message = save_job(clip, block, progress)
+            else:
+                export(clip, block, check, progress)
         clip.error = ""
         if action == "open":
             message = (
@@ -280,6 +356,8 @@ def work(action, block, frame=0, end=None):
                 message = (
                     "Restored local edits. Check the selected faces before exporting."
                 )
+        elif clip.job:
+            pass
         elif not clip.has_edits():
             message = "Saved an unchanged copy in the pixelated folder. All faces remain visible."
         else:
@@ -355,6 +433,7 @@ def command(action: str, e: Edit):
                         "status": c.status,
                         "error": getattr(c, "error", ""),
                         "count": len(c.tracks),
+                        "job": bool(c.job),
                     }
                     for c in clips
                 ],
@@ -364,6 +443,11 @@ def command(action: str, e: Edit):
             return {}
         if action == "activity":
             return {}
+        if action == "job":
+            try:
+                return job_videos()
+            except jobfile.JobError as exc:
+                raise PublicHTTP(409, str(exc)) from exc
         if job["busy"]:
             raise PublicHTTP(
                 409, "Wait for the current task to finish or choose Cancel."
@@ -388,13 +472,15 @@ def command(action: str, e: Edit):
                 busy=True,
                 progress=0,
                 message={
-                    "open": "Choose an MP4 or MOV file…",
+                    "open": "Opening the video…"
+                    if e.item
+                    else "Choose an MP4 or MOV file…",
                     "export": "Preparing to save your video…",
                     "follow": "Following the selected box…",
                 }[action],
             )
             threading.Thread(
-                target=work, args=(action, e.block, e.frame, e.end), daemon=True
+                target=work, args=(action, e.block, e.frame, e.end, e.item), daemon=True
             ).start()
             return {}
         if e.index >= len(clips):

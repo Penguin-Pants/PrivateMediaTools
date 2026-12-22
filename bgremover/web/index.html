@@ -21,7 +21,8 @@
   #cv.visible { display: block; }
   #status { min-height: 1.5em; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   #status.note { width: 100%; color: var(--ui-text); }
-  .actions { display: flex; gap: var(--space-3); }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  #job { width: 100%; }
   #file-input { display: none; }
   @media (min-width: 640px) { main { padding-inline: var(--space-6); } }
 </style>
@@ -30,6 +31,11 @@
 <main>
   <h1>BGremover</h1>
   <p class="tagline">Remove image backgrounds locally. Nothing is uploaded.</p>
+
+  <div id="job" hidden>
+    <label for="job-file" id="job-name"></label>
+    <select id="job-file"></select>
+  </div>
 
   <div id="dropzone" role="button" tabindex="0">
     Drop an image here, or click to choose one

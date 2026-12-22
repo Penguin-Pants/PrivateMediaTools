@@ -37,7 +37,7 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 
 ## Gotchas
 
-- Privacy promise: the app must make zero network requests. Do not add CDN scripts, fonts, analytics or error tracking.
+- Privacy promise: from disk, the app must make zero network requests. When the launcher serves it with `?job=`, it may call only the launcher on the same origin. `../launcher/tests/frames.e2e.cjs` tests that part. Do not add CDN scripts, fonts, analytics or error tracking.
 - A `file://` page has no `SharedArrayBuffer`, so the multi-threaded ffmpeg.wasm core cannot start. Keep the single-threaded core.
 - The repository is public. Store only a decoder build whose license permits redistribution (no `--enable-nonfree`).
 - Frames must inherit all metadata of the movie (owner requirement, 2026-12-22). Never lose metadata without a message. The README table tells where each type goes.

@@ -55,6 +55,35 @@ test('a second correction starts from the first input and leaves one file', asyn
   assert.equal(correctionSource(await get('a')), 'edited/trim.jpg');
 });
 
+test('a second version of a correction keeps the first input', async () => {
+  await saveCorrected(folder, 'a', 'originals/a.jpg', await output(), 'a_natural.jpg');
+  const made = await saveNewItem(folder, 'a', await output(), 'a_balanced.jpg', 'photo', { resized: false });
+  assert.equal(correctionSource(await get(made.id)), 'originals/a.jpg');
+  await saveCorrected(folder, made.id, 'edited/a_balanced.jpg', await output(), 'a_strong.jpg');
+  assert.deepEqual((await names('edited')).sort(), ['a_natural.jpg', 'a_strong.jpg']);
+  assert.equal('corrected' in await saveNewItem(folder, 'a', await output(), 'cutout.jpg', 'photo'), false);
+});
+
+test('boxes stay only while the picture keeps its size', async () => {
+  const boxes = [{ x: 1, y: 1, w: 9, h: 9, n: 8, shape: 'rect' }];
+  const draw = (id) => updateJob(folder, (job) => { job.items.find((entry) => entry.id === id).boxes = boxes; });
+  const correct = async (id, sameSize) => {
+    await saveCorrected(folder, id, (await get(id)).current, await output(), 'a_natural.jpg', sameSize);
+    return (await get(id)).boxes;
+  };
+  await draw('a');
+  assert.deepEqual(await correct('a', true), boxes);
+  assert.deepEqual(await correct('a', true), boxes);
+  assert.equal(await correct('a', false), null);
+  await draw('a'); // on the small picture. The next correction starts from the full size.
+  assert.equal(await correct('a', true), null);
+  await draw('a');
+  assert.deepEqual(await correct('a', true), boxes);
+  const small = await saveNewItem(folder, 'a', await output(), 'a_small.jpg', 'photo', { resized: true });
+  await draw(small.id);
+  assert.equal(await correct(small.id, true), null);
+});
+
 test('new items at the same time get different names', async () => {
   await Promise.all(Array.from({ length: 12 }, async () => saveNewItem(folder, 'a', await output(), 'A.png', 'photo')));
   const { items } = await readJob(folder);

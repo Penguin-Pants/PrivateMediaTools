@@ -22,6 +22,7 @@ try {
     outputFolder: process.env.RLC_OUTPUT_DIR || undefined,
   });
   console.log('Open ' + app.origin + '/video.html in Chrome. Press Ctrl+C to close.');
+  if (!app.videoTools) console.log('Photos only: FFmpeg did not start. Install FFmpeg to correct videos.');
   console.log('Saved files go to ' + app.outputFolder);
   const stop = async () => {
     try {

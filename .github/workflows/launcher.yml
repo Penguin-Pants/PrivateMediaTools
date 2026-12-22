@@ -9,6 +9,7 @@ on:
       # The launcher starts these files.
       - 'bgremover/**'
       - 'red-light-corrector/*'
+      - 'red-light-corrector/video/**'
       - 'red-light-corrector/packaging/**'
       - 'frame-extractor/index.html'
   push:
@@ -49,3 +50,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/page" --no-audit --no-fund --no-package-lock playwright@1.62.1
           "$RUNNER_TEMP/page/node_modules/.bin/playwright" install --with-deps chromium
           NODE_PATH="$RUNNER_TEMP/page/node_modules" node tests/launcher.e2e.cjs
+      - name: Frame Extractor in a job
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          NODE_PATH="$RUNNER_TEMP/page/node_modules" node tests/frames.e2e.cjs

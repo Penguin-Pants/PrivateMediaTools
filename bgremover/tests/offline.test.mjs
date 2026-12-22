@@ -347,6 +347,33 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
       assert.equal(Math.round((await stat(saved)).mtimeMs), TAKEN);
     }
 
+    // A job: the launcher sends the folder, the page chooses a photo and saves the cutout in the job.
+    const job = path.join(tmp, "Garden & party");
+    await mkdir(path.join(job, "originals"), { recursive: true });
+    await writeFile(path.join(job, "originals/IMG_1.jpg"), jpeg);
+    const item = (id, file, extra) => ({ id, kind: "photo", current: `originals/${file}`, covered: null, selected: true, status: "covered", ...extra });
+    await writeFile(path.join(job, "job.json"), JSON.stringify({
+      format: "private-media-tools-job", version: 1, state: "ready",
+      items: [item("one", "IMG_1.jpg"), item("gone", "IMG_2.jpg"), item("movie", "a.mov", { kind: "video" }), item("no", "no.jpg", { selected: false })],
+    }));
+    const opened = (from) => fetch(`${origin}/api/job`, { method: "POST", headers: { origin: from }, body: JSON.stringify({ folder: job }) });
+    assert.equal((await opened("https://example.com")).status, 403, "other websites must not open a job");
+    const { job: id } = await (await opened(origin)).json();
+    await page.goto(`${origin}/?job=${id}`);
+    await page.getByLabel("Photo from the job Garden & party").selectOption("one");
+    assert.deepEqual(await page.locator("#job-file option").allTextContents(), ["Choose a photo", "IMG_1.jpg", "IMG_2.jpg (file not found)"]);
+    await page.waitForFunction(() => !document.querySelector("#save").disabled);
+    await page.click("#save");
+    await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Saved:"));
+    const cutout = path.join(job, "edited/IMG_1-no-bg.png");
+    await assertMetadata(await readFile(cutout), expected);
+    assert.equal(Math.round((await stat(cutout)).mtimeMs), TAKEN);
+    const { items } = JSON.parse(await readFile(path.join(job, "job.json"), "utf8"));
+    assert.equal(items[0].status, "covered", "the photo itself does not change");
+    assert.deepEqual([items[4].made_from, items[4].current, items[4].status], ["one", "edited/IMG_1-no-bg.png", "new"]);
+    await page.goto(`${origin}/?job=closed`);
+    await page.getByText("This job is not open.").waitFor();
+
     const notes = path.join(tmp, "notes.png");
     await writeFile(notes, "not an image");
     await page.setInputFiles("#file-input", notes);

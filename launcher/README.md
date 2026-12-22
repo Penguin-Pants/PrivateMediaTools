@@ -31,15 +31,25 @@ Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a
 
 | Tool | What you need |
 | --- | --- |
-| Local Video Pixelator | Click **Choose program** once and select `Local Video Pixelator.exe`. A source setup in `.venv` also works. |
+| Local Video Pixelator | Click **Choose program** once and select `Local Video Pixelator.exe`. An older download ignores the job. Get a new one. A source setup in `.venv` also works. |
 | Bulk Speed Pixelator | Its [Python packages](../bulk-speed-pixelator/README.md) |
-| Red Light Corrector | Node.js 22 or later. The first start builds the app and needs a network connection. It builds again after an update. Video also needs [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
-| Frame Extractor | Nothing |
+| Red Light Corrector | Node.js 22 or later. The first start builds the app and needs a network connection. It builds again after an update. Videos also need [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
+| Frame Extractor | Nothing. For a job, keep the launcher open. |
 | BGremover | Node.js 20 or later. The first start downloads the model (about 340 MB). On macOS and Linux, run `npm ci` and `npm run setup` in its folder first. |
 
-BGremover and red light video open a second window. Close it to stop the tool.
+BGremover and Red Light Corrector open a second window. Close it to stop the tool.
 
-**The tools do not open jobs yet.** Until they do, choose the files yourself. Bulk Speed Pixelator and Local Video Pixelator make a `pixelated` subfolder next to the files that they open. Do not open files in the `originals` folder of a job with them. Use your source files.
+Under **Files for the tools**, select the job. A new job is selected for you. Then open the tools in this order:
+
+1. **Red Light Corrector**, if the light was red. Check only the files that need it.
+2. **Frame Extractor**, to make photos from a video. **BGremover**, to make cutouts.
+3. **Bulk Speed Pixelator** for the photos and **Local Video Pixelator** for the videos.
+
+Each tool opens the newest version of each file. Corrected files, frames and cutouts go in the `edited` folder of the job. Files with covered faces go in `covered`. The files in `originals` never change. The job list shows how many files are checked for faces.
+
+If you correct a file again, its covered copy is deleted, because it shows the old picture. Cover it again.
+
+To use a tool without a job, select **No job. I choose files in the tool.** Do not open files in the `originals` folder of a job this way.
 
 ## Limits
 
@@ -58,6 +68,7 @@ BGremover and red light video open a second window. Close it to stop the tool.
 ```text
 python -m unittest discover -s tests -v
 node tests/launcher.e2e.cjs
+node tests/frames.e2e.cjs
 ```
 
-The second test needs Node.js and Playwright with Chromium.
+The last two tests need Node.js and Playwright with Chromium. `frames.e2e.cjs` also needs FFmpeg.

@@ -64,6 +64,8 @@ On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV 
 4. Adjust **Smallest block** in source pixels. Larger faces get larger blocks automatically, with at most 12 blocks along the longest side of a box (about 8 across the face). Click **Export video**. With no enabled boxes, the app copies the file byte for byte. Cancel discards unfinished output.
 5. Find the result in the original video's `pixelated/` subfolder with the same filename. Existing outputs are never replaced. Review metadata differences before opening another video.
 
+**With a job:** select a job in the [launcher](../launcher/README.md) and open Pixelator there. Select the video in the list next to the job name. The copy goes in the `covered` folder of the job. A second export replaces the first one. With no enabled boxes, Pixelator marks the video as checked and makes no copy.
+
 Each lane shows where a face is covered, including predicted boxes between sightings. Amber marks on a lane indicate uncertainty for enabled tracks. Use **Next problem** to select the face and see the face number, reason and frame range. Warnings describe the underlying estimate and can remain after a manual correction. Check the preview and the exported file. An entirely missed face may have no warning.
 
 ![Synthetic review example](docs/editor-dark.png)

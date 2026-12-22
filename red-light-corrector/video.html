@@ -16,7 +16,7 @@
   <header>
     <div><h1>Red Light Corrector</h1><p>Correct red lighting in videos on this device.</p></div>
     <nav class="actions" aria-label="Media type">
-      <a href="index.html">Photos</a>
+      <a id="photo-link" href="index.html">Photos</a>
       <a href="video.html" aria-current="page">Video</a>
     </nav>
   </header>
@@ -25,6 +25,7 @@
     <p>Install FFmpeg and ffprobe, then run <code>node launch.mjs</code> in the packaged app folder. Open the local address shown in the terminal.</p>
   </section>
   <div id="video-app" hidden>
+    <div id="video-job" class="activity" hidden><p id="video-job-name"></p></div>
     <div class="activity">
       <label class="button primary">Import videos<input id="video-files" type="file" accept=".mov,.mp4,video/quicktime,video/mp4" multiple></label>
       <p id="video-status" role="status">Drop MP4 or MOV videos anywhere on this page.</p>

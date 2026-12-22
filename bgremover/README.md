@@ -45,6 +45,10 @@ Opening `web/index.html` directly from disk (a `file://` URL) does not work. The
 
 **Download PNG** gives the same image, but the browser sets the file date to the time of the download.
 
+**With a job**
+
+Select a job in the [launcher](../launcher/README.md) and open BGremover there. Select a photo in the list. **Save** then puts the cutout in the `edited` folder of the job and adds it to the job as a new photo.
+
 **Automated use**
 
 Add query parameters to the URL to process an image without clicking anything:

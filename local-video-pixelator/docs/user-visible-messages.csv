@@ -235,3 +235,10 @@ local-video-pixelator-index.html · jump,Review position for a range,{position}/
 app.py · REASONS,Unknown tracking reason,{reason} ({evidence}),Medium,Check that the face is covered.,BLOCKED,Blocked · No unknown reason produced by the current tracker.
 local-video-pixelator-index.html · select,Jump to first sighting,{time},Low,{time},VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · report,Present metadata value,{JSON value},Low,{value},VERIFIED,Chrome and Edge · tests/browser_messages.py · controlled report
+app.py · job_file,Picked file is an old file of the job,,Medium,This is not the current file of a video in the job. Choose the video from the job.,VERIFIED,tests/test_job.py
+app.py · save_job,Export with boxes in a job,,Low,Saved in the covered folder of the job. Review the video before sharing.,VERIFIED,tests/test_job.py
+app.py · save_job,Export without boxes in a job,,Medium,"Marked as checked in the job. All faces remain visible, so there is no covered copy.",VERIFIED,tests/test_job.py
+app.py · command,Open a video of the job,,Low,Opening the video…,IMPLEMENTED,Seen in a browser run with a synthetic job
+app.py · JobError,A job file cannot be read or changed,,Medium,{message of jobfile.py},VERIFIED,tests/test_job.py
+local-video-pixelator-index.html · start,Export without boxes in a job,,Medium,"No faces or boxes are selected. Mark this video as checked in the job, with all faces visible?",IMPLEMENTED,Seen in a browser run with a synthetic job
+local-video-pixelator-index.html · showJob,The job list could not load,,Medium,The job could not be opened.,IMPLEMENTED,Not checked in a browser

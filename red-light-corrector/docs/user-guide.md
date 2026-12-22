@@ -30,11 +30,21 @@ Video exports keep the metadata of the original. This includes GPS, camera, capt
 
 - The picture is stored upright, so the rotation flag is not set. Positions inside timed metadata tracks still refer to the original orientation.
 - Fields that describe the encoding, such as codec, size and bitrate, describe the new file.
-- The file date in Windows is the export date. The browser cannot set it. The capture dates inside the file are kept.
 
 Kept metadata can show where and when a video was made. Think about this before you share an export.
 
 The app processes one video at a time. It accepts up to 100 files, with a limit of 8 GiB per file. Prepared results share a 32 GiB session limit. Use folder export to release temporary outputs as the batch runs. RGB settings stay fixed through each clip to avoid frame-to-frame color shifts. Severe red illumination can still leave color missing.
+
+## Work on a job
+
+Select a job in the [launcher](https://github.com/Penguin-Pants/PrivateMediaTools/tree/main/launcher) and open Red Light Corrector there. The photos or videos of the job load without an import. A job can have more than 100 photos. **Next photos** then opens the next group.
+
+1. Check only the files that need a correction.
+2. Click **Save to job** for photos. For videos, choose **Save to the job** and click **Export checked**.
+
+The corrected file goes in the `edited` folder of the job, and the next tool opens it. The original does not change. If you correct the file again, the app starts from the original and replaces the first result. With more than one mode, the first mode is the photo of the job. The others are added as new photos.
+
+Presets that you saved in the page from disk do not show here, because the browser keeps them for each address.
 
 ## File dates
 

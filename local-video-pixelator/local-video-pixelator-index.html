@@ -484,6 +484,18 @@
       font-family: var(--font-body);
       vertical-align: middle;
     }
+    #job {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+    #job label {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    #job select {
+      width: auto;
+      max-width: 260px;
+    }
     #files {
       flex: 1 1 170px;
       min-width: 0;
@@ -619,6 +631,10 @@
   <main>
     <h1 class="sr">Video workspace</h1>
     <div class="toolbar">
+      <div id="job" class="row" hidden>
+        <label id="jobName" for="jobVideo">Job</label>
+        <select id="jobVideo"></select>
+      </div>
       <div id="files"><p>No video loaded</p></div>
       <small id="recovery" role="status"></small>
       <button id="forget" hidden>Delete saved edits</button>
@@ -746,7 +762,7 @@
         ><progress id="progress" max="1" hidden></progress
         ><button id="cancel" hidden>Cancel</button>
       </div>
-      <span>Originals stay unchanged · Copies go to <b>pixelated/</b></span>
+      <span>Originals stay unchanged · Copies go to <b id="outName">pixelated/</b></span>
     </footer>
   </main>
   <dialog id="dialog" aria-labelledby="dialogTitle">
@@ -804,7 +820,7 @@
           headers: { "Content-Type": "application/json", "X-Session": key || "" },
           body: JSON.stringify({
             index, frame, block: +$("block").value,
-            revision: ["open","info","cancel","activity","status"].includes(action) ? undefined : info?.revision,
+            revision: ["open","info","cancel","activity","status","job"].includes(action) ? undefined : info?.revision,
             ...data,
           }),
         });
@@ -896,7 +912,7 @@
         busy ||
         !info ||
         !files.some((f) => ["Ready", "Export failed"].includes(f.status));
-      $("pick").disabled = $("start").disabled = $("block").disabled = busy;
+      $("pick").disabled = $("start").disabled = $("block").disabled = $("jobVideo").disabled = busy;
       $("cancel").hidden = $("progress").hidden = !busy;
       $("diagnostic").hidden = busy || files[index]?.status !== "Export failed";
       $("forget").hidden = busy || !(info?.saved || info?.saveError);
@@ -1362,6 +1378,7 @@
       message(s.message);
       $("progress").value = s.progress;
       files = s.files;
+      $("outName").textContent = files[index]?.job ? "covered/" : "pixelated/";
       list();
       controls();
       if (busy) {
@@ -1378,6 +1395,7 @@
       $("heading").textContent = "Open a video to get started";
       $("hint").textContent =
         "Choose an MP4 or MOV. Your video stays on this device.";
+      if (!$("job").hidden) showJob();
       if (files.length)
         await select(Math.min(index, files.length - 1), keepFrame);
     }
@@ -1389,7 +1407,9 @@
         const warning = info.issues.length ? "Check the amber marks for missed faces. " : "";
         if (!confirm(selected
           ? warning + "Only the selected tracks and drawn boxes will be pixelated. Save this video?"
-          : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
+          : files[index].job
+            ? "No faces or boxes are selected. Mark this video as checked in the job, with all faces visible?"
+            : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
       }
       if (
         action === "open" &&
@@ -1397,8 +1417,11 @@
         !confirm(
           "Open another video? Only edits saved on this device will be available when you return.",
         )
-      )
+      ) {
+        if (data.item) $("jobVideo").value = jobOpen;
         return;
+      }
+      if (action === "open") jobOpen = $("jobVideo").value = data.item || "";
       pause();
       serial++;
       drawMode(false);
@@ -1416,6 +1439,35 @@
         await poll(action === "follow");
       }
     }
+    let jobOpen = ""; // The job video that was opened last.
+    const jobStates = { covered: "covered", clear: "checked", approved: "approved" };
+    async function showJob() {
+      let job;
+      try {
+        job = await api("job");
+      } catch (error) {
+        $("job").hidden = false;
+        $("jobVideo").hidden = true;
+        $("jobName").textContent = error instanceof EditorProblem ? error.message : "The job could not be opened.";
+        return;
+      }
+      $("job").hidden = !job.name;
+      if (!job.name) return;
+      $("jobName").textContent = "Job " + job.name;
+      $("jobVideo").replaceChildren(
+        new Option(job.items.length ? "Choose a video" : "No videos in this job", ""),
+        ...job.items.map((v) => {
+          const state = v.missing ? "file not found" : jobStates[v.status],
+            option = new Option(v.name + (state ? " · " + state : ""), v.id);
+          option.disabled = v.missing;
+          return option;
+        }),
+      );
+      $("jobVideo").value = jobOpen;
+    }
+    $("jobVideo").onchange = () => {
+      if ($("jobVideo").value) start("open", { item: $("jobVideo").value });
+    };
     $("follow").onclick = () => {
       const field = $("endFrame");
       if (!field.value || !field.validity.valid) {
@@ -1588,5 +1640,6 @@
         }
       });
     poll();
+    showJob();
   </script>
 </html>

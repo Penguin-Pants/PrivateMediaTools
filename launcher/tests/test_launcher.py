@@ -1,4 +1,5 @@
 import http.client
+import http.server
 import importlib.util
 import json
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import jobfile  # noqa: E402
 import jobs  # noqa: E402
 import launcher_server  # noqa: E402
 import tools  # noqa: E402
@@ -35,7 +37,7 @@ class ServerTests(unittest.TestCase):
         self.opened, self.started = [], []
         self.srv = launcher_server.make_server(
             self.settings, lambda kind: self.picks[kind], open_folder=self.opened.append,
-            start=lambda *args: self.started.append(args))
+            start=lambda *args, **more: self.started.append((*args, more["job"])))
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
@@ -193,7 +195,51 @@ class ServerTests(unittest.TestCase):
     def test_start_passes_the_tool_and_the_program(self):
         self.call("choose-program")
         self.call("start", tool="video")
-        self.assertEqual(self.started, [("video", "app.exe")])
+        self.assertEqual(self.started, [("video", "app.exe", None)])
+
+    def make_job(self):
+        self.call("choose-root")
+        (self.source / "b.mov").write_bytes(b"\0\0\0\x14ftypqt  " + b"video" * 5000)
+        os.utime(self.source / "b.mov", (1_600_000_000, 1_600_000_000))
+        self.call("add-folder")
+        self.call("create", name="Party")
+        self.finish()
+        folder = self.dir / "jobs/Party"
+        return folder, next(i for i in jobfile.read_job(folder)["items"] if i["kind"] == "video")
+
+    def test_start_passes_the_job(self):
+        folder, _ = self.make_job()
+        self.call("start", tool="video", job="Party")
+        self.assertEqual(self.started, [("video", None, folder)])
+        for name in ("..", "Other", "Party/originals"):
+            self.assertIn("not found", self.call("start", 409, tool="video", job=name)["error"])
+        self.assertEqual(len(self.started), 1)
+
+    def test_frame_extractor_reads_a_movie_and_saves_frames(self):
+        folder, item = self.make_job()
+        response, page = self.request("GET", "/frame-extractor/index.html?job=Party")
+        self.assertEqual(response.status, 200)
+        self.assertIn(b"<title>Frame Extractor", page)
+        self.assertNotIn(self.srv.token.encode(), page)
+        found = self.call("movies", job="Party")
+        self.assertEqual([(m["id"], m["name"], m["modified"]) for m in found["items"]], [(item["id"], "b.mov", 1_600_000_000_000)])
+        address = f"job=Party&item={item['id']}"
+        response, data = self.request("GET", "/api/movie?" + address)
+        self.assertEqual(data, (self.source / "b.mov").read_bytes())
+        save = f"/api/frame?{address}&date=1600000001500&name="
+        for name in ("b_frame.jpg", "b_frame%20(2).jpg"):
+            response, data = self.request("POST", save + "b_frame.jpg", b"picture")
+            self.assertEqual((response.status, json.loads(data)["file"]), (200, "edited/" + name.replace("%20", " ")))
+        self.assertEqual((folder / "edited/b_frame.jpg").stat().st_mtime, 1_600_000_001.5)
+        frame = jobfile.read_job(folder)["items"][-1]
+        self.assertEqual((frame["made_from"], frame["kind"], frame["status"]), (item["id"], "photo", "new"))
+        for method, path in (("GET", "/api/movie?" + address), ("POST", save + "x.jpg")):
+            self.assertEqual(self.request(method, path, b"x", **{"X-Launcher-Token": "wrong"})[0].status, 401)
+            self.assertEqual(self.request(method, path, b"x", Host="example.com")[0].status, 403)
+        for name in ("..%2Fx.jpg", "x.exe", ".jpg", "a%3Ab.jpg", ""):
+            self.assertEqual(self.request("POST", save + name, b"x" * 100_000)[0].status, 409, name)
+        self.assertEqual(self.request("POST", save.replace(item["id"], "other") + "x.jpg", b"x")[0].status, 409)
+        self.assertEqual(sorted(p.name for p in (folder / "edited").iterdir()), ["b_frame (2).jpg", "b_frame.jpg"])
 
     def test_internal_errors_have_no_details(self):
         with mock.patch.object(self.srv.launcher, "act", side_effect=RuntimeError("secret path")):
@@ -279,17 +325,72 @@ class ToolTests(unittest.TestCase):
         os.utime(dist / "SHA256SUMS.txt", (500, 500))
         self.assertFalse(tools.red_light_is_current(folder))
 
-    def test_red_light_photos_build_then_open(self):
+    def start_red_light(self, running, **options):
+        opened, calls = threading.Event(), []
+        console = mock.Mock(side_effect=lambda args, cwd: calls.append((args[1], cwd)) or mock.Mock(poll=lambda: None))
+        with mock.patch.object(tools.shutil, "which", return_value="node"), mock.patch.object(tools, "console", console), \
+                mock.patch.object(tools, "serves", side_effect=lambda url, title: running or any(c[0] == "launch.mjs" for c in calls)), \
+                mock.patch.object(tools, "open_running", side_effect=lambda *args: opened.set()) as page:
+            tools.start("red-photo", None, self.repo, **options)
+            self.assertTrue(opened.wait(5))
+        return calls, page
+
+    def test_red_light_photos_build_start_and_open(self):
         folder, dist = self.red_light()
         os.utime(dist / "SHA256SUMS.txt", (500, 500))
-        opened = threading.Event()
-        with mock.patch.object(tools.shutil, "which", return_value="node"), \
-                mock.patch.object(tools, "console") as console, \
-                mock.patch.object(tools, "open_page", side_effect=lambda url: opened.set()) as page:
-            tools.start("red-photo", None, self.repo)
-            self.assertTrue(opened.wait(5))
-        console.assert_called_once_with(["node", "packaging/build.mjs"], folder)
-        page.assert_called_once_with((dist / "index.html").as_uri())
+        calls, page = self.start_red_light(False)
+        self.assertEqual(calls, [("packaging/build.mjs", folder), ("launch.mjs", dist)])
+        page.assert_called_once_with("http://127.0.0.1:18749/index.html", None)
+        calls, page = self.start_red_light(True)
+        self.assertEqual(calls, [])
+
+    def make_job(self, kind="photo"):
+        folder = self.repo / "a job & more"
+        folder.mkdir()
+        jobfile.write_json(folder / "job.json", {"format": jobfile.FORMAT, "version": 1, "state": "ready",
+                                                 "items": [jobfile.new_item(kind, "originals/a")]})
+        return folder
+
+    def test_a_tool_gets_the_job_in_its_environment(self):
+        job = self.make_job()
+        with mock.patch.dict(os.environ, {jobfile.VARIABLE: "old"}), mock.patch.object(tools.subprocess, "Popen") as run:
+            tools.start("photo", None, self.repo, job=job)
+            self.assertEqual(run.call_args.kwargs["env"][jobfile.VARIABLE], str(job))
+            tools.start("photo", None, self.repo)
+            self.assertNotIn(jobfile.VARIABLE, run.call_args.kwargs["env"])
+            with self.assertRaisesRegex(jobs.JobError, "no videos for Local Video Pixelator"):
+                tools.start("video", "app.exe", self.repo, job=job)
+
+    def test_frames_of_a_job_open_in_the_launcher(self):
+        with mock.patch.object(tools, "open_page") as page:
+            tools.start("frames", None, self.repo, job=self.make_job("video"), page="http://127.0.0.1:1/#token")
+        page.assert_called_once_with("http://127.0.0.1:1/frame-extractor/index.html?job=a%20job%20%26%20more#token")
+
+    def test_a_running_tool_gets_the_job_first(self):
+        got = []
+
+        class Tool(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                got.append((self.path, self.headers["Origin"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(b'{"job": "abc"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Tool)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        origin, job, status = f"http://127.0.0.1:{server.server_address[1]}", self.make_job(), 200
+        with mock.patch.object(tools, "open_page") as page:
+            tools.open_running(origin + "/index.html", job)
+            page.assert_called_once_with(origin + "/index.html?job=abc")
+            self.assertEqual(got, [("/api/job", origin, {"folder": str(job)})])
+            status = 404
+            with self.assertRaisesRegex(jobs.JobError, "Close its window"):
+                tools.open_running(origin + "/", job)
 
     def test_console_runs_a_program_from_a_folder_with_spaces(self):
         folder = self.repo / "a folder & more"
