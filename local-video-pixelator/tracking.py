@@ -2,17 +2,32 @@
 
 from collections import deque
 from dataclasses import dataclass
+from functools import lru_cache
 from math import hypot
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 HOLD = 4
 GAP_SECONDS = 2.0
+MODELS = Path(__file__).resolve().parent / "models"
+SCAN_SIDE = 1920  # Longest side for detection. Finds faces from about 40 px in 4K.
+BLOCKS = 12  # Most blocks along a padded box. About 8 then cross the face itself.
 
 
-def upright(frame, turns):
-    return np.ascontiguousarray(np.rot90(frame.to_ndarray(format="rgb24"), turns))
+def upright(frame, turns, longest=None):
+    size = {}
+    if longest and longest < max(frame.width, frame.height):
+        # Scale while converting. A full 4K RGB copy costs more than the scaling.
+        scale = longest / max(frame.width, frame.height)
+        size = {
+            "width": max(1, round(frame.width * scale)),
+            "height": max(1, round(frame.height * scale)),
+        }
+    return np.ascontiguousarray(
+        np.rot90(frame.to_ndarray(format="rgb24", **size), turns)
+    )
 
 
 def raw_box(box, turns):
@@ -411,16 +426,64 @@ class Tracker:
         return self.tracks
 
 
+def shrink(rgb, longest):
+    scale = longest / max(rgb.shape[:2])
+    if scale >= 1:
+        return rgb
+    return cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
+
+@lru_cache(maxsize=1)
+def small_face_detector():
+    # Load from memory. OpenCV cannot open every Windows path by name.
+    model = np.fromfile(MODELS / "face_detection_yunet_2023mar.onnx", np.uint8)
+    return cv2.FaceDetectorYN.create(
+        "onnx", model, np.empty(0, np.uint8), (320, 320), 0.6, 0.3
+    )
+
+
+def small_faces(rgb):
+    """YuNet scans the whole picture at once, so no face is cut at a tile edge."""
+    bgr = cv2.cvtColor(shrink(rgb, SCAN_SIDE), cv2.COLOR_RGB2BGR)
+    height, width = bgr.shape[:2]
+    detector = small_face_detector()
+    detector.setInputSize((width, height))
+    _, faces = detector.detect(bgr)
+    return [
+        (x / width, y / height, w / width, h / height)
+        for x, y, w, h in ([] if faces is None else faces[:, :4].tolist())
+        if w > 0 and h > 0 and x < width and y < height and x + w > 0 and y + h > 0
+    ]
+
+
+def same_face(a, b):
+    """The models frame a face differently, so accept one box inside the other."""
+    x, y, w, h = a
+    u, v, s, t = b
+    area = max(0, min(x + w, u + s) - max(x, u)) * max(0, min(y + h, v + t) - max(y, v))
+    return area > 0.5 * min(w * h, s * t)
+
+
 def detect(detector, rgb):
-    if max(rgb.shape[:2]) > 1280:
-        scale = 1280 / max(rgb.shape[:2])
-        rgb = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    boxes = []
-    for face in detector.process(rgb).detections or []:
+    """Faces from both models. YuNet finds small ones, BlazeFace very large ones."""
+    boxes = small_faces(rgb)
+    for face in detector.process(shrink(rgb, 1280)).detections or []:
         b = face.location_data.relative_bounding_box
-        if b.width > 0 and b.height > 0:
-            boxes.append((b.xmin, b.ymin, b.width, b.height))
+        box = (b.xmin, b.ymin, b.width, b.height)
+        if (
+            b.width > 0
+            and b.height > 0
+            and not any(same_face(box, other) for other in boxes)
+        ):
+            boxes.append(box)
     return boxes
+
+
+def mosaic_grid(frame, w, h, block):
+    """Columns and rows of the mosaic. Large boxes get larger blocks."""
+    width, height = frame.width * w, frame.height * h
+    block = max(block, max(width, height) / BLOCKS)
+    return max(1, round(width / block)), max(1, round(height / block))
 
 
 def pixelate(frame, boxes, block, turns):
@@ -445,25 +508,17 @@ def pixelate(frame, boxes, block, turns):
                 continue
             small = cv2.resize(
                 roi,
-                (
-                    max(1, round(w * frame.width / block)),
-                    max(1, round(h * frame.height / block)),
-                ),
+                mosaic_grid(frame, w, h, block),
                 interpolation=cv2.INTER_AREA,
             )
             roi[:] = cv2.resize(small, roi.shape[::-1], interpolation=cv2.INTER_NEAREST)
 
 
 def full_range_detector():
-    from pathlib import Path
-
     from mediapipe.modules.face_detection.face_detection_pb2 import FaceDetectionOptions
     from mediapipe.python.solution_base import SolutionBase
 
-    model = (
-        Path(__file__).resolve().parent
-        / "models/face_detection_full_range_sparse.tflite"
-    )
+    model = MODELS / "face_detection_full_range_sparse.tflite"
     return SolutionBase(
         binary_graph_path="mediapipe/modules/face_detection/face_detection_full_range_cpu.binarypb",
         graph_options=FaceDetectionOptions(

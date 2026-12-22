@@ -26,6 +26,19 @@ def ffmpeg(*args):
     subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *args], check=True)
 
 
+def synthetic_face():
+    a = np.full((512, 512, 3), 170, np.uint8)
+    cv2.ellipse(a, (256, 242), (133, 185), 0, 0, 360, (225, 180, 135), -1)
+    for x in [201, 311]:
+        cv2.ellipse(a, (x, 210), (31, 14), 0, 0, 360, (255, 255, 255), -1)
+        cv2.circle(a, (x, 210), 13, (66, 55, 47), -1)
+        cv2.circle(a, (x, 210), 7, (16, 16, 16), -1)
+        cv2.ellipse(a, (x, 186), (32, 8), 0, 180, 360, (94, 58, 43), 8)
+    cv2.ellipse(a, (256, 279), (22, 12), 0, 0, 180, (149, 100, 76), 6)
+    cv2.ellipse(a, (256, 323), (40, 12), 0, 0, 180, (170, 75, 60), 10)
+    return a
+
+
 class MovTests(unittest.TestCase):
     def test_exact_vfr_span(self):
         info = {
@@ -165,15 +178,7 @@ class ExportTests(unittest.TestCase):
             export(clip, 16, noop, noop)
 
     def test_bundled_detector_finds_synthetic_face(self):
-        a = np.full((512, 512, 3), 170, np.uint8)
-        cv2.ellipse(a, (256, 242), (133, 185), 0, 0, 360, (225, 180, 135), -1)
-        for x in [201, 311]:
-            cv2.ellipse(a, (x, 210), (31, 14), 0, 0, 360, (255, 255, 255), -1)
-            cv2.circle(a, (x, 210), 13, (66, 55, 47), -1)
-            cv2.circle(a, (x, 210), 7, (16, 16, 16), -1)
-            cv2.ellipse(a, (x, 186), (32, 8), 0, 180, 360, (94, 58, 43), 8)
-        cv2.ellipse(a, (256, 279), (22, 12), 0, 0, 180, (149, 100, 76), 6)
-        cv2.ellipse(a, (256, 323), (40, 12), 0, 0, 180, (170, 75, 60), 10)
+        a = synthetic_face()
         path = self.root / "face.mp4"
         frame = self.root / "synthetic.png"
         cv2.imwrite(str(frame), a[:, :, ::-1])
@@ -197,6 +202,45 @@ class ExportTests(unittest.TestCase):
         protected = clip.preview(2, 32)
         clip.disabled.add(0)
         self.assertNotEqual(protected, clip.preview(2, 32))
+
+    def test_small_moving_faces_in_4k_keep_one_track_each(self):
+        sizes = (60, 100, 150, 400)  # Face widths in pixels.
+        faces = [
+            cv2.resize(
+                synthetic_face()[30:450, 100:412],
+                (n * 312 // 266, n * 420 // 266),
+                interpolation=cv2.INTER_AREA,
+            )
+            for n in sizes
+        ]
+        noise = np.random.default_rng(42).integers(-6, 7, (2160, 3840, 1))
+        path = self.root / "small.mp4"
+        centers = []
+        with av.open(str(path), "w") as out:
+            stream = out.add_stream("libx264", rate=30, options={"preset": "ultrafast"})
+            stream.width, stream.height, stream.pix_fmt = 3840, 2160, "yuv420p"
+            for i in range(8):
+                rgb = np.full((2160, 3840, 3), 110, np.uint8)
+                centers.append([])
+                for k, face in enumerate(faces):
+                    h, w = face.shape[:2]
+                    x, y = 200 + 900 * k + 12 * i, 300 + 350 * k
+                    rgb[y : y + h, x : x + w] = face
+                    centers[-1].append(((x + w / 2) / 3840, (y + h / 2) / 2160))
+                rgb = np.clip(rgb + noise, 0, 255).astype(np.uint8)
+                out.mux(stream.encode(av.VideoFrame.from_ndarray(rgb, format="rgb24")))
+            out.mux(stream.encode())
+        clip = Clip(path)
+        clip.scan(self.detector, noop, noop)
+        self.assertEqual(len(clip.tracks), len(sizes))
+        for i, row in enumerate(centers):
+            for size, (cx, cy) in zip(sizes, row, strict=True):
+                self.assertTrue(
+                    any(
+                        x < cx < x + w and y < cy < y + h for x, y, w, h in clip.boxes(i)
+                    ),
+                    f"{size} px face uncovered on frame {i}",
+                )
 
     def edited(self, path):
         clip = Clip(path)
