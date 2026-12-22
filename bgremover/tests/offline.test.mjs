@@ -24,6 +24,8 @@ const run = promisify(execFile);
 const rootDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const realModel = process.env.BGREMOVER_REAL_MODEL === "1";
 const PORT = 18751;
+// Uses a real GPU if there is one, or else the software GPU in Chromium.
+const launchArgs = ["--enable-unsafe-webgpu"];
 
 let tmp;
 let app;
@@ -128,6 +130,15 @@ test("the CLI makes a cutout with no network", async () => {
   await assertCutout(path.join(tmp, "out", "disc-no-bg.png"));
 });
 
+test("the browser app explains that it needs a GPU", async () => {
+  const worker = await readFile(path.join(rootDir, "web", "worker.js"), "utf8");
+  const start = worker.indexOf("async function createSegmenter");
+  const source = worker.slice(start, worker.indexOf("self.onmessage"));
+  const createSegmenter = new Function("navigator", `${source}; return createSegmenter;`);
+  await assert.rejects(createSegmenter({})(), /cannot use the GPU/);
+  await assert.rejects(createSegmenter({ gpu: { requestAdapter: async () => null } })(), /cannot use the GPU/);
+});
+
 test("the browser app makes a cutout with no network", { timeout: 180_000 }, async () => {
   await installModel();
   const server = spawn(process.execPath, [path.join(app, "scripts", "serve.mjs")], {
@@ -143,7 +154,7 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     const origin = `http://localhost:${PORT}`;
     assert.equal((await fetch(`${origin}/..%2f..%2fdisc.png`)).status, 404, "files outside web/ must not be served");
 
-    browser = await chromium.launch();
+    browser = await chromium.launch({ args: launchArgs });
     const context = await browser.newContext();
     const outside = [];
     await context.route(

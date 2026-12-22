@@ -20,22 +20,19 @@ import { MODEL_ID } from "../web/shared.mjs";
 const rootDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const STALL_TIMEOUT_MS = 60_000;
 
-// The library picks the plain build for Safari before version 26 and the asyncify build for all others.
 const RUNTIME_FILES = [
   "@huggingface/transformers/dist/transformers.min.js",
   "onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs",
   "onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm",
-  "onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
-  "onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
 ];
 
 const MODEL_REVISION = "de15b22ba131738a16dff04aab8bdf8dc32e3ac1";
 const MODEL_FILES = [
   { file: "config.json", sha256: "50acd2d700ee3d5facdcf3aab2312bb586372726dce8bdd5741bdae0ca6eb84f" },
   { file: "preprocessor_config.json", sha256: "447d9ccb2c4129ab0ca045fc293e7d79dbc45e293ac1e94818d865db77f65a54" },
-  // Browser app on the GPU
+  // Browser app
   { file: "onnx/model_fp16.onnx", sha256: "d39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402" },
-  // CLI, and browser app without WebGPU
+  // CLI, and browser app on a GPU without half-precision support
   { file: "onnx/model.onnx", sha256: "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333" },
 ];
 

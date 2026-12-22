@@ -57,7 +57,7 @@ The page exposes a fixed set of elements and behaviour for automation:
 - Read the result with `document.querySelector('#cv').toDataURL('image/png')`, or click `#dl` to download `<name>-no-bg.png`.
 - The model runs in a Web Worker, off the main thread. Headless Chrome can poll `#status` while it waits. Launch Chrome with `--enable-unsafe-webgpu` for GPU support in headless mode.
 
-A GPU with WebGPU support processes an image in a few seconds. Without WebGPU, the page falls back to a slower CPU path in the browser.
+A GPU with WebGPU support processes an image in a few seconds. The page does not work without WebGPU, because the model needs more memory than a browser can use on the CPU. Use the CLI on such a computer.
 
 ## CLI tool
 
@@ -76,7 +76,7 @@ Processing takes longer than the browser app, since the CLI runs on CPU only; ex
 
 ## How it works
 
-Both parts use the `background-removal` pipeline from [`@huggingface/transformers`](https://www.npmjs.com/package/@huggingface/transformers) with the [`onnx-community/BiRefNet_lite-ONNX`](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) model. The browser app loads a half-precision (fp16) copy of the model on the GPU through WebGPU, or falls back to WASM on the CPU. The CLI loads the full-precision (fp32) copy on the CPU, using [`sharp`](https://sharp.pixelplumbing.com/) for the optional solid-background fill.
+Both parts use the `background-removal` pipeline from [`@huggingface/transformers`](https://www.npmjs.com/package/@huggingface/transformers) with the [`onnx-community/BiRefNet_lite-ONNX`](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) model. The browser app loads a half-precision (fp16) copy of the model on the GPU through WebGPU, or the full-precision (fp32) copy if the GPU does not support fp16. The CLI loads the full-precision (fp32) copy on the CPU, using [`sharp`](https://sharp.pixelplumbing.com/) for the optional solid-background fill.
 
 The browser app and the CLI do not download code or model files. Only `npm ci` and `npm run setup` do. No part of this tool uploads an image or a result.
 

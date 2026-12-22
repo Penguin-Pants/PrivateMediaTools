@@ -11,7 +11,7 @@ env.allowLocalModels = true;
 env.localModelPath = new URL("./models/", import.meta.url).pathname;
 env.useBrowserCache = false;
 env.useWasmCache = false;
-// The library sets CDN addresses here. Keep its choice of build, but use the local copy.
+// The library sets CDN addresses here. Use the local copies.
 const { wasmPaths } = env.backends.onnx.wasm;
 for (const kind of ["mjs", "wasm"]) {
   wasmPaths[kind] = new URL(`./vendor/${wasmPaths[kind].split("/").pop()}`, import.meta.url).href;
@@ -43,23 +43,14 @@ async function createSegmenter() {
     }
   };
 
-  if ("gpu" in navigator) {
-    try {
-      return await pipeline("background-removal", MODEL_ID, {
-        device: "webgpu",
-        dtype: "fp16",
-        progress_callback,
-      });
-    } catch (err) {
-      console.warn("WebGPU pipeline failed, falling back to WASM:", err);
-    }
+  // There is no CPU mode here. The model needs more than the 4 GB that WASM can use.
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) {
+    throw new Error("this browser cannot use the GPU (WebGPU). Use a current version of Chrome or Edge, or the command line tool");
   }
-
   return pipeline("background-removal", MODEL_ID, {
-    device: "wasm",
-    dtype: "fp32",
-    // WASM can use 4 GB at most. The memory arena reserves more than the model needs and goes over that limit.
-    session_options: { enableCpuMemArena: false, enableMemPattern: false },
+    device: "webgpu",
+    dtype: adapter.features.has("shader-f16") ? "fp16" : "fp32",
     progress_callback,
   });
 }
