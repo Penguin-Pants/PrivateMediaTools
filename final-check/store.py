@@ -10,6 +10,7 @@ import reader
 from jobfile import JobError
 
 FIELDS = ("status", "boxes", "check")
+SAME = (*FIELDS, "current", "covered")  # undo needs all of these unchanged
 BLOCKS = 12  # the default of the photo tool
 MAX_BOXES = 200  # the limit of the photo tool
 GONE = "This file changed. Look at the new result first."
@@ -145,7 +146,7 @@ class Checker:
     def due(self, files):
         """Return the next item to examine. Photos are first, because they are fast."""
         for item in sorted(files.items(), key=lambda i: i.get("kind") == "video"):
-            if item.get("status") not in ("covered", "clear"):
+            if not finished(item):
                 continue
             try:
                 path = self.path_of(files, item)
@@ -198,6 +199,8 @@ class Checker:
 
         def change(target):
             if target.get("status") == item.get("status") and finished(target) == finished(item):
+                if target["status"] == "approved":  # the approval was for another file or a shorter check
+                    target["status"] = "covered" if target.get("covered") else "clear"
                 target["check"] = {"file": finished(item), "stamp": now, **result}
 
         files.change(item_id, change)
@@ -229,7 +232,7 @@ class Checker:
             return {**shown, "state": "failed"}
         if running and running["id"] == item["id"]:
             shown["part"] = running["part"]
-        if status == "approved":
+        if status == "approved" and shown["check"]:
             shown["state"] = "approved"
         elif self.failed.get(item["id"]) == (file, shown["stamp"]):
             shown["state"] = "failed"
@@ -265,7 +268,7 @@ class Checker:
                 raise JobError(GONE)
             memory["before"] = {k: copy.deepcopy(item.get(k)) for k in FIELDS}
             change(item, valid(item, path))
-            memory["after"] = {k: copy.deepcopy(item.get(k)) for k in FIELDS}
+            memory["after"] = {k: copy.deepcopy(item.get(k)) for k in SAME}
 
         with self.lock:
             try:
@@ -301,7 +304,7 @@ class Checker:
                 raise JobError("There is nothing to undo.")
 
             def step(item):
-                if {k: item.get(k) for k in FIELDS} != last["after"]:
+                if {k: item.get(k) for k in SAME} != last["after"]:
                     raise JobError("Another tool changed this file, so the decision stays.")
                 item.update(last["before"])
             last["files"].change(last["id"], step)

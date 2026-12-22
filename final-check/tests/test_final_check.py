@@ -210,9 +210,37 @@ class ServerTests(unittest.TestCase):
         self.assertIn("Another tool", self.call("undo", 409)["error"])
         self.assertEqual(self.saved()["one"]["boxes"], [])
 
+    def test_undo_does_not_restore_the_state_of_an_old_picture(self):
+        self.wait_for("one")
+        self.decide("send-back", "one")
+
+        def correct(job):
+            job["items"][0].update(current="originals/IMG_3.jpg", covered=None)
+        store.jobfile.update_job(self.folder, correct)
+        self.call("undo", 409)
+        self.assertEqual(self.saved()["one"]["status"], "new")
+
+    def test_an_approval_ends_when_the_file_changes(self):
+        self.wait_for("one")
+        self.decide("approve", "one")
+        path = self.folder / "covered/IMG_1.jpg"
+        make_fixtures.scene([]).save(self.folder / "new.jpg", quality=92)
+        os.replace(self.folder / "new.jpg", path)
+        self.assertNotEqual(self.items()["one"]["state"], "approved")
+        self.wait(lambda items: items["one"]["state"] == "checked")
+        self.assertEqual(self.saved()["one"]["status"], "covered")
+
+    def test_every_picture_of_an_approved_video(self):
+        self.wait_for("four")
+        self.decide("approve", "four")
+        self.call("every", id="four")
+        self.wait(lambda items: items["four"]["check"]["every"])
+        self.assertEqual(self.saved()["four"]["status"], "covered")
+
     def test_check_every_picture(self):
         self.wait()
-        self.assertEqual(self.items()["four"]["check"]["pictures"], 15)
+        self.assertEqual(self.items()["four"]["check"]["pictures"], 16)
+        self.assertAlmostEqual(self.items()["four"]["check"]["length"], 89 / 30, places=2)  # the last picture
         self.call("every", id="four")
         items = self.wait(lambda items: items["four"]["check"]["every"])
         self.assertEqual((items["four"]["check"]["pictures"], len(items["four"]["check"]["faces"])), (90, 1))

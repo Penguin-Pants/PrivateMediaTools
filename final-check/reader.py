@@ -43,11 +43,12 @@ def upright(frame):
 
 
 def frames(path, every=False, stop=lambda: None, progress=lambda part: None):
-    """Yield (seconds, picture) for five pictures of each second, or for every picture."""
+    """Yield (seconds, picture) for five pictures of each second and the last one, or for every picture."""
     with open_video(path) as video:
         stream = video.streams.video[0]
         stream.thread_type = "AUTO"
         start, due = start_of(stream), float("-inf")
+        skipped = None
         length = float((stream.duration or 0) * stream.time_base)
         for frame in video.decode(stream):
             stop()
@@ -56,9 +57,14 @@ def frames(path, every=False, stop=lambda: None, progress=lambda part: None):
             seconds = max(0.0, frame.time - start)
             if every or seconds >= due - 0.001:
                 due = (seconds if due < 0 or seconds > due + STEP else due) + STEP
+                skipped = None
                 yield seconds, upright(frame)
+            else:
+                skipped = seconds, frame
             if length:
                 progress(min(1.0, seconds / length))
+        if skipped:
+            yield skipped[0], upright(skipped[1])
 
 
 def frame_at(path, seconds):

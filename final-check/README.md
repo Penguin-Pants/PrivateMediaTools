@@ -45,11 +45,11 @@ The check starts at once. Photos are first. You can decide about one file while 
 - After a new export, the tool examines the file again.
 - **Covered faces that still look like a face:** the detector sees a face under the blocks. Use larger blocks for a stronger cover.
 
-An approved file stays where it is, in the `covered` folder of the job. If no face needed a cover, it is the file that the job already had.
+If an approved file changes, the tool examines it again and you must approve it again. An approved file stays where it is, in the `covered` folder of the job. If no face needed a cover, it is the file that the job already had.
 
 ## Limits
 
-- Videos: the tool checks five pictures of each second. A face that shows for less than 0.2 seconds can be missed. **Check every picture** finds more, but it is slow.
+- Videos: the tool checks five pictures of each second. A face that shows for less than 0.2 seconds can be missed. **Check every picture** finds more, but it is slow. For an approved video, you must approve again after it.
 - The tool uses the CPU. A 4K video at 60 pictures per second took about 2.5 times its length on a test computer with 4 cores.
 - Do not export a video again while Final Check examines it. Windows can block the new file.
 - HDR videos look pale in the pictures. The file does not change.
