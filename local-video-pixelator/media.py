@@ -775,8 +775,8 @@ def gpu_frame(frame, layout):
     return copy
 
 
-def encode(clip, path, block, stop, progress):
-    """Encode on an NVIDIA card where possible, otherwise on the processor."""
+def encode(clip, path, block, stop, progress, card=True):
+    """Encode on an NVIDIA card where possible. Return True if the card did it."""
     v = video(clip.info)
     if v.get("field_order", "progressive") not in ("progressive", "unknown"):
         raise Notice(
@@ -795,16 +795,18 @@ def encode(clip, path, block, stop, progress):
             "This video format cannot be exported with edits. Try a different MP4 or MOV copy.",
         )
     static_hdr = hdr(clip.path, stop) if v["codec_name"] == "hevc" else []
-    gpu = gpu_encoder(v, static_hdr)
+    gpu = gpu_encoder(v, static_hdr) if card else None
     if gpu:
         stage(progress, stop, "Encoding on the graphics card")
         try:
-            return encode_with(clip, path, block, stop, progress, *gpu)
+            encode_with(clip, path, block, stop, progress, *gpu)
+            return True
         except GpuFailed as exc:
             # No NVIDIA card, an old driver, a busy card or a driver reset.
             clip.diagnostic["gpu"] = str(exc)
             stage(progress, stop, "Encoding")
     encode_with(clip, path, block, stop, progress, codec, v["pix_fmt"], static_hdr)
+    return False
 
 
 def encode_with(clip, path, block, stop, progress, codec, layout, static_hdr=()):
@@ -1147,9 +1149,23 @@ def verify_copied(clip, target, stop):
         )
 
 
+def comparable(v, key, hidden):
+    """A picture setting in a form that is equal when the picture is the same."""
+    if key == "avg_frame_rate" and hidden:
+        # A trimmed video keeps hidden frames, and its average includes them. The
+        # copy has only the shown frames. verify() compares each time and the end.
+        return None
+    if key == "sample_aspect_ratio":
+        # No value means square pixels. NVENC always writes the value.
+        return v.get(key, "1:1")
+    return v.get(key)
+
+
 def verify(clip, target, stop, reencoded, block=32):
     after = probe(target, stop)
     a, b = video(clip.info), video(after)
+    shown = str(len(clip.pts))
+    hidden = reencoded and a.get("nb_frames", shown) != shown
     for k in (
         "codec_name",
         "width",
@@ -1163,7 +1179,8 @@ def verify(clip, target, stop, reencoded, block=32):
         "color_transfer",
         "color_primaries",
     ):
-        if a.get(k) != b.get(k):
+        if comparable(a, k, hidden) != comparable(b, k, hidden):
+            clip.diagnostic["changed_setting"] = [k, a.get(k), b.get(k)]
             raise Notice(
                 f"Changed {k}: {a.get(k)} → {b.get(k)}",
                 "The picture settings or frame timing changed. The copy was not saved. Try another source copy.",
@@ -1360,6 +1377,22 @@ def assemble(clip, encoded, target, stop, progress, physical):
     quicktime.restore_tags(clip.path, target, stop)
 
 
+def finish(clip, encoded, target, block, stop, progress, preferred):
+    """Add the original tracks and tags, then check the copy."""
+    for retry, physical in enumerate((preferred, not preferred)):
+        if retry:
+            stage(progress, stop, "Recovering timing")
+            target.unlink()
+        assemble(clip, encoded, target, stop, progress, physical)
+        stage(progress, stop, "Verifying tracks and frames")
+        progress(0.85)
+        try:
+            return verify(clip, target, stop, True, block)
+        except TrackMismatch:
+            if retry:
+                raise
+
+
 def export(clip, block, stop, progress, folder=None, publish=None):
     """Save the copy in pixelated/ next to the original.
 
@@ -1398,20 +1431,24 @@ def export(clip, block, stop, progress, folder=None, publish=None):
             free_space(folder, 3 * stat.st_size, "Encoding")
             preferred = rehearse(clip, folder, stop, progress)
             stage(progress, stop, free_space(folder, 3 * stat.st_size, "Encoding"))
-            encode(clip, encoded, block, stop, progress)
-            for retry, physical in enumerate((preferred, not preferred)):
-                if retry:
-                    stage(progress, stop, "Recovering timing")
-                    target.unlink()
-                assemble(clip, encoded, target, stop, progress, physical)
-                stage(progress, stop, "Verifying tracks and frames")
-                progress(0.85)
-                try:
-                    uncertain = verify(clip, target, stop, True, block)
-                    break
-                except TrackMismatch:
-                    if retry:
-                        raise
+            card = encode(clip, encoded, block, stop, progress)
+            try:
+                uncertain = finish(
+                    clip, encoded, target, block, stop, progress, preferred
+                )
+            except TrackMismatch:
+                raise
+            except Notice as exc:
+                if not card:
+                    raise
+                # Do not lose the export to a difference that only the card makes.
+                clip.diagnostic["gpu"] = str(exc)
+                stage(progress, stop, "Encoding")
+                target.unlink(missing_ok=True)
+                encode(clip, encoded, block, stop, progress, card=False)
+                uncertain = finish(
+                    clip, encoded, target, block, stop, progress, preferred
+                )
             encoded.unlink()
         else:
             stage(progress, stop, free_space(folder, stat.st_size, "Copying"))
