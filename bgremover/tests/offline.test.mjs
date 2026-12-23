@@ -284,7 +284,7 @@ test("the CLI makes a cutout when the metadata is damaged", async () => {
   await assertCutout(path.join(tmp, "out", "damaged-no-bg.png"));
 });
 
-test("the browser app makes a cutout with no network", { timeout: 180_000 }, async () => {
+test("the browser app makes a cutout with no network", { timeout: 300_000 }, async () => {
   await installModel();
   const server = spawn(process.execPath, ["--import", pathToFileURL(blocker).href, path.join(app, "scripts", "serve.mjs")], {
     env: { ...process.env, PORT: String(PORT), BGREMOVER_OUTPUT_DIR: path.join(tmp, "saved") },
@@ -305,6 +305,8 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
 
     browser = await chromium.launch();
     const context = await browser.newContext();
+    // One cutout with the real model takes more than 20 s on a GitHub machine.
+    context.setDefaultTimeout(120_000);
     const outside = [];
     await context.route(
       (url) => /^https?:$/.test(url.protocol) && url.origin !== origin,
