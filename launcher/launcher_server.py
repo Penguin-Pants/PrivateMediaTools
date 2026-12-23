@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import dates
 import jobfile
 import jobs
 import tools
@@ -204,7 +205,7 @@ class Launcher:
         try:
             with open(temp, "xb") as output:
                 write(output)
-            jobs.set_dates(temp, int(date * 1e6), int(date * 1e6))
+            dates.set_dates(temp, *[int(date * 1e6)] * 3)
             return {"file": jobfile.save_new(folder, item_id, temp, file)["current"]}
         except OSError as err:
             raise JobError(jobs.reason_for(err) if jobs.is_full(err) else "The frame could not be saved.") from err

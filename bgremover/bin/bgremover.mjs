@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { loadModel, removeBackground, requireModel, withTimeout } from "../lib/remover.mjs";
-import { setDates } from "../lib/save.mjs";
+import { saveNew } from "../lib/save.mjs";
 import { normalizeColor } from "../web/shared.mjs";
 
 const MKDIR_TIMEOUT_MS = 10_000;
@@ -138,11 +138,9 @@ async function main() {
     try {
       const { mtimeMs, birthtimeMs } = await stat(input);
       const { png, taken } = await removeBackground(await readFile(input), bgColor);
-      await mkdir(path.dirname(outPath), { recursive: true });
-      await writeFile(outPath, png);
-      await setDates(outPath, taken ?? mtimeMs, taken ?? birthtimeMs);
+      const saved = await saveNew(path.dirname(outPath), path.basename(outPath), png, taken ?? mtimeMs, taken ?? birthtimeMs);
       const seconds = ((performance.now() - start) / 1000).toFixed(1);
-      console.log(`${input} -> ${outPath} (${seconds}s)`);
+      console.log(`${input} -> ${saved} (${seconds}s)`);
     } catch (err) {
       failures++;
       console.error(`${input}: failed (${err.message})`);

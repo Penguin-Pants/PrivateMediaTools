@@ -467,6 +467,8 @@
     byId('video-start').max = String(Math.floor(found.duration * 10) / 10);
     source.src = found.original;
     await new Promise((resolve, reject) => {
+      // Another selection removes the source, and then the video tells nothing.
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       source.onloadeddata = resolve;
       source.onerror = () => reject(new Error('The browser cannot play the preview.'));
     });

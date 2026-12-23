@@ -323,6 +323,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // Standard fields (date, GPS, camera) go into EXIF, where photo programs look.
   // Everything goes into XMP: each readable tag, and the exact bytes of the movie
   // header without its sample index. Nothing is dropped because it is unknown.
+  // Only pictures inside the metadata are left out, see clearPictures().
   const FrameMetadata = (() => {
     "use strict";
     const NS = "https://github.com/Penguin-Pants/PrivateMediaTools/ns/movie/1.0/";
@@ -385,6 +386,26 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         at += size;
       }
       return list;
+    }
+
+    // Some cameras keep a small picture of the movie in its header. It would show a face that the user covers in the
+    // frame later. This fills each picture in a list of boxes with zeros. All other bytes stay as they are.
+    const PICTURE = /\xff\xd8\xff|\x89PNG\r\n\x1a\n/, THUMBNAILS = /<((?:[\w.-]+:)?Thumbnails)(?=[\s>])[^>]*>[^]*?<\/\1\s*>/g;
+    function clearPictures(bytes) {
+      const inside = boxes(bytes), size = inside.reduce((n, b) => n + b.raw.length, 0);
+      if (inside.length && size >= bytes.length - 4) {   // a list of boxes can end with a 32-bit zero
+        for (const b of inside) if (/^(covr|thmb)$/.test(b.type)) b.body.fill(0); else clearPictures(b.body);
+      } else if (bytes.length > 12 && boxes(bytes.subarray(4)).length) clearPictures(bytes.subarray(4));   // 4 version bytes first
+      const text = latin(bytes), at = text.search(PICTURE);
+      if (at >= 0) bytes.fill(0, at);
+      for (const hit of text.matchAll(THUMBNAILS)) bytes.fill(32, hit.index, hit.index + hit[0].length);
+      return bytes;
+    }
+    function clearTags(body) {   // in the movie header: all boxes but the descriptions of the tracks
+      for (const b of boxes(body)) {
+        if (/^(trak|mdia|minf)$/.test(b.type)) clearTags(b.body);
+        else if (!/^(stbl|tref)$/.test(b.type)) clearPictures(b.type === "uuid" ? b.body.subarray(16) : b.body);
+      }
     }
 
     // The sample index says where the pictures and sound are in the movie file.
@@ -583,6 +604,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (!moov) throw new Error("the movie header is damaged");
       const others = [];
       for (const b of top) if (/^(ftyp|meta|udta|uuid)$/.test(b.type)) others.push(await read(b));
+      clearTags(moov.body);
+      for (const b of others) clearTags(b.raw);
 
       const tags = [], packets = [], tracks = [];
       let problem = "";
@@ -783,7 +806,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         catch (e) { movie.problem = "a timed metadata track cannot be read"; }
         if (!range) continue;   // this track has no data at this time
         if (range[1] > file.size) { movie.problem = "a timed metadata track cannot be read"; continue; }
-        const bytes = new Uint8Array(await file.slice(...range).arrayBuffer());
+        const bytes = clearPictures(new Uint8Array(await file.slice(...range).arrayBuffer()));
         timed.push(`track ${track.id} ${track.handler}/${track.format}: base64:${base64(bytes)}`);
       }
       const empty = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="${RDF}"/></x:xmpmeta>`;
@@ -949,7 +972,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           frameInfo = $("frameInfo"), actualBtn = $("actualBtn"), addFrameBtn = $("addFrameBtn"),
           findRange = $("findRange"), findBtn = $("findBtn"), sortEl = $("sort");
 
-    const BUILD = "v1.1 · 2026-12-23 · step to an exact frame and see the sharpest frames first";
+    const BUILD = "v1.2 · 2026-12-23 · frames have no thumbnail of the movie";
     if (buildStamp) buildStamp.textContent = "Build: " + BUILD;
 
     const video = document.createElement("video");

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -91,6 +91,27 @@ function sourceFile(query) {
   return validFile(file) ? file : null;
 }
 
+// Remove the folders of servers that could not do it, for example after a power failure. The name has the process id.
+async function removeOldWorkspaces(tempRoot) {
+  for (const entry of await readdir(tempRoot, { withFileTypes: true }).catch(() => [])) {
+    const match = /^red-light-video-(?:(\d+)-)?[A-Za-z0-9]{6}$/.exec(entry.name);
+    if (!match || !entry.isDirectory()) continue;
+    const pid = match[1];
+    const path = join(tempRoot, entry.name);
+    // An earlier version had no process id in the name, so its folder must be older than a day.
+    const used = pid ? isRunning(Number(pid)) : Date.now() - (await stat(path).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs < 864e5;
+    if (!used) await rm(path, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function isRunning(pid) {
+  try {
+    return process.kill(pid, 0); // 0 sends nothing
+  } catch (error) {
+    return error.code !== 'ESRCH';
+  }
+}
+
 export async function startVideoServer({
   assetsRoot, ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', tempRoot = tmpdir(), port = 0,
   // Files go in the new subfolder "redlightcorrector" of the folder that holds the original. The user chooses that
@@ -100,7 +121,7 @@ export async function startVideoServer({
   // Photos do not need FFmpeg.
   let videoTools = await checkTools(ffmpeg, ffprobe).then(() => true, () => false);
   const jobs = new OpenJobs();
-  const workspace = await mkdtemp(join(tempRoot, 'red-light-video-'));
+  const workspace = await mkdtemp(join(tempRoot, 'red-light-video-' + process.pid + '-'));
   const results = new Map();
   let stored = 0;
   let active = null;
@@ -329,6 +350,7 @@ export async function startVideoServer({
   }
   host = '127.0.0.1:' + server.address().port;
   origin = 'http://' + host;
+  await removeOldWorkspaces(tempRoot);
   return {
     origin,
     saveFolder,

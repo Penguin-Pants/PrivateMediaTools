@@ -20,7 +20,7 @@ Open `dist/red-light-corrector/index.html` in Chrome on Windows 11. You can copy
 2. In the packaged app folder, run `node launch.mjs`. Open the printed local address in Chrome. Use the **Photos** and **Video** tabs to switch modes. The photo app still opens directly from its HTML file.
 3. Drop MOV or MP4 clips onto the Video page. Select a video. Its live preview loads and shows 8 seconds. Change the correction and compare it with the original, see [Live preview](#live-preview). Then select **Apply to an 8-second clip** to check a part of the result, or **Apply to the entire video** to export the video.
 4. To export more than one video, check them and select **Export checked**. Choose **Save next to the originals** to save files with the date of the video, or **Prepare downloads** for individual download links. The run continues after an individual file fails. You can cancel the current run or uncheck the successful clips before trying again.
-5. Finish downloads before closing the launcher. **Clear videos** removes prepared results for the current page. Press Ctrl+C in the launcher to shut it down and remove its session directory.
+5. Finish downloads before closing the launcher. **Clear videos** removes prepared results for the current page. Close the launcher window or press Ctrl+C in it to shut it down and remove its session directory. The next start removes the directory of a launcher that was stopped by force.
 
 ### Live preview
 

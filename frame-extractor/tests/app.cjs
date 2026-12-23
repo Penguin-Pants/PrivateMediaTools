@@ -523,6 +523,39 @@ async function main() {
       });
     }
 
+    await test("pictures inside the metadata of the movie do not go into the frames", {}, async (page) => {
+      const box = (type, ...parts) => {
+        const body = Buffer.concat(parts), head = Buffer.alloc(8);
+        head.writeUInt32BE(body.length + 8); head.write(type, 4, "latin1");
+        return Buffer.concat([head, body]);
+      };
+      const picture = path.join(tmp, "face.jpg");
+      ffmpeg("-f", "lavfi", "-i", "testsrc=s=64x48", "-frames:v", "1", picture);
+      const face = fs.readFileSync(picture), png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(200)]);
+      const mark = Buffer.from("this text stays"), secret = "SECRETFACE".repeat(5);
+      const hdlr = box("hdlr", Buffer.alloc(8), Buffer.from("mdirappl"), Buffer.alloc(9));
+      const value = (kind, bytes) => box("data", Buffer.from([0, 0, 0, kind, 0, 0, 0, 0]), bytes);
+      const xmp = Buffer.from(`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">` +
+        `<rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="4"><xmp:Thumbnails>${secret}</xmp:Thumbnails></rdf:Description></rdf:RDF></x:xmpmeta>`);
+      const udta = box("udta", box("thmb", face), box("CNTH", box("CNDA", Buffer.alloc(4), face)), box("mark", mark), box("XMP_", xmp),
+        box("meta", Buffer.alloc(4), hdlr, box("ilst", box("covr", value(13, face)), box("\u00a9nam", value(1, Buffer.from("My title"))), box("odd1", value(0, png)))));
+      const source = path.join(tmp, "pictures-source.mp4"), file = path.join(tmp, "pictures.mp4");
+      ffmpeg("-i", small, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-map_metadata", "-1", "-fflags", "+bitexact", source);
+      const movie = fs.readFileSync(source), at = movie.lastIndexOf("moov") - 4, size = movie.readUInt32BE(at);
+      assert.equal(at + size, movie.length);   // the header is last, so that no position in the file changes
+      movie.writeUInt32BE(size + udta.length, at);
+      fs.writeFileSync(file, Buffer.concat([movie, udta]));
+
+      const { tags } = await extract(page, file, "jpeg");
+      const [tag] = tags, header = gunzipSync(Buffer.from(tag["XMP-movie:Header"], "base64"));
+      for (const bytes of [face.subarray(0, 40), face.subarray(-40), png, Buffer.from(secret)]) assert.ok(!header.includes(bytes));
+      for (const bytes of [mark, Buffer.from("My title"), Buffer.from('xmp:Rating="4"')]) assert.ok(header.includes(bytes), String(bytes));
+      const all = JSON.stringify(tag);
+      assert.ok(!all.includes("base64:/9j/") && !all.includes("base64:iVBOR") && !all.includes(secret));
+      assert.equal(tag["XMP-xmp:Rating"], 4);
+      assert.ok(tag["XMP-movie:Tags"].includes("\u00a9nam=My title"));
+    });
+
     await test("the dates of the frames follow the time in the movie", {}, async (page) => {
       const file = path.join(tmp, "late.mp4");
       ffmpeg("-i", slow, "-vf", "scale=320:-2", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", file);

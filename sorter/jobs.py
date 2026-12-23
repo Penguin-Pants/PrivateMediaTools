@@ -11,6 +11,7 @@ import secrets
 import shutil
 from pathlib import Path
 
+import dates
 from jobfile import FORMAT, VERSION, JobError, free_name, new_item, read_job, update_job, write_json
 
 FOLDERS = ("originals", "edited", "covered", "share")
@@ -20,7 +21,6 @@ SYSTEM_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
 MOVIE_ATOMS = {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"}
 CHUNK = 4 * 1024 * 1024
 SPARE_SPACE = 200 * 1024 * 1024
-EPOCH_AS_FILETIME = 116_444_736_000_000_000  # 1970-01-01 in 100 ns units since 1601-01-01
 
 
 class Cancelled(Exception):
@@ -126,35 +126,7 @@ def scan(sources, root):
 
 def set_times(path, st):
     """Copy the file dates. Windows also gets the creation date."""
-    set_dates(path, st.st_mtime_ns, getattr(st, "st_birthtime_ns", st.st_ctime_ns), st.st_atime_ns)
-
-
-def set_dates(path, modified, created, accessed=None):
-    """Set the file dates in ns. Only Windows has a creation date that a program can set."""
-    os.utime(path, ns=(accessed or modified, modified))
-    if os.name != "nt":
-        return
-    import ctypes
-    from ctypes import wintypes
-
-    ticks = created // 100 + EPOCH_AS_FILETIME
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateFileW.restype = wintypes.HANDLE
-    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-    stamp = ctypes.POINTER(wintypes.FILETIME)
-    kernel32.SetFileTime.argtypes = [wintypes.HANDLE, stamp, stamp, stamp]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    # FILE_WRITE_ATTRIBUTES, share all, OPEN_EXISTING
-    handle = kernel32.CreateFileW(str(path), 0x100, 0x7, None, 3, 0, None)
-    if handle in (None, wintypes.HANDLE(-1).value):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        value = wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)
-        if not kernel32.SetFileTime(handle, ctypes.byref(value), None, None):
-            raise ctypes.WinError(ctypes.get_last_error())
-    finally:
-        kernel32.CloseHandle(handle)
+    dates.set_dates(path, dates.created_ns(st), st.st_atime_ns, st.st_mtime_ns)
 
 
 def copy_verified(source, target, step=lambda count: None):

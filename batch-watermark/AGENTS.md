@@ -17,6 +17,6 @@ Add project constraints, architecture, commands and decisions here. This entry p
 - Start point is batch-watermark.pyw. The server is watermark_server.py, folders and jobs are in batch.py, and one photo is in watermark.py.
 - Never write to a source photo. A copy changes only the pixels under the logo and the small previews. All other metadata stays.
 - `place()` in watermark.py and in the page are the same rule. Change both.
-- Do not edit `jobfile.py` or `design/` here. They are copies. See `../scripts/sync-design.py`.
+- Do not edit `jobfile.py`, `dates.py`, `dialogs.py` or `design/` here. They are copies. See `../scripts/sync-design.py`.
 - No network access. The page rasterizes SVG logos, so no SVG package is necessary.
 - Record product decisions in docs/decision-log.md.

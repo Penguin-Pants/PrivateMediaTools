@@ -83,7 +83,7 @@ Face data is a list of 128 numbers for each example, not a picture. In a job it 
 - On supported HEIC grids the tool re-encodes only tiles touched by a box. Untouched tiles keep their original compressed bytes. Pixels elsewhere in an edited tile can change slightly. For single-image HEICs and unsupported layouts the tool re-encodes the full image. It aims for a similar file size. Exact sizes vary.
 - Copies keep EXIF including Date taken and GPS location. Anyone who gets a copy can see where it was taken. HEIC orientation is normalized for upright display.
 - Date modified uses Date taken. Windows and macOS also set Date created. Linux cannot set creation time. If Date taken is missing the tool uses the original file dates where supported.
-- Previews that could show the face are replaced or removed: the EXIF thumbnail is pixelated, and previews in camera maker notes, XMP, Photoshop data and JFIF headers are blanked.
+- Previews that could show the face are replaced or removed: the EXIF thumbnail is pixelated, and previews in camera maker notes, XMP, Photoshop data and JFIF headers are blanked. A thumbnail of the movie in a frame from Frame Extractor is blanked too.
 - HDR gain maps and depth maps are not copied, because they show faces. Copies show as normal (SDR) photos.
 - Palette or 16-bit PNG, animated PNG, CMYK JPEG and HEIC over 8 bits are refused with a message. No copy is written.
 

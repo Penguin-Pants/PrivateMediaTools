@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import dialogs
 import jobfile
 from jobfile import JobError
 
@@ -241,40 +242,8 @@ def main(argv=None):
     if not args.no_browser:
         webbrowser.open(srv.address)
 
-    def idle():
-        # The results are saved after each file, so an open check can stop.
-        return time.monotonic() - srv.last_ping > args.idle_exit
-
-    if args.folder:
-        while not idle():
-            time.sleep(0.1)
-    else:
-        import tkinter
-        from tkinter import filedialog
-
-        root = tkinter.Tk()
-        root.withdraw()
-
-        def poll():
-            try:
-                answer = requests.get_nowait()
-            except queue.Empty:
-                pass
-            else:
-                found = ""
-                try:
-                    root.attributes("-topmost", True)
-                    found = filedialog.askdirectory(title="Choose a folder with finished files", mustexist=True, parent=root)
-                finally:
-                    srv.last_ping = time.monotonic()  # the page waits while the dialog is open
-                    answer.put(found)
-            if idle():
-                root.destroy()
-                return
-            root.after(100, poll)
-
-        root.after(100, poll)
-        root.mainloop()
+    # The results are saved after each file, so an open check can stop.
+    dialogs.serve(srv, args.idle_exit, lambda: False, "Choose a folder with finished files", None if args.folder else requests)
     srv.checker.close()
     srv.shutdown()
     srv.server_close()

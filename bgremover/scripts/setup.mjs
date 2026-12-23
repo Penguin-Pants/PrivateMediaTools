@@ -4,14 +4,17 @@
 // Downloads the model to models/ from one fixed revision and checks the
 // SHA-256 of every file. A file that does not match is not installed. It is
 // safe to run again: files that are already correct are kept.
+//
+// "node scripts/setup.mjs --check" changes nothing. It ends with exit code 1 if the setup is
+// necessary: after an interrupted setup, a damaged file or an update of BGremover.
 
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { MODEL_FILES, MODEL_ID, MODEL_REVISION, MODELS_DIR } from "../lib/model.mjs";
 
 const STALL_TIMEOUT_MS = 60_000;
@@ -63,7 +66,32 @@ export async function installFile(url, dest, sha256) {
   }
 }
 
+// npm writes node_modules/.package-lock.json as the last step of an installation.
+export async function packagesAreInstalled(folder) {
+  let wanted, installed;
+  try {
+    [wanted, installed] = await Promise.all(["package-lock.json", "node_modules/.package-lock.json"]
+      .map(async (file) => JSON.parse(await readFile(path.join(folder, file), "utf8")).packages));
+  } catch {
+    return false;
+  }
+  const names = Object.keys(wanted).filter((name) => name);
+  // Packages for other systems are optional and not installed.
+  return names.every((name) => (installed[name] ? installed[name].version === wanted[name].version : wanted[name].optional))
+    && Object.keys(installed).every((name) => wanted[name]);
+}
+
+export async function modelIsInstalled(folder = path.join(MODELS_DIR, MODEL_ID)) {
+  const found = await Promise.all(MODEL_FILES.map(async ({ file, sha256 }) => (await hashFile(path.join(folder, file))) === sha256));
+  return found.every(Boolean);
+}
+
 async function main() {
+  if (process.argv.includes("--check")) {
+    const root = fileURLToPath(new URL("../", import.meta.url));
+    process.exitCode = (await packagesAreInstalled(root)) && (await modelIsInstalled()) ? 0 : 1;
+    return;
+  }
   for (const { file, sha256 } of MODEL_FILES) {
     console.log(`${file}: checking or downloading`);
     const url = `https://huggingface.co/${MODEL_ID}/resolve/${MODEL_REVISION}/${file}`;

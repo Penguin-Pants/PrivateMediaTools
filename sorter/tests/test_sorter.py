@@ -120,10 +120,18 @@ class Groups(Case):
 
 
 class Dates(Case):
-    def test_exif_offset_and_part_of_a_second(self):
-        self.assertEqual(analysis.parse_exif_date("2026:06:01 12:00:00", "+02:00", "25"), 1780308000.25)
-        for bad in (None, "", "0000:00:00 00:00:00", "2026:13:01 12:00:00"):
-            self.assertIsNone(analysis.parse_exif_date(bad, None, None))
+    def test_photo_date_from_exif_and_from_xmp(self):
+        photo = self.photos / "date.jpg"
+        exif = analysis.Image.Exif()
+        exif.get_ifd(0x8769).update({0x9003: "2026:06:01 12:00:00", 0x9011: "+02:00", 0x9291: "25"})
+        xmp = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><a exif:DateTimeOriginal="2026-06-02T12:00:00+02:00"/></x:xmpmeta>'
+        picture = analysis.Image.new("RGB", (20, 20))
+        picture.save(photo, exif=exif, xmp=xmp)
+        self.assertEqual(analysis.photo_date(photo), 1780308000.25)
+        picture.save(photo, xmp=xmp)
+        self.assertEqual(analysis.photo_date(photo), 1780308000 + 86400)
+        picture.save(photo)
+        self.assertIsNone(analysis.photo_date(photo))
 
     def test_video_dates(self):
         def box(kind, data):

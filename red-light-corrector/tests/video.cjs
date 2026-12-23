@@ -278,6 +278,22 @@ async function test() {
     await page.locator('#videos button').first().click();
     await ready();
     assert.equal(await page.locator('#video-title').textContent(), 'red.mp4');
+    // The same while the browser loads the preview file. The page must not stay busy.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const asked = new Promise((resolve) => {
+      void page.route(/\/original$/, async (route) => {
+        resolve();
+        await held;
+        await route.continue().catch(() => {});
+      }, { times: 1 });
+    });
+    await page.locator('#videos button').nth(1).click();
+    await asked;
+    await page.locator('#videos button').first().click();
+    await ready();
+    assert.equal(await page.getByRole('button', { name: 'Export checked' }).isEnabled(), true);
+    release();
     await slider.fill('-0.25');
     assert.equal(await page.locator('#video-scope').inputValue(), 'clip');
     assert.equal(await pressed('Custom'), 'true');
@@ -595,6 +611,37 @@ async function test() {
     } finally {
       await asking.stop();
     }
+
+    // A server removes the folders of servers that are gone, and never the folder of one that runs.
+    const gone = await new Promise((resolve) => {
+      const child = execFile(process.execPath, ['-e', '']);
+      child.once('exit', () => resolve(child.pid));
+    });
+    const old = join(work, 'red-light-video-AbC123');
+    const recent = join(work, 'red-light-video-DeF456');
+    const other = join(work, 'red-light-video-notes');
+    for (const folder of [join(work, `red-light-video-${gone}-AbC123`), old, recent, other]) {
+      await mkdir(folder);
+      await writeFile(join(folder, 'input.mp4'), 'x');
+    }
+    await utimes(old, 1600000000, 1600000000);
+    const cleaning = await startVideoServer({ assetsRoot, tempRoot: work, ffmpeg: 'no-ffmpeg' });
+    const left = await readdir(work);
+    assert.equal(left.filter((name) => name.startsWith(`red-light-video-${process.pid}-`)).length, 2);
+    assert.deepEqual(left.filter((name) => !name.includes(`-${process.pid}-`)).sort(), ['red-light-video-DeF456', 'red-light-video-notes']);
+    await cleaning.stop();
+    await rm(recent, { recursive: true });
+    await rm(other, { recursive: true });
+
+    // Windows sends SIGHUP when the user closes the window. A test can only send it from inside the process.
+    const temp = join(root, 'temp');
+    await mkdir(temp);
+    const hangUp = 'const t = setInterval(() => { if (process.listenerCount("SIGHUP")) { clearInterval(t); process.emit("SIGHUP"); } }, 50);';
+    const { stdout } = await exec(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(hangUp), join(assetsRoot, 'launch.mjs')], {
+      env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp, RLC_VIDEO_PORT: '18790' }, timeout: 30000,
+    });
+    assert.match(stdout, /Open http/);
+    assert.deepEqual(await readdir(temp), []);
 
     assert.deepEqual(await readFile(source), body);
     assert.deepEqual(requests, []);

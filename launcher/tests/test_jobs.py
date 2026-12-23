@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dates  # noqa: E402
 import jobfile  # noqa: E402
 import jobs  # noqa: E402
 
@@ -91,7 +92,7 @@ class CreateTests(Case):
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CreateFileW.restype = wintypes.HANDLE
         handle = wintypes.HANDLE(kernel32.CreateFileW(str(photo), 0x100, 7, None, 3, 0, None))
-        stamp = 1_500_000_000 * 10_000_000 + jobs.EPOCH_AS_FILETIME
+        stamp = 1_500_000_000 * 10_000_000 + dates.EPOCH_AS_FILETIME
         value = wintypes.FILETIME(stamp & 0xFFFFFFFF, stamp >> 32)
         self.assertTrue(kernel32.SetFileTime(handle, ctypes.byref(value), None, None))
         kernel32.CloseHandle(handle)

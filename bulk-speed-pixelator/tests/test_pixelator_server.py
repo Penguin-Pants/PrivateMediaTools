@@ -2,13 +2,16 @@
 
 Run: .venv/bin/python -m unittest tests.test_pixelator_server -v
 """
+import base64
 import datetime
+import gzip
 import hashlib
 import http.client
 import importlib.util
 import io
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -32,7 +35,9 @@ import numpy  # noqa: E402
 import piexif  # noqa: E402
 import pillow_heif  # noqa: E402
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
+from PIL.PngImagePlugin import PngInfo  # noqa: E402
 
+import dates
 import face_detection
 import heic_grid
 import jobfile
@@ -384,7 +389,7 @@ class ServerCoreTest(unittest.TestCase):
             area = (708, 0, 768, 60)
             self.assertLess(luminance_std(b, area), luminance_std(a, area) / 2)
             numpy.testing.assert_array_equal(numpy.asarray(a)[512:], numpy.asarray(b)[512:])
-        taken = ps.date_taken_ns(src)
+        taken = dates.taken_ns(src)
         self.assertIsNotNone(taken)
         self.assertEqual(self.calls[-1][1:], (taken, taken, taken))
 
@@ -489,6 +494,50 @@ class ServerCoreTest(unittest.TestCase):
         self.assertNotIn(b"xap:Thumbnails", out)
         self.assertIn(b'xap:Rating="5"', out)
 
+    def movie_xmp(self, attribute=False):
+        """The XMP of a frame that Frame Extractor saved before it left out the pictures of the movie."""
+        def box(kind, body):
+            return struct.pack(">I", len(body) + 8) + kind + body
+        self.header = box(b"moov", box(b"udta", box(b"thmb", fx.TINY_JPEG) + box(b"note", b"keep me")))
+        packed = base64.b64encode(gzip.compress(self.header))
+        cover, sound = (base64.b64encode(b) for b in (fx.TINY_JPEG, b"\x01\x02keep"))
+        ns = b'xmlns:movie="https://github.com/Penguin-Pants/PrivateMediaTools/ns/movie/1.0/"'
+        start = b'<rdf:Description ' + ns + (b' movie:Header="' + packed + b'">' if attribute else b'><movie:Header>' + packed + b'</movie:Header>')
+        return (start + b'<movie:Tags><rdf:Bag><rdf:li>covr=base64:' + cover + b'</rdf:li><rdf:li>odd=base64:' + sound
+                + b'</rdf:li></rdf:Bag></movie:Tags></rdf:Description>')
+
+    def check_movie_xmp(self, xmp):
+        header = gzip.decompress(base64.b64decode(re.search(rb'movie:Header(?:="|>)([^"<]+)', xmp)[1]))
+        self.assertEqual(len(header), len(self.header))
+        self.assertEqual(header, self.header.replace(fx.TINY_JPEG, bytes(len(fx.TINY_JPEG))))
+        self.assertNotIn(base64.b64encode(fx.TINY_JPEG), xmp)
+        self.assertIn(b"odd=base64:" + base64.b64encode(b"\x01\x02keep"), xmp)
+
+    def test_movie_thumbnail_in_a_frame_removed(self):
+        for attribute in (False, True):
+            with self.subTest(attribute=attribute):
+                self.check_movie_xmp(ps.strip_xmp_thumbnails(self.movie_xmp(attribute)))
+        for name in ("frame.jpg", "frame.png"):
+            with self.subTest(name=name):
+                info = PngInfo()
+                xmp = self.movie_xmp()
+                info.add_itxt("XML:com.adobe.xmp", xmp.decode())
+                options = {"xmp": xmp} if name.endswith("jpg") else {"pnginfo": info}
+                Image.effect_noise((200, 200), 50).convert("RGB").save(self.folder / name, **options)
+                out = self.save(name, [{"x": 10, "y": 10, "w": 100, "h": 100, "n": 12, "shape": "rect"}])
+                self.check_movie_xmp(out.read_bytes())
+
+    def test_movie_header_without_pictures_is_unchanged(self):
+        clean = self.movie_xmp().replace(base64.b64encode(gzip.compress(self.header)), base64.b64encode(gzip.compress(b"plain")))
+        clean = clean.replace(base64.b64encode(fx.TINY_JPEG), b"AAAA")
+        self.assertEqual(ps.strip_xmp_thumbnails(clean), clean)
+
+    def test_unreadable_movie_header_removed(self):
+        xmp = self.movie_xmp()
+        packed = re.search(rb"<movie:Header>([^<]+)", xmp)[1]
+        out = ps.strip_xmp_thumbnails(xmp.replace(packed, packed[:-24]))
+        self.assertIn(b"<movie:Header></movie:Header>", out)
+
     def test_xmp_default_namespace(self):
         xmp = (b'<rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="5">'
                b'<Thumbnails xmlns="http://ns.adobe.com/xap/1.0/"><rdf:Alt><rdf:li>FACE</rdf:li></rdf:Alt></Thumbnails>'
@@ -537,7 +586,7 @@ class ServerCoreTest(unittest.TestCase):
         self.assertEqual((self.out / "IMG_2.jpg").stat().st_mtime_ns, src.stat().st_mtime_ns)
         self.save("IMG_2.jpg", box)
         st = src.stat()
-        self.assertEqual(self.calls[-1][1:], (ps.created_ns(st), st.st_atime_ns, st.st_mtime_ns))
+        self.assertEqual(self.calls[-1][1:], (dates.created_ns(st), st.st_atime_ns, st.st_mtime_ns))
 
     def test_dates_from_date_taken(self):
         box = [{"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}]
@@ -552,35 +601,20 @@ class ServerCoreTest(unittest.TestCase):
 
     def test_heic_filesystem_date_taken(self):
         src = self.folder / "phone.HEIC"
-        taken = ps.date_taken_ns(src)
+        taken = dates.taken_ns(src)
         ps.save_copy(self.folder, src.name, [FACE_BOX])
         st = (self.out / src.name).stat()
         self.assertEqual(st.st_mtime_ns, taken)
         if os.name == "nt" or sys.platform == "darwin":
-            self.assertEqual(ps.created_ns(st), taken)
+            self.assertEqual(dates.created_ns(st), taken)
 
-    def test_macos_birth_time_arguments(self):
-        with mock.patch("ctypes.CDLL") as libc, mock.patch("os.utime") as utime:
-            setter = libc.return_value.setattrlist
-            setter.return_value = 0
-            ps.set_macos_times("photo", 12345678901, 2, 3)
-            utime.assert_called_once_with("photo", ns=(2, 3))
-            setter.assert_called_once_with(b"photo", struct.pack("=HH5I", 5, 0, 512, 0, 0, 0, 0),
-                                           struct.pack("=qq", 12, 345678901), 16, 0)
-
-    def test_date_taken_parsing(self):
-        utc = datetime.timezone.utc
-        self.assertEqual(ps.parse_date_taken("2024:05:06 07:08:09", "-05:30", "25"),
-                         int(datetime.datetime(2024, 5, 6, 12, 38, 9, tzinfo=utc).timestamp()) * 10**9 + 250_000_000)
-        for bad in ("", "0000:00:00 00:00:00", "    :  :     :  :  ", "2024:13:40 99:00:00", "garbage"):
-            self.assertIsNone(ps.parse_date_taken(bad, None, None))
-        local = int(datetime.datetime(2024, 5, 6, 7, 8, 9).timestamp()) * 10**9
-        for bad_offset in ("bad", "+24:00", "-99:99", "+05:60"):
-            self.assertEqual(ps.parse_date_taken("2024:05:06 07:08:09", bad_offset, None), local)
-
-    def test_filetime_conversion(self):
-        self.assertEqual(ps.to_filetime(0), 116_444_736_000_000_000)
-        self.assertEqual(ps.to_filetime(1_000_000_000), 116_444_736_010_000_000)
+    def test_dates_from_xmp(self):
+        # Another program can write the date in XMP only. All tools read it (D-030).
+        src = self.folder / "xmp.jpg"
+        fx.noise(80, 80, numpy.random.default_rng(5)).save(
+            src, xmp=b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><a exif:DateTimeOriginal="2024-05-06T07:08:09+02:00"/></x:xmpmeta>')
+        self.save("xmp.jpg", [{"x": 5, "y": 5, "w": 20, "h": 20, "n": 3, "shape": "rect"}])
+        self.assertEqual(self.calls[-1][1:], (1714972089 * 10**9,) * 3)
 
 
 PRIVATE = {"x": 5, "y": 5, "w": 40, "h": 40, "n": 12, "shape": "rect"}
@@ -829,7 +863,7 @@ class JobTest(ServerTest):
         self.assertEqual(sorted(p.name for p in (self.folder / "covered").iterdir()), ["a (2).jpg", "a.jpg"])
         copy, original = (self.folder / f / "a.jpg" for f in ("covered", "originals"))
         self.assertNotEqual(sha(copy), sha(original))
-        self.assertEqual(copy.stat().st_mtime_ns, ps.date_taken_ns(original))
+        self.assertEqual(copy.stat().st_mtime_ns, dates.taken_ns(original))
         self.assertEqual(Image.open(copy).getexif().get_ifd(0x8825)[1], "N")
         self.assertTrue(self.start()["opened"]["files"][0]["done"])
 

@@ -191,6 +191,36 @@ async function test() {
     assert.equal(await page.locator('#photos li').count(), 0);
     assert.equal(await selectAll.isDisabled(), true);
     assert.equal(await selectNone.isDisabled(), true);
+    // A job with more than 100 photos: the next group replaces the first one only after a question about adjustments.
+    const jobPage = await context.newPage();
+    const items = Array.from({ length: 101 }, (_, index) => ({ id: 'id' + index, name: 'p' + index + '.png', current: 'originals/p' + index + '.png', modified: 1 }));
+    await jobPage.route('**/api/job/files?*', (route) => route.fulfill({ json: { name: 'Big', items } }));
+    await jobPage.route('**/api/job/file?*', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(images[1], 'base64') }));
+    let answer = false;
+    const questions = [];
+    jobPage.on('dialog', (dialog) => {
+      questions.push(dialog.message());
+      return answer ? dialog.accept() : dialog.dismiss();
+    });
+    await jobPage.goto(address.href + '?job=big');
+    const analyzed = () => jobPage.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'), null, { timeout: 120000 });
+    await analyzed();
+    assert.equal(await jobPage.locator('#photos li').count(), 100);
+    await jobPage.locator('#exposure').fill('0.5');
+    await jobPage.getByRole('button', { name: 'Apply adjustments' }).click();
+    await jobPage.locator('#job-next').click();
+    await jobPage.getByRole('button', { name: 'Clear photos' }).click();
+    assert.equal(questions.length, 2);
+    assert.match(questions[0], /not exported yet/);
+    assert.equal(await jobPage.locator('#photos li').count(), 100, 'No keeps the photos');
+    answer = true;
+    await jobPage.locator('#job-next').click();
+    await jobPage.waitForFunction(() => document.querySelectorAll('#photos li').length === 1);
+    await analyzed();
+    await jobPage.getByRole('button', { name: 'Clear photos' }).click();
+    assert.equal(questions.length, 3, 'no question without adjustments');
+    await jobPage.close();
+
     assert.deepEqual(attempted, []);
     assert.deepEqual(errors, []);
     await context.close();

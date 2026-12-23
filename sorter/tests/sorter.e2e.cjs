@@ -18,7 +18,7 @@ async function main() {
   const items = () => Object.fromEntries(JSON.parse(fs.readFileSync(path.join(job, "job.json"), "utf8")).items
     .map((i) => [path.basename(i.current), i.sorted ? (i.selected ? "keep" : "reject") : "open"]));
   const browser = await chromium.launch();
-  let server;
+  let server, url;
   const open = async (jobFolder) => {
     server?.kill();
     const env = { ...process.env };
@@ -26,7 +26,7 @@ async function main() {
     if (jobFolder) env.PRIVATE_MEDIA_JOB = jobFolder;
     server = spawn(PYTHON, ["-u", "sorter_server.py", "--no-browser", "--pick", source, "--choices-dir", path.join(dir, "store")],
       { cwd: ROOT, env, stdio: ["ignore", "pipe", "inherit"] });
-    const url = await new Promise((resolve, reject) => {
+    url = await new Promise((resolve, reject) => {
       let text = "";   // the line can arrive in more than one part
       server.stdout.on("data", (data) => { text += data; const line = /(http:\S+)\s/.exec(text); if (line) resolve(line[1]); });
       server.on("exit", (code) => reject(new Error(`server stopped: ${code}`)));
@@ -128,6 +128,14 @@ async function main() {
 
     // ---------- A folder without a job ----------
     page = await open();
+    // The start screen also tells the server that the page is open. If not, the tool stops after 5 minutes.
+    const waiting = await page.context().newPage();
+    await waiting.clock.install();
+    await waiting.goto(url);
+    const ping = waiting.waitForResponse(/\/api\/ping$/);
+    await waiting.clock.runFor(21000);
+    assert.equal((await ping).status(), 200);
+    await waiting.close();
     await page.getByRole("button", { name: "Open folder" }).click();
     await at(page, "IMG_2.jpg");
     // Two status requests at the same time must not add the same files again.

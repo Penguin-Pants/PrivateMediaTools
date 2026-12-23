@@ -1,14 +1,13 @@
-"""File dates of a copy: the date taken, or else the dates of the source file.
+"""File dates of a copy: the date taken (EXIF, then XMP), or else the dates of the source file.
 
-The rules are those of the other tools. See D-020 of Bulk Speed Pixelator.
+The copies in the tools are exact. After a change, run: python3 scripts/sync-design.py
+Only the Python standard library at import, because the launcher has no Pillow.
 """
 import datetime
 import os
 import re
 import struct
 import sys
-
-from PIL import Image
 
 EPOCH_AS_FILETIME = 116_444_736_000_000_000  # 1970-01-01 in 100 ns units since 1601-01-01
 
@@ -34,7 +33,9 @@ def parse(value, offset=None, fraction=None):
 
 
 def taken_ns(path):
-    """Return the date taken from EXIF, then from XMP, or None."""
+    """Return the date taken in ns from EXIF, then from XMP, or None. HEIC needs pillow_heif.register_heif_opener()."""
+    from PIL import Image
+
     try:
         with Image.open(path) as im:
             ifd, xmp = im.getexif().get_ifd(0x8769), im.info.get("xmp") or b""
@@ -73,6 +74,7 @@ def for_copy(path):
 
 
 def set_dates(path, created, accessed, modified):
+    """Set the file dates in ns. Linux has no way to set the creation date."""
     os.utime(path, ns=(accessed, modified))
     if created is None:
         return

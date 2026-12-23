@@ -116,6 +116,7 @@ async function main() {
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await page.getByText(`${photos + 1} rejected`).waitFor();
     assert.equal(await files.inputValue(), "Garden party", "the choice stays while the page is open");
+    assert(await page.getByRole("alert").getByText("Choose the program").isVisible(), "a refresh keeps the error");
     fs.writeFileSync(jobPath, jobText);
     await button("Open Frame Extractor").click();
     await page.getByText("Frame Extractor is starting with the job Garden party.").waitFor();

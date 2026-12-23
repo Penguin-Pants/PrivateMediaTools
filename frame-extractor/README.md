@@ -63,7 +63,7 @@ The container (`.mp4`, `.mov`, `.webm`, …) barely matters — the **codec insi
 When a file won't decode, the tool **parses the file and tells you the exact codec** (e.g. "Detected codec: HEVC / H.265 (hvc1)") instead of failing silently, and offers the universal decoder.
 
 ## Metadata
-Each saved frame gets all metadata of the movie. JPEG, PNG and WebP work the same way.
+Each saved frame gets all metadata of the movie, but not the pictures inside it. JPEG, PNG and WebP work the same way.
 
 | In the movie | In the frame |
 |---|---|
@@ -77,6 +77,7 @@ Each saved frame gets all metadata of the movie. JPEG, PNG and WebP work the sam
 - The date of a frame is the date of the movie plus the time of the frame, with milliseconds. A frame at 0:10 is dated 10 seconds later, so programs can sort the frames by date. The `movie:` date fields keep the original dates of the movie.
 - If the movie has only a UTC date, the frame has that UTC date with the time zone `+00:00`.
 - The frame has no rotation tag, because the picture is already upright.
+- Thumbnails and cover pictures inside the movie metadata are filled with zeros. They would show a face that you cover in the frame later. The movie file does not change.
 - The sample index of the movie (the positions of the pictures and sound in the file) is not copied. It has no meaning in an image.
 - The frame name starts with the movie name. Files in the ZIP have the file date of the movie plus the time of the frame. A ZIP keeps file dates in steps of 2 seconds, so frames that are close together can have the same file date. The dates in the images are exact. A single download gets the date of the download, because a web page cannot set a file date.
 - WebM, MKV and AVI tags are read with the included decoder. Subtitles, cover pictures and attached files in these types are not copied, and the page shows a message.

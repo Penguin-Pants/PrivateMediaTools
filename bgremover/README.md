@@ -12,7 +12,7 @@ BGremover has two parts:
 
 Requires [Node.js](https://nodejs.org) 20.15 or later. Setup is the only step that needs a network connection. It downloads a model file of about 224 MB.
 
-**Windows:** double-click `Start BGremover.cmd`. The first start does the setup. Later starts only open the app.
+**Windows:** double-click `Start BGremover.cmd`. The first start does the setup. Later starts only open the app, unless an update or an interrupted setup makes the setup necessary again.
 
 **All systems:**
 
@@ -86,7 +86,7 @@ node bin/bgremover.mjs photo.jpg
 node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 ```
 
-- `bgremover <image...>` writes `<name>-no-bg.png` in a new folder `bgremover` next to each input file.
+- `bgremover <image...>` writes `<name>-no-bg.png` in a new folder `bgremover` next to each input file. It never replaces a file. If the name is in use, it adds a number, for example `photo-no-bg (2).png`.
 - `--bg <color>` fills the background with a solid colour (name or hex) instead of alpha.
 - `--out <dir>` writes all output files to this folder instead.
 

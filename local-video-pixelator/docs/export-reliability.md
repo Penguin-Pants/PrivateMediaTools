@@ -53,7 +53,7 @@ No timing tolerance or check bypass was added.
 
 ### Manual release checks still required
 
-On a Windows machine, back up the existing installation, overlay the update and
+On a Windows machine, install the full build in a new folder and
 open the same original after restarting the app. Check the restored edits,
 selected faces and block size. Export and review the first and last seconds and
 the points where faces enter or leave. Compare the output audio timing, rotation,
