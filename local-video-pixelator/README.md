@@ -52,19 +52,28 @@ For installation without internet, prepare the installers and a wheel directory 
 .\.venv\Scripts\python.exe app.py
 ```
 
-The launcher opens the browser at `local-video-pixelator-index.html`. If the editor does not open, check that Chrome or Edge is enabled and restart Pixelator. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job it exits and discards the session report. Closing the browser alone does not stop a job.
+The launcher opens the browser at `local-video-pixelator-index.html`. If the editor does not open, check that Chrome or Edge is enabled and restart Pixelator. The server binds to 127.0.0.1 on a random port and checks the origin and session key. After five minutes without activity outside a running job or scan queue it exits and discards the session report. Closing the browser alone does not stop a job.
 
 On Linux, use a graphical session with Tk, FFmpeg 7.1+, ExifTool and the OpenCV runtime libraries installed. Create the environment with `python3.12 -m venv .venv`, run `source .venv/bin/activate`, then `python -m pip install -r requirements.txt`. Launch with `python app.py`.
 
 ## Review and export
 
-1. Click **Open video** and choose one MP4 or MOV. Only that file is scanned. Keep it in place during the session.
+1. Click **Open video** and choose one MP4 or MOV. Pixelator scans it and opens it. Choose more than one file to scan them all first, see [Scan several videos](#scan-several-videos). Only the chosen files are scanned. Keep them in place during the session.
 2. Review the timeline. Use the frame buttons for precise edits. Playback is a silent JPEG preview and can run slower than real time. HDR colors in the preview are approximate.
 3. **Face tracks** shows every face with its image, number, color and both times. Every new face track starts enabled. Clear the checkbox to expose that track. Click **Start** to show the first covered frame. Click **End** to review the first frame after coverage stops, or the final frame when coverage reaches the end. Click a face or its numbered lane under the seek bar to highlight both without moving the video. To cover a miss, choose **Add box** and drag over the face. For a one-frame correction, leave the box in place or click **Undo box** to remove it. To follow a missed face, draw a snug box, set **Track through frame** to the last frame you want included and click **Track forward**. Preview the result and use **Undo tracked box** to restore the seed. Tracking may stop early if the subject disappears. The most recent box becomes a padded face track you can toggle. Choose **Hide images** to remove the face images from the screen and from memory. They come from the original video on this device and are never saved.
 4. Adjust **Smallest block** in source pixels. Larger faces get larger blocks automatically, with at most 12 blocks along the longest side of a box (about 8 across the face). Click **Export video**. With no enabled boxes, the app copies the file byte for byte. Cancel discards unfinished output.
 5. Find the result in the original video's `pixelated/` subfolder with the same filename. Existing outputs are never replaced. Review metadata differences before opening another video.
 
 **With a job:** select a job in the [launcher](../launcher/README.md) and open Pixelator there. Select the video in the list next to the job name. The copy goes in the `covered` folder of the job. A second export replaces the first one. With no enabled boxes, Pixelator marks the video as checked and makes no copy.
+
+### Scan several videos
+
+1. Choose more than one file in the **Open video** window. For a job, click **Scan … videos** next to the video list. This adds all videos of the job that are not checked yet.
+2. Pixelator scans the videos one after another. The bottom of the window shows the progress.
+3. Choose a video with the text **ready to review** in the list at the top left. It opens without a new scan. You can review and export it while the other videos scan. A video with the text **waiting** also opens. Pixelator then scans it first and holds the queue.
+4. **Stop scanning** keeps the finished scans. Click **Scan … videos** to continue. If a scan failed, choose the video in the list to see the reason.
+
+Pixelator keeps the result of each finished scan on this device, also after you close it. The same video does not scan again, unless the face detection changed in an update. Leave the Pixelator page open during a long queue. Without an open page, Pixelator closes five minutes after the last scan, but the finished scans stay.
 
 Each lane shows where a face is covered, including predicted boxes between sightings. Amber marks on a lane indicate uncertainty for enabled tracks. Use **Next problem** to select the face and see the face number, reason and frame range. Warnings describe the underlying estimate and can remain after a manual correction. Check the preview and the exported file. An entirely missed face may have no warning.
 
@@ -104,10 +113,12 @@ movie on this device to resume after scanning. Pixelator also saves automaticall
 after edits and before export. The saved project includes face boxes,
 selections, tracking corrections, block size and timeline position under
 `%LOCALAPPDATA%\Pixelator\Projects` on Windows or `~/.local/share/Pixelator/Projects`
-on Linux. The file contents identify the movie. Identical copies share the same
+on Linux. The result of each finished scan is in the same folder: frame times, face
+positions and warnings, without names, tags or images. The file contents identify the movie. Identical copies share the same
 project. These local files contain sensitive tracking positions. They stay until
-you choose **Delete saved edits** or remove the Projects directory with the app
-closed. Deleting a snapshot keeps the current session open. The next edit or
+you choose **Delete saved data** or remove the Projects directory with the app
+closed. **Delete saved data** removes the scan and the edits of the open video, so
+that video scans again next time. Deleting a snapshot keeps the current session open. The next edit or
 export saves a new snapshot. A failed save leaves the in-memory edits available.
 
 Complex exports first test the copied tracks with a blank picture. Pixelator

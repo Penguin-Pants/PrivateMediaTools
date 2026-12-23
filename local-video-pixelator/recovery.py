@@ -1,12 +1,17 @@
 """Private per-user snapshots. No file names, frames, sound or file metadata."""
 
+import gzip
 import hashlib
 import json
 import os
 import tempfile
+import zlib
 from pathlib import Path
 
 from pydantic import BaseModel, Field
+
+import quicktime
+from tracking import fingerprint
 
 Box = tuple[float, float, float, float]
 
@@ -18,26 +23,43 @@ class Issue(BaseModel):
     reason: str
 
 
-class Snapshot(BaseModel):
+def check_box(i, box, count):
+    x, y, w, h = box
+    if not (0 <= i < count and 0 <= x < x + w <= 1.00001 and 0 <= y < y + h <= 1.00001):
+        raise ValueError("Invalid saved box")
+
+
+class Tracks(BaseModel):
     tracks: list[dict[int, Box]]
+    issues: list[Issue]
+
+    def validate_tracks(self, count):
+        for t in self.tracks:
+            if not t:
+                raise ValueError("Empty saved track")
+            for i, b in t.items():
+                check_box(i, b, count)
+        for r in self.issues:
+            if not (0 <= r.track < len(self.tracks) and 0 <= r.start <= r.end < count):
+                raise ValueError("Invalid saved issue")
+
+
+class Scan(Tracks):
+    """The result of a scan before any edit."""
+
+    detector: str
+    pts: list[int] = Field(min_length=1)
+
+
+class Snapshot(Tracks):
     manual: dict[int, list[Box]]
     disabled: set[int]
     corrections: list[tuple[int, Box]]
-    issues: list[Issue]
     frame: int = Field(ge=0)
     block: int = Field(ge=4, le=128)
     count: int
 
     def validate_bounds(self, count):
-        def check(i, box):
-            x, y, w, h = box
-            if not (
-                0 <= i < count
-                and 0 <= x < x + w <= 1.00001
-                and 0 <= y < y + h <= 1.00001
-            ):
-                raise ValueError("Invalid saved box")
-
         if (
             self.count != count
             or self.frame >= count
@@ -45,27 +67,22 @@ class Snapshot(BaseModel):
             or not self.disabled.issubset(range(len(self.tracks)))
         ):
             raise ValueError("Invalid saved timeline")
-        for t in self.tracks:
-            if not t:
-                raise ValueError("Empty saved track")
-            for i, b in t.items():
-                check(i, b)
+        self.validate_tracks(count)
         for i, boxes in self.manual.items():
             for b in boxes:
-                check(i, b)
+                check_box(i, b, count)
         for i, b in self.corrections:
-            check(i, b)
-        for r in self.issues:
-            if not (0 <= r.track < len(self.tracks) and 0 <= r.start <= r.end < count):
-                raise ValueError("Invalid saved issue")
+            check_box(i, b, count)
 
 
-def load(c, stop):
+def identify(c, stop):
+    """Find the saved files of this video by its content."""
     root = (
         Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
         / "Pixelator"
         / "Projects"
     )
+    c.stamp = c.signature()
     h = hashlib.sha256()
     with c.path.open("rb") as f:
         while chunk := f.read(1024**2):
@@ -74,6 +91,40 @@ def load(c, stop):
     if c.signature() != c.stamp:
         raise ValueError("Original changed during scan")
     c.project = root / (h.hexdigest() + ".json")
+
+
+def load_scan(c, stop):
+    """Use the kept scan of this video. Returns False if a new scan is necessary."""
+    try:
+        data = gzip.decompress(c.project.with_suffix(".scan").read_bytes())
+        saved = Scan.model_validate_json(data)
+        saved.validate_tracks(len(saved.pts))
+    except (OSError, EOFError, zlib.error, ValueError):
+        return False  # No scan, or a damaged one. The next scan replaces it.
+    if saved.detector != fingerprint():
+        return False
+    c.inspect(stop)
+    c.timeline = quicktime.timeline(c.path, stop)
+    c.pts, c.tracks = saved.pts, saved.tracks
+    c.issues = [r.model_dump() for r in saved.issues]
+    c.changed()
+    c.scanned = True
+    c.status = "Ready"
+    return True
+
+
+def save_scan(c):
+    data = Scan(detector=fingerprint(), pts=c.pts, tracks=c.tracks, issues=c.issues)
+    data.validate_tracks(len(c.pts))
+    atomic(
+        c.project.with_suffix(".scan"),
+        gzip.compress(data.model_dump_json().encode(), 1),
+    )
+    c.scanned = True
+
+
+def load(c):
+    """Restore the saved edits."""
     try:
         if not c.project.exists():
             return
@@ -135,6 +186,7 @@ def save(c, frame, block, position_only=False):
 def delete(c):
     if c.project:
         c.project.with_suffix(".position").unlink(missing_ok=True)
+        c.project.with_suffix(".scan").unlink(missing_ok=True)
         c.project.unlink(missing_ok=True)
-        c.saved = False
+        c.saved = c.scanned = False
         c.save_error = ""

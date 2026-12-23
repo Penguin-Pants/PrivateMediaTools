@@ -30,6 +30,7 @@ Invoke-PortableTests 'test_gpu_export.py'
 Invoke-PortableTests 'test_export_clock.py'
 Invoke-PortableTests 'test_recovery.py'
 Invoke-PortableTests 'test_job.py'
+Invoke-PortableTests 'test_scan_queue.py'
 
 $launcher = Start-Process '.\Local Video Pixelator.exe' -PassThru
 try {

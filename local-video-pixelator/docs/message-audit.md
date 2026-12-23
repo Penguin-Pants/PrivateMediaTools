@@ -4,7 +4,7 @@
 
 The baseline is `3f90d22`. Each row describes a visible state or a guarded path investigated during review. Braces represent variable values. The shared severity scale describes the impact of unclear or unsafe wording. Low covers routine labels, Medium covers limited disruption and High covers failures that could mislead someone about privacy, lost edits or export fidelity. No Critical exposure was established. Identical current and proposed text indicates a retained label.
 
-**236 states.** 216 verified and 20 blocked. Verification applies to the message at the boundary named in the row. A synthetic fault exercises the real handling path but does not establish that a specific device produces the fault. The CSV lists the test or the reason a check is blocked. Line numbers refer to the audited source.
+**245 states.** 225 verified and 20 blocked. Verification applies to the message at the boundary named in the row. A synthetic fault exercises the real handling path but does not establish that a specific device produces the fault. The CSV lists the test or the reason a check is blocked. Line numbers refer to the audited source.
 
 ## Scope
 

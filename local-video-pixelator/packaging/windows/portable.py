@@ -24,7 +24,8 @@ def main():
 
     def choose():
         launcher = ROOT / "Local Video Pixelator.exe"
-        return app.run(app.check_picker, str(launcher), "--pick").decode("utf-16-le")
+        paths = app.run(app.check_picker, str(launcher), "--pick").decode("utf-16-le")
+        return [path for path in paths.split("\n") if path]
 
     def ready(url):
         ctypes.windll.user32.PostMessageW(ctypes.c_void_p(int(sys.argv[1])), 0x10, 0, 0)
