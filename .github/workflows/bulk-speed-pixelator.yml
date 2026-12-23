@@ -36,7 +36,7 @@ jobs:
         if: steps.passed.outputs.cache-hit != 'true'
       - name: Unit tests with the Python of the runner
         if: steps.passed.outputs.cache-hit != 'true'
-        run: python -W ignore -m unittest tests.test_pixelator_server
+        run: python -W ignore -m unittest tests.test_pixelator_server tests.test_people
       - name: Page tests
         if: steps.passed.outputs.cache-hit != 'true'
         shell: bash
@@ -48,6 +48,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/page/node_modules"
           node tests/resume.e2e.cjs
           node tests/pixelator.e2e.cjs
+          node tests/people.e2e.cjs
       - name: Remember that these files passed
         if: steps.passed.outputs.cache-hit != 'true'
         shell: bash

@@ -69,6 +69,8 @@ async function main() {
     await page.mouse.move(r.x + x1 / 320 * r.width, r.y + y1 / 260 * r.height, { steps: 4 });
     await page.mouse.up();
   };
+  const FACE = [160, 130, 160, 130];   // a click in the middle of the drawn face
+  const cover = (page) => drag(page, ...FACE);
   const list = (page) => page.evaluate(() => boxes());
   const stored = (page) => page.waitForFunction(() => !S.pending.size);
   const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name) }); };
@@ -81,11 +83,13 @@ async function main() {
     await shot(page, "1-start.png");
     await page.click("#openBtn");
     await ready(page, "1 / 3");
+    await cover(page);
     await page.keyboard.press("ArrowRight");
     await ready(page, "2 / 3");
+    await cover(page);
     await drag(page, 10, 200, 60, 250);
     const before = await list(page);
-    check(before.length === 2, "photo 2 has a suggested box and a drawn box");
+    check(before.length === 2, "photo 2 has a clicked face and a drawn box");
     await stored(page);
     await page.context().close();
 
@@ -94,6 +98,7 @@ async function main() {
     await ready(page, "2 / 3");
     check(JSON.stringify(await list(page)) === JSON.stringify(before), "after a restart photo 2 opens with the same boxes");
     check((await page.textContent("#resumed")).includes("photo 2 of 3") && await page.isVisible("#resumed"), "a note says where the work continues");
+    check(await page.evaluate(() => S.found.get(current().id).length === 1 && openFaces().length === 0), "the covered face has no second outline");
     await shot(page, "2-continued.png");
 
     // 2. Cleared boxes stay cleared, and an unwritten change blocks nothing.
@@ -107,7 +112,7 @@ async function main() {
     await ready(page, "3 / 3");
     await page.keyboard.press("ArrowLeft");
     await ready(page, "2 / 3");
-    check((await list(page)).length === 0, "cleared suggestions stay cleared after a restart");
+    check((await list(page)).length === 0, "cleared boxes stay cleared after a restart");
 
     // 3. The boxes cannot be stored: the user sees it, and closing the tab warns.
     await page.route("**/api/boxes*", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"disk full"}' }));
@@ -159,19 +164,21 @@ async function main() {
     page = await open(["--pick", folder], job);
     await ready(page, "1 / 3");
     check(await page.textContent("#folder") === "Job: Garden party", "the job opens without a click");
+    await cover(page);
     await shot(page, "3-job.png");
     await page.keyboard.press("ArrowRight");
     await ready(page, "2 / 3");
     let [one] = items();
     check(one.status === "covered" && one.covered === "covered/IMG_1.jpg" && one.boxes.length === 1 &&
       fs.existsSync(path.join(job, "covered/IMG_1.jpg")), "Right Arrow covers the item in the job");
-    await page.keyboard.press("Escape");
+    check((await list(page)).length === 0, "in a job no face is covered at the start");
     await page.keyboard.press("ArrowRight");
     await ready(page, "3 / 3");
     check(items()[1].status === "clear" && items()[1].boxes.length === 0, "a photo without boxes is marked clear");
 
     // 5. A photo whose copy failed must not become clear.
     await page.route("**/api/save*", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"not supported"}' }));
+    await cover(page);
     await page.keyboard.press("ArrowRight");
     await page.waitForSelector("#error", { state: "visible" });
     await page.keyboard.press("Escape");
@@ -193,6 +200,20 @@ async function main() {
     await ready(page, "1 / 3");
     check((await list(page)).length === 2, "the job continues at the changed photo with its boxes");
     check(JSON.stringify(fs.readdirSync(path.join(job, "originals")).sort()) === JSON.stringify(names), "nothing is added to originals");
+    await page.context().close();
+
+    // Final Check sends photo 1 back: its finds are outlines, and the boxes do not change.
+    const data = JSON.parse(fs.readFileSync(path.join(job, "job.json"), "utf8"));
+    data.items[0].boxes = [];
+    data.items[0].check = { file: data.items[0].covered, stamp: "x", width: 320, height: 260, sent: true,
+      faces: [{ box: [0.4, 0.35, 0.2, 0.3], covered: false }, { box: [0.02, 0.75, 0.1, 0.15], covered: false }] };
+    fs.writeFileSync(path.join(job, "job.json"), JSON.stringify(data));
+    page = await open(["--pick", folder], job);
+    await ready(page, "1 / 3");
+    check((await list(page)).length === 0 && await page.evaluate(() => openFaces().length) === 2,
+      "a photo that was sent back has outlines for both finds, one for each face, and no box");
+    await drag(page, 22, 214, 22, 214);
+    check((await list(page)).length === 1, "a click covers a face that only Final Check found");
     await page.context().close();
 
     // 7. A job that cannot open says why.
