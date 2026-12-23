@@ -15,7 +15,7 @@ Usage:
 
 Options:
   --bg <color>   Fill the background with a solid color (name or hex) instead of alpha.
-  --out <dir>    Write output files here instead of next to each input.
+  --out <dir>    Write output files here instead of in the folder "bgremover" next to each input.
   -h, --help     Show this help.
 
 Examples:
@@ -57,7 +57,8 @@ function parseArgs(argv) {
 }
 
 function outputPathFor(inputPath, outDir) {
-  const dir = outDir ?? path.dirname(inputPath);
+  // The default is a new subfolder next to each input, so a result never mixes with the originals.
+  const dir = outDir ?? path.join(path.dirname(inputPath), "bgremover");
   const base = path.basename(inputPath, path.extname(inputPath));
   return path.join(dir, `${base}-no-bg.png`);
 }
@@ -137,6 +138,7 @@ async function main() {
     try {
       const { mtimeMs, birthtimeMs } = await stat(input);
       const { png, taken } = await removeBackground(await readFile(input), bgColor);
+      await mkdir(path.dirname(outPath), { recursive: true });
       await writeFile(outPath, png);
       await setDates(outPath, taken ?? mtimeMs, taken ?? birthtimeMs);
       const seconds = ((performance.now() - start) / 1000).toFixed(1);

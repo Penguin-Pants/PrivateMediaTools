@@ -35,7 +35,12 @@ export async function requireModel() {
 
 export function loadModel() {
   segmenterPromise ??= withTimeout(
-    pipeline("background-removal", MODEL_ID, { device: "cpu", dtype: "fp32" }),
+    pipeline("background-removal", MODEL_ID, {
+      device: "cpu",
+      dtype: "fp32",
+      // Gives the memory back after each photo. With the arena, the local server keeps several GB, and more after the second photo.
+      session_options: { enableCpuMemArena: false },
+    }),
     MODEL_LOAD_TIMEOUT_MS,
     "loading model",
   ).catch((err) => {

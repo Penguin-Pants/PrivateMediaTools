@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # The tests use the processor only. Without this, npm downloads files for NVIDIA cards from another server.
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   windows-dates:
     name: File dates on Windows
@@ -66,7 +70,18 @@ jobs:
       - name: Download and verify the real model
         run: npm run setup
 
+      # The machine for a private repository has 8 GB of memory. The real model and the browser need more.
+      - name: Add swap space
+        run: |
+          sudo fallocate -l 8G /swapfile-bgremover
+          sudo chmod 600 /swapfile-bgremover
+          sudo mkswap /swapfile-bgremover
+          sudo swapon /swapfile-bgremover
+          free -m
+
       - name: Test with the real model
         env:
           BGREMOVER_REAL_MODEL: '1'
-        run: npm test
+        run: |
+          while sleep 5; do free -m | awk '/Mem|Swap/ {printf "%s %s of %s MB used  ", $1, $3, $2} END {print ""}'; done &
+          npm test

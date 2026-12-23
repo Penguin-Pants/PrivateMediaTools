@@ -19,7 +19,7 @@ Open `dist/red-light-corrector/index.html` in Chrome on Windows 11. You can copy
 1. Prepare the app as above. Install a full [Windows FFmpeg build](https://ffmpeg.org/download.html#build-windows) with `ffmpeg`, `ffprobe`, libx264, zscale and tonemap. Put both executables on PATH, or set `RLC_FFMPEG_PATH` and `RLC_FFPROBE_PATH` to their full paths before launching.
 2. In the packaged app folder, run `node launch.mjs`. Open the printed local address in Chrome. Use the **Photos** and **Video** tabs to switch modes. The photo app still opens directly from its HTML file.
 3. Drop MOV or MP4 clips onto the Video page. Pick a representative clip, set a start time and select **Preview 8 seconds**. Compare the original color and corrected versions. Tune the **Shared preset** once, or select **This video** to make an override.
-4. Check the clips to export. Choose **Save to the output folder** to save files with the date of the video, or **Prepare downloads** for individual download links. The run continues after an individual file fails. You can cancel the current run or uncheck the successful clips before trying again.
+4. Check the clips to export. Choose **Save next to the originals** to save files with the date of the video, or **Prepare downloads** for individual download links. The run continues after an individual file fails. You can cancel the current run or uncheck the successful clips before trying again.
 5. Finish downloads before closing the launcher. **Clear videos** removes prepared results for the current page. Press Ctrl+C in the launcher to shut it down and remove its session directory.
 
 The launcher listens only on `127.0.0.1`, on port 18749 by default. Set `RLC_VIDEO_PORT` if that port is in use. Photo preferences saved through the launcher belong to that address. Photo preferences saved from the HTML file belong to its file location. The launcher reads the browser-selected file into a local temporary directory, removes the temporary input after processing and keeps prepared files there until cleared or the launcher closes. A forced process kill can leave a `red-light-video-*` directory in the system temporary folder. No files are sent off the computer.
@@ -53,12 +53,12 @@ A saved file gets the date when the photo or video was taken. If the source has 
 | How you save | File date |
 | --- | --- |
 | **Save to folder** in the app that `node launch.mjs` starts | Capture date. On Windows, "Date created" is also set |
-| **Save to the output folder** for videos | Capture date. On Windows, "Date created" is also set |
+| **Save next to the originals** for videos | Capture date. On Windows, "Date created" is also set |
 | **Export ZIP** | Capture date, after you extract the files |
 | **Save to folder** in the app opened from `index.html` | Export date |
 | **Prepare downloads** for videos | Download date |
 
-The launcher saves in the `Red Light Corrector` folder of your user folder. Set `RLC_OUTPUT_DIR` to use a different folder. It never replaces a file. It adds a number to the name if the name is in use.
+The app that `node launch.mjs` starts saves in a new folder `redlightcorrector`, next to the originals. A web page cannot see the folder of the originals, so before the first save a folder window opens and you choose the folder that holds them. The app checks that the folder holds the file (name, size and date). It keeps the choice until you use a file from another folder, and then it asks again. The app saves nothing in a folder that you did not choose. Set `RLC_OUTPUT_DIR` to use one fixed folder with no window and no subfolder. It never replaces a file. It adds a number to the name if the name is in use.
 
 ## Photo privacy and limits
 

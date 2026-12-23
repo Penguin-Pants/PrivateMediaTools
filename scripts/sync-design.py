@@ -37,7 +37,9 @@ FILES = {
     "final-check/jobfile.py": "job-format/jobfile.py",
     "batch-watermark/jobfile.py": "job-format/jobfile.py",
     "bgremover/lib/jobfile.mjs": "job-format/jobfile.mjs",
+    "bgremover/lib/savefolder.mjs": "job-format/savefolder.mjs",
     "red-light-corrector/video/jobfile.mjs": "job-format/jobfile.mjs",
+    "red-light-corrector/video/savefolder.mjs": "job-format/savefolder.mjs",
 }
 START = "/* design/theme.css: start */\n"
 END = "/* design/theme.css: end */"
