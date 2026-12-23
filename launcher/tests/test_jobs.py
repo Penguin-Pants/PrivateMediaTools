@@ -230,7 +230,7 @@ class JobFileTests(Case):
         (self.root / "Not a job").mkdir()
         found = {j["folder"]: j for j in jobs.list_jobs(self.root)}
         self.assertEqual(set(found), {"Party", "Damaged", "List", "Newer"})
-        self.assertEqual((found["Party"]["photos"], found["Party"]["checked"]), (1, 0))
+        self.assertEqual([found["Party"][k] for k in ("photos", "checked", "approved")], [1, 0, 0])
         self.assertEqual(found["Party"]["rejected"], 0)
         jobs.update_job(self.folder, lambda job: job["items"][0].update(selected=False))
         party = next(j for j in jobs.list_jobs(self.root) if j["folder"] == "Party")

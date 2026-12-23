@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FOLDERS = [
     "local-video-pixelator/design",
     "bulk-speed-pixelator/design",
+    "final-check/design",
+    "batch-watermark/design",
     "bgremover/web/design",
     "red-light-corrector/design",
     "sorter/design",
@@ -32,6 +34,8 @@ FILES = {
     "bulk-speed-pixelator/jobfile.py": "job-format/jobfile.py",
     "sorter/jobfile.py": "job-format/jobfile.py",
     "sorter/jobs.py": "launcher/jobs.py",
+    "final-check/jobfile.py": "job-format/jobfile.py",
+    "batch-watermark/jobfile.py": "job-format/jobfile.py",
     "bgremover/lib/jobfile.mjs": "job-format/jobfile.mjs",
     "red-light-corrector/video/jobfile.mjs": "job-format/jobfile.mjs",
 }

@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#151019">
+<link rel="icon" href="data:,">
+<title>Batch Watermark</title>
+<link rel="stylesheet" href="design/theme.css">
+<style>
+  body { min-height: 100vh; display: grid; grid-template-columns: 380px minmax(0, 1fr); }
+  .side { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); max-height: 100vh; overflow-y: auto; border-right: 1px solid var(--ui-border); }
+  .side h1 { font-size: 1.75rem; }
+  .panel { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+  .panel h2 { font-size: 1.25rem; }
+  fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+  legend { padding: 0 0 var(--space-2); font-size: 0.9375rem; font-weight: 600; line-height: 1.4; }
+  .row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  /* A checked pattern shows the transparent parts of a light or dark logo. */
+  #logoView { width: 88px; height: 56px; object-fit: contain; padding: 4px; border: 1px solid var(--ui-border); border-radius: var(--radius-sm);
+    background: repeating-conic-gradient(var(--ui-surface-raised) 0 25%, var(--ui-disabled-text) 0 50%) 0 0 / 16px 16px; }
+  .drop { outline: 2px dashed var(--ui-focus); outline-offset: -6px; }
+  .placing { display: grid; grid-template-columns: auto 1fr; gap: var(--space-4); align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; }
+  .grid label { position: relative; margin: 0; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer;
+    background: var(--ui-surface-inset); border: 1px solid var(--ui-control-border); border-radius: var(--radius-sm); }
+  .grid input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .grid span { width: 12px; height: 12px; border-radius: 3px; border: 2px solid var(--ui-control-border); }
+  .grid label:hover { background: var(--ui-surface-raised); }
+  .grid label:has(:checked) { background: var(--ui-selected-bg); border-color: var(--ui-selected-text); }
+  .grid label:has(:checked) span { width: 20px; height: 20px; background: var(--ui-primary); border-color: transparent; }
+  .grid label:has(:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+  .slider label { display: flex; justify-content: space-between; margin: 0; }
+  output { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ui-text-muted); }
+  /* The browser draws a white track next to magenta. Draw a dark one. */
+  input[type=range] { appearance: none; display: block; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; background: var(--ui-control-border); border-radius: 9999px; }
+  input[type=range]::-moz-range-track { height: 6px; background: var(--ui-control-border); border-radius: 9999px; }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -7px; background: var(--ui-primary); border-radius: 50%; }
+  input[type=range]::-moz-range-thumb { width: 20px; height: 20px; background: var(--ui-primary); border: 0; border-radius: 50%; }
+  fieldset:disabled { opacity: 0.6; }
+  fieldset:disabled * { cursor: not-allowed; }
+  main { display: flex; flex-direction: column; min-width: 0; height: 100vh; position: sticky; top: 0; }
+  #bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); background: var(--ui-surface); border-bottom: 1px solid var(--ui-border); min-height: 61px; }
+  #name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #count { color: var(--ui-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #stage { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; overflow: hidden; background: var(--ui-surface-inset); }
+  canvas { display: block; touch-action: none; }
+  #stageText { position: absolute; max-width: 44ch; padding: var(--space-4); text-align: center; color: var(--ui-text-muted); }
+  #hint { padding: var(--space-2) var(--space-4); background: var(--ui-surface); border-top: 1px solid var(--ui-border); }
+  ul { margin: var(--space-2) 0 0; padding-left: var(--space-4); font-size: 0.875rem; max-height: 200px; overflow-y: auto; overflow-wrap: anywhere; }
+  #run { width: 100%; }
+  @media (max-width: 860px) {
+    body { grid-template-columns: minmax(0, 1fr); }
+    main { order: -1; height: 60vh; position: static; }
+    .side { max-height: none; border-right: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="side">
+  <h1>Batch Watermark</h1>
+  <div id="error" class="note danger" role="alert" hidden></div>
+  <div id="warning" class="note warning" role="status" hidden></div>
+
+  <section class="panel" id="logoPanel" aria-labelledby="logoTitle">
+    <h2 id="logoTitle">1. Logo</h2>
+    <div class="row">
+      <img id="logoView" alt="Your logo" hidden>
+      <p id="logoName" class="muted grow">Choose a PNG or SVG file, or drop it here.</p>
+    </div>
+    <input type="file" id="logoFile" accept=".png,.svg,image/png,image/svg+xml" hidden>
+    <button type="button" id="logoButton">Choose logo</button>
+  </section>
+
+  <section class="panel" aria-labelledby="photosTitle">
+    <h2 id="photosTitle">2. Photos</h2>
+    <p id="folder" class="muted">JPG, PNG and HEIC photos in one folder. Subfolders are not included.</p>
+    <div id="note" class="note warning" hidden></div>
+    <details id="skipped" hidden><summary></summary><ul></ul></details>
+    <button type="button" id="pick">Choose folder</button>
+  </section>
+
+  <section class="panel" aria-labelledby="placeTitle">
+    <h2 id="placeTitle">3. Position and size</h2>
+    <fieldset id="placing">
+      <div class="placing">
+        <div class="grid" id="grid" role="radiogroup" aria-label="Position"></div>
+        <p class="muted" id="gridText">Choose a position, or drag the logo in the photo.</p>
+      </div>
+      <div class="slider"><label for="size">Size <output id="sizeText"></output></label><input type="range" id="size" min="1" max="100" step="1" aria-describedby="sizeHelp"></div>
+      <div class="slider"><label for="margin">Distance from the edge <output id="marginText"></output></label><input type="range" id="margin" min="0" max="25" step="0.5" aria-describedby="sizeHelp"></div>
+      <div class="slider"><label for="opacity">Opacity <output id="opacityText"></output></label><input type="range" id="opacity" min="5" max="100" step="5"></div>
+      <p class="muted" id="sizeHelp">Size and distance are a percentage of the shorter side of each photo. Portrait and landscape photos get an equal logo.</p>
+    </fieldset>
+  </section>
+
+  <section class="panel" aria-labelledby="runTitle">
+    <h2 id="runTitle">4. Make copies</h2>
+    <p id="runText" class="muted">Choose a logo and photos first.</p>
+    <button type="button" id="run" class="primary" disabled>Add watermark</button>
+    <div id="running" hidden>
+      <progress id="progress" max="1" value="0" aria-labelledby="progressText"></progress>
+      <div class="row" style="margin-top: var(--space-3)"><p id="progressText" class="muted grow"></p><button type="button" id="stop">Stop</button></div>
+    </div>
+    <div id="result" class="note" role="status" hidden></div>
+    <button type="button" id="openOutput" hidden>Open folder with copies</button>
+    <p class="muted">Your photos do not change. Copies keep the file name, date, location and all other metadata. Nothing is uploaded.</p>
+  </section>
+</div>
+
+<main aria-label="Preview">
+  <div id="bar">
+    <div class="grow"><p id="name">No photo open</p></div>
+    <span id="count"></span>
+    <button type="button" id="previous" disabled>Previous</button>
+    <button type="button" id="next" disabled>Next</button>
+  </div>
+  <div id="stage">
+    <canvas id="canvas" width="0" height="0" tabindex="-1" aria-label="Preview of the photo with the logo. Use the arrow keys to move the logo."></canvas>
+    <p id="stageText">The preview shows here after you choose photos.</p>
+  </div>
+  <p id="hint" class="muted">Look at a portrait and a landscape photo before you start. The logo has the same position on each photo.</p>
+</main>
+
+<script>
+"use strict";
+const TOKEN = location.hash.slice(1);
+const $ = (id) => document.getElementById(id);
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+const SLIDERS = ["size", "margin", "opacity"];
+const SVG_SIZE = 3000;   // px, longest side: large enough for a 48 MP photo
+
+const S = {
+  settings: { size: 25, margin: 3, opacity: 70, x: 1, y: 1 },
+  logo: null,              // ImageBitmap
+  logoId: null,            // the server refuses a run if another tab changed the logo
+  folder: null,            // answer of the server
+  index: 0,
+  photo: null,             // { bitmap, width, height } of the photo on screen. The size is that of the full photo.
+  loading: 0,              // guards against an old answer
+  running: false,
+  drag: null,
+};
+
+/* ---------- Server ---------- */
+
+async function call(path, options = {}) {
+  let res;
+  try {
+    res = await fetch("/api/" + path, { method: "POST", ...options, headers: { "X-Watermark-Token": TOKEN } });
+  } catch (_) {
+    throw new Error("The tool is closed. Close this tab and start Batch Watermark again.");
+  }
+  if (!res.ok) throw new Error((await res.json()).error);
+  return res;
+}
+const act = async (action, body = {}) => (await call(action, { body: JSON.stringify(body) })).json();
+
+function note(box, kind, word, text) {   // a word first, so color is not the only sign
+  box.hidden = !text;
+  box.className = `note ${kind}`;
+  const strong = document.createElement("strong");
+  strong.textContent = word + ":";
+  box.replaceChildren(strong, " " + (text || ""));
+}
+function showError(text) {
+  note($("error"), "danger", "Error", text);
+  if (text) $("error").scrollIntoView({ block: "nearest" });
+}
+
+// Run one action. The buttons wait, because dialogs open outside the browser.
+let waiting = false;
+async function attempt(work) {
+  if (waiting || S.running) return;
+  const focused = document.activeElement;
+  waiting = true;
+  showError("");
+  update();
+  try { await work(); } catch (err) { showError(err.message); }
+  waiting = false;
+  update();
+  if (document.activeElement === document.body) focused?.focus({ preventScroll: true });
+}
+
+/* ---------- Logo ---------- */
+
+// Python has no SVG reader without extra programs, so the browser makes a large PNG. It runs no scripts and loads no links.
+async function svgToPng(file) {
+  const bad = new Error("This SVG file cannot be read. Save it again, or use a PNG file.");
+  const doc = new DOMParser().parseFromString(await file.text(), "image/svg+xml"), svg = doc.documentElement;
+  if (svg.localName !== "svg" || !(svg instanceof SVGSVGElement) || doc.querySelector("parsererror")) throw bad;
+  const box = svg.viewBox.baseVal;
+  let width = box?.width, height = box?.height;
+  if (!(width > 0 && height > 0)) {
+    const size = (length, other) => svg.hasAttribute(length) && svg[length].baseVal.unitType !== 2 ? svg[length].baseVal.value : other;
+    [width, height] = [size("width", 300), size("height", 150)];
+    if (!(width > 0 && height > 0)) throw bad;
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  }
+  const scale = SVG_SIZE / Math.max(width, height);
+  width = Math.max(1, Math.round(width * scale));
+  height = Math.max(1, Math.round(height * scale));
+  svg.setAttribute("width", width);
+  svg.setAttribute("height", height);
+  svg.style.removeProperty("width");
+  svg.style.removeProperty("height");
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode().catch(() => { throw bad; });
+    const target = Object.assign(document.createElement("canvas"), { width, height });
+    target.getContext("2d").drawImage(image, 0, 0, width, height);
+    return await new Promise((resolve, reject) => target.toBlob((blob) => blob ? resolve(blob) : reject(bad), "image/png"));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function useLogo(file) {
+  const isSvg = /\.svg$/i.test(file.name) || file.type === "image/svg+xml";
+  const res = await call("logo?name=" + encodeURIComponent(file.name), { body: isSvg ? await svgToPng(file) : file });
+  note($("warning"), "warning", "Note", (await res.json()).warning);
+  await showLogo(file.name);
+}
+
+async function showLogo(name) {
+  const res = await call("logo", { method: "GET" }), blob = await res.blob();
+  const bitmap = await createImageBitmap(blob);
+  S.logo?.close();
+  S.logo = bitmap;
+  S.logoId = res.headers.get("X-Logo-Id");
+  URL.revokeObjectURL($("logoView").src);
+  $("logoView").src = URL.createObjectURL(blob);
+  $("logoView").hidden = false;
+  $("logoName").textContent = name;
+  $("logoButton").textContent = "Choose a different logo";
+  changed();
+}
+
+/* ---------- Photos ---------- */
+
+function opened(folder) {
+  S.folder = folder;
+  S.index = 0;
+  $("folder").textContent = `${folder.title}: ${plural(folder.photos.length, "photo")}`;
+  note($("note"), "warning", "Note", folder.note);
+  $("skipped").hidden = !folder.skipped.length;
+  $("skipped").querySelector("summary").textContent = `${plural(folder.skipped.length, "other file")} without a watermark`;
+  $("skipped").querySelector("ul").replaceChildren(...folder.skipped.slice(0, 200).map((name) =>
+    Object.assign(document.createElement("li"), { textContent: name })));
+  $("pick").textContent = "Choose a different folder";
+  $("result").hidden = $("openOutput").hidden = true;
+  if (!folder.photos.length) showError(`This ${folder.job ? "job" : "folder"} has no JPG, PNG or HEIC photos.`);
+  show(0);
+}
+
+async function show(index) {
+  const token = ++S.loading, photo = S.folder.photos[index];
+  S.index = index;
+  S.photo?.bitmap.close();
+  S.photo = null;
+  $("stageText").hidden = false;
+  $("stageText").textContent = photo ? "Loading" : "There are no photos to show.";
+  update();
+  if (!photo) return;
+  try {
+    const res = await call(`photo?session=${S.folder.session}&id=${encodeURIComponent(photo.id)}`, { method: "GET" });
+    const bitmap = await createImageBitmap(await res.blob());
+    if (token !== S.loading) { bitmap.close(); return; }
+    const [width, height] = res.headers.get("X-Photo-Size").split("x").map(Number);
+    S.photo = { bitmap, width, height };
+    $("stageText").hidden = true;
+  } catch (err) {
+    if (token === S.loading) $("stageText").textContent = err.message;
+  }
+  if (token === S.loading) draw();
+}
+
+/* ---------- Preview ---------- */
+
+// The same rule as place() in watermark.py. A test compares both.
+function place(width, height, logoWidth, logoHeight, s) {
+  const nearest = (value) => Math.floor(value + 0.5), short = Math.min(width, height);
+  const scale = short * s.size / 100 / Math.max(logoWidth, logoHeight), margin = short * s.margin / 100;
+  const w = Math.max(1, nearest(logoWidth * scale)), h = Math.max(1, nearest(logoHeight * scale));
+  const start = (full, part, at) => {
+    const free = full - part - 2 * margin;
+    return nearest(free > 0 ? margin + free * at : (full - part) / 2);
+  };
+  return [start(width, w, s.x), start(height, h, s.y), w, h];
+}
+const logoArea = () => S.photo && S.logo && place(S.photo.width, S.photo.height, S.logo.width, S.logo.height, S.settings);
+
+function draw() {
+  const p = S.photo;
+  if (!p) { canvas.width = canvas.height = 0; canvas.style.width = canvas.style.height = "0"; return; }
+  const stage = $("stage"), scale = Math.min((stage.clientWidth - 24) / p.width, (stage.clientHeight - 24) / p.height);
+  const width = Math.max(1, Math.round(p.width * scale)), height = Math.max(1, Math.round(p.height * scale)), dpr = devicePixelRatio || 1;
+  canvas.style.width = width + "px";
+  canvas.style.height = height + "px";
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(p.bitmap, 0, 0, canvas.width, canvas.height);
+  const area = logoArea();
+  if (!area) return;
+  const k = canvas.width / p.width, box = area.map((v) => v * k);
+  ctx.globalAlpha = S.settings.opacity / 100;
+  ctx.drawImage(S.logo, ...box);
+  ctx.globalAlpha = 1;
+  if (S.drag || document.activeElement === canvas) {   // a light line on a dark one shows on every photo
+    for (const [line, color, dash] of [[4, css("--ui-surface-inset"), []], [2, css("--ui-selected-text"), [6, 4]]]) {
+      ctx.lineWidth = line * dpr;
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dash.map((d) => d * dpr));
+      ctx.strokeRect(...box);
+    }
+  }
+}
+new ResizeObserver(draw).observe($("stage"));
+
+function changed() {
+  for (const key of SLIDERS) {
+    $(key).value = S.settings[key];
+    $(key + "Text").textContent = S.settings[key] + "%";
+  }
+  for (const input of $("grid").querySelectorAll("input")) input.checked = input.value === `${S.settings.x},${S.settings.y}`;
+  draw();
+  update();
+}
+
+function toPhoto(event) {
+  const rect = canvas.getBoundingClientRect();
+  return [(event.clientX - rect.left) / rect.width * S.photo.width, (event.clientY - rect.top) / rect.height * S.photo.height];
+}
+function moveTo(left, top) {
+  const [, , w, h] = logoArea(), margin = Math.min(S.photo.width, S.photo.height) * S.settings.margin / 100;
+  const at = (full, part, start, old) => {
+    const free = full - part - 2 * margin;
+    return free > 0 ? Math.min(1, Math.max(0, (start - margin) / free)) : old;
+  };
+  S.settings.x = at(S.photo.width, w, left, S.settings.x);
+  S.settings.y = at(S.photo.height, h, top, S.settings.y);
+  changed();
+}
+const over = (event) => {
+  const area = logoArea();
+  if (!area || S.running) return null;
+  const [x, y] = toPhoto(event), [left, top, w, h] = area;
+  return x >= left && x <= left + w && y >= top && y <= top + h ? [x - left, y - top] : null;
+};
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button || !(S.drag = over(e))) return;
+  canvas.setPointerCapture(e.pointerId);
+  draw();
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!S.drag) { canvas.style.cursor = over(e) ? "move" : "default"; return; }
+  if (!S.photo) return;
+  const [x, y] = toPhoto(e);
+  moveTo(x - S.drag[0], y - S.drag[1]);
+});
+for (const name of ["pointerup", "pointercancel"]) canvas.addEventListener(name, () => { S.drag = null; draw(); });
+for (const name of ["focus", "blur"]) canvas.addEventListener(name, draw);
+canvas.addEventListener("keydown", (e) => {
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!step || S.running || !logoArea()) return;
+  e.preventDefault();
+  const clamp = (v) => Math.min(1, Math.max(0, Math.round(v * 1000) / 1000)), amount = e.shiftKey ? 0.05 : 0.01;
+  S.settings.x = clamp(S.settings.x + step[0] * amount);
+  S.settings.y = clamp(S.settings.y + step[1] * amount);
+  changed();
+});
+
+/* ---------- Controls ---------- */
+
+["Top left", "Top center", "Top right", "Middle left", "Center", "Middle right", "Bottom left", "Bottom center", "Bottom right"].forEach((name, n) => {
+  const label = document.createElement("label"), input = document.createElement("input");
+  Object.assign(input, { type: "radio", name: "position", value: `${n % 3 / 2},${Math.floor(n / 3) / 2}`, title: name });
+  input.setAttribute("aria-label", name);
+  input.addEventListener("change", () => { [S.settings.x, S.settings.y] = input.value.split(",").map(Number); changed(); });
+  label.append(input, document.createElement("span"));
+  $("grid").append(label);
+});
+for (const key of SLIDERS) $(key).addEventListener("input", () => { S.settings[key] = Number($(key).value); changed(); });
+
+function update() {
+  const wait = waiting || S.running, photos = S.folder?.photos.length || 0, ready = S.logo && photos;
+  $("logoButton").disabled = $("pick").disabled = wait;
+  $("placing").disabled = S.running || !S.logo;
+  $("run").disabled = wait || !ready;
+  $("run").textContent = photos ? `Add watermark to ${plural(photos, "photo")}` : "Add watermark";
+  $("run").hidden = S.running;
+  $("running").hidden = !S.running;
+  const old = S.folder?.existing;
+  $("runText").textContent = !ready ? `Choose ${[!S.logo && "a logo", !photos && "photos"].filter(Boolean).join(" and ")} first.`
+    : `Copies go in the watermarked folder ${S.folder.job ? "of the job" : "next to your photos"}.` + (old ? ` ${plural(old, "earlier copy").replace("copys", "copies")} will be replaced.` : "");
+  $("previous").disabled = !photos || S.index === 0;
+  $("next").disabled = S.index + 1 >= photos;
+  $("name").textContent = photos ? S.folder.photos[S.index].name : "No photo open";
+  $("count").textContent = photos ? `${S.index + 1} of ${photos}` : "";
+  canvas.tabIndex = ready ? 0 : -1;
+}
+
+/* ---------- Run ---------- */
+
+function progress(p) {
+  const done = p.saved + p.failed.length;
+  $("progress").value = p.total ? done / p.total : 0;
+  $("progressText").textContent = `${done.toLocaleString()} of ${p.total.toLocaleString()} photos`;
+}
+
+async function run() {
+  const session = S.folder.session;
+  let p = await act("run", { session, settings: S.settings, logo: S.logoId });
+  note($("warning"), "warning", "Note", p.warning);
+  $("result").hidden = $("openOutput").hidden = true;
+  await follow(p);
+}
+
+async function follow(p) {
+  S.running = true;
+  update();
+  progress(p);
+  $("stop").focus({ preventScroll: true });
+  while (p.state === "running") {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    try {
+      p = await act("progress", { session: S.folder.session });
+    } catch (err) {   // keep the count that is known
+      p = { ...p, state: "failed", error: err.message };
+    }
+    progress(p);
+  }
+  S.running = false;
+  S.folder.existing = Math.max(S.folder.existing, p.saved);
+  const left = p.total - p.saved - p.failed.length, copies = `${plural(p.saved, "photo")} ${p.saved === 1 ? "has" : "have"} a watermarked copy.`;
+  if (p.error) note($("result"), "danger", "Error", `${p.error} ${copies}`);
+  else if (p.full) note($("result"), "danger", "The drive is full", `${copies} ${plural(left + p.failed.length, "photo")} not done. Make free space, then start again.`);
+  else if (p.failed.length) note($("result"), "warning", "Some photos have no copy", copies);
+  else if (p.state === "stopped") note($("result"), "warning", "Stopped", `${copies} ${plural(left, "photo")} not done.`);
+  else note($("result"), "success", "Done", copies);
+  if (p.failed.length) {
+    const list = document.createElement("ul");
+    list.append(...p.failed.map((f) => Object.assign(document.createElement("li"), { textContent: `${f.name}: ${f.reason}` })));
+    $("result").append(list);
+  }
+  $("openOutput").hidden = !p.saved;
+  update();
+  $("result").scrollIntoView({ block: "nearest" });
+}
+
+/* ---------- Start ---------- */
+
+$("logoButton").addEventListener("click", () => $("logoFile").click());
+$("logoFile").addEventListener("change", () => {
+  const file = $("logoFile").files[0];
+  $("logoFile").value = "";   // the same file can be chosen again after a change
+  if (file) attempt(() => useLogo(file));
+});
+// A file that is dropped next to the panel must not replace the page.
+for (const name of ["dragover", "drop"]) window.addEventListener(name, (e) => e.preventDefault());
+$("logoPanel").addEventListener("dragover", () => $("logoPanel").classList.add("drop"));
+$("logoPanel").addEventListener("dragleave", () => $("logoPanel").classList.remove("drop"));
+$("logoPanel").addEventListener("drop", (e) => {
+  $("logoPanel").classList.remove("drop");
+  const file = e.dataTransfer.files[0];
+  if (file) attempt(() => useLogo(file));
+});
+$("pick").addEventListener("click", () => attempt(async () => { const found = await act("pick"); if (found.session) opened(found); }));
+$("previous").addEventListener("click", () => show(S.index - 1));
+$("next").addEventListener("click", () => show(S.index + 1));
+$("run").addEventListener("click", () => attempt(run));
+$("stop").addEventListener("click", () => { $("stop").disabled = true; act("stop", { session: S.folder.session }).catch((err) => showError(err.message)).finally(() => { $("stop").disabled = false; }); });
+$("openOutput").addEventListener("click", () => attempt(() => act("open-output", { session: S.folder.session })));
+window.addEventListener("beforeunload", (e) => { if (S.running) e.preventDefault(); });
+
+changed();
+if (!TOKEN) showError("Start the tool with batch-watermark.pyw.");
+else {
+  setInterval(() => act("ping").catch(() => {}), 20000);
+  attempt(async () => {
+    const start = await act("start");
+    S.settings = start.settings;
+    if (start.logo) await showLogo(start.logo);
+    changed();
+    if (start.opened) opened(start.opened);
+    if (start.error) throw new Error(start.error);
+  });
+}
+</script>
+</body>
+</html>

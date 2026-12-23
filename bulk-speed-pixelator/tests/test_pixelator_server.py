@@ -5,15 +5,18 @@ Run: .venv/bin/python -m unittest tests.test_pixelator_server -v
 import datetime
 import hashlib
 import http.client
+import importlib.util
 import io
 import json
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 import warnings
 from pathlib import Path
 from unittest import mock
@@ -868,6 +871,36 @@ class JobTest(ServerTest):
         plain.mkdir()
         self.server.pick_path = str(plain)
         self.assertEqual(self.open(), {})
+
+
+class StartTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt" or os.environ.get("DISPLAY") and importlib.util.find_spec("tkinter"),
+                         "needs a desktop and tkinter")
+    def test_double_click_opens_the_page_and_stops_without_it(self):
+        """Start the .pyw as a double-click does: pythonw on Windows, no console, no --pick."""
+        with tempfile.TemporaryDirectory() as tmp:
+            script, opened = Path(tmp) / "browser.py", Path(tmp) / "url.txt"
+            script.write_text(f"import sys\nopen({str(opened)!r}, 'w').write(sys.argv[1])\n", encoding="utf-8")
+            python = Path(sys.executable)
+            browser = f'"{python.as_posix()}" "{script.as_posix()}" %s'  # webbrowser starts this in place of a browser
+            program = python.with_name("pythonw.exe") if os.name == "nt" else python
+            tool = subprocess.Popen([str(program), "bulk-speed-pixelator.pyw", "--idle-exit", "5"], cwd=ROOT,
+                                    env={**os.environ, "BROWSER": browser, jobfile.VARIABLE: ""})
+            try:
+                end = time.monotonic() + 60
+                while not (opened.exists() and "#t=" in opened.read_text()):
+                    self.assertIsNone(tool.poll(), "the tool stopped before it opened the page")
+                    self.assertLess(time.monotonic(), end, "the tool did not open the page")
+                    time.sleep(0.1)
+                url = opened.read_text()
+                self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/#t=[0-9a-f]+$")
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                with opener.open(url, timeout=10) as page:
+                    self.assertIn(b"<title>Bulk Speed Pixelator", page.read())
+                self.assertEqual(tool.wait(60), 0)
+            finally:
+                tool.kill()
+                tool.wait()
 
 
 if __name__ == "__main__":

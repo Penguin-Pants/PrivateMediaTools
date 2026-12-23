@@ -1,0 +1,46 @@
+name: Frame Extractor
+on:
+  pull_request:
+    paths: &paths
+      - 'frame-extractor/**'
+      - '.github/workflows/frame-extractor.yml'
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: frame-extractor
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install FFmpeg and ExifTool on Windows
+        if: runner.os == 'Windows'
+        run: |
+          choco install ffmpeg --version 9.1.0 --yes --no-progress
+          choco install exiftool --version 13.59.0 --yes --no-progress
+      - name: Install FFmpeg and ExifTool on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libimage-exiftool-perl
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/page" --no-audit --no-fund --no-package-lock playwright@1.62.1
+          "$RUNNER_TEMP/page/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Page tests
+        run: NODE_PATH="$RUNNER_TEMP/page/node_modules" node tests/app.cjs

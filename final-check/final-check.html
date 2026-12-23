@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#151019">
+<link rel="icon" href="data:,">
+<title>Final Check</title>
+<link rel="stylesheet" href="design/theme.css">
+<style>
+  body { display: flex; flex-direction: column; min-height: 100vh; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-6); padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--ui-border); }
+  header .grow { flex: 1 1 240px; min-width: 0; }
+  main { flex: 1; display: grid; gap: var(--space-6); padding: var(--space-4) var(--space-6) var(--space-6); align-content: start; }
+  .stack { display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .grow { flex: 1 1 160px; min-width: 0; }
+  #start { max-width: var(--reading-max); margin: var(--space-12) auto; }
+  #error { margin: var(--space-4) var(--space-6) 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  kbd { padding: 2px 6px; font: 600 0.8125rem/1 var(--font-mono); border: 1px solid currentColor; border-radius: 4px; }
+
+  #files button { display: block; width: 100%; text-align: left; font-weight: 400; background: transparent; border-color: transparent; border-radius: var(--radius-sm); }
+  #files button:hover { background: var(--ui-surface-raised); }
+  #files button[aria-current=true] { background: var(--ui-selected-bg); border-color: var(--ui-primary); }
+  #files b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  #files small { font-size: 0.875rem; color: var(--ui-text-muted); }
+  small.warning { color: var(--ui-warning) !important; } small.success { color: var(--ui-success) !important; } small.danger { color: var(--ui-danger) !important; }
+
+  #stage { display: grid; place-items: center; min-height: 240px; background: var(--ui-surface-inset); border: 1px solid var(--ui-border); border-radius: var(--radius-md); overflow: auto; }
+  #frame { position: relative; line-height: 0; }
+  #picture, #player { display: block; max-width: 100%; max-height: calc(100vh - 330px); min-height: 200px; }
+  #picture { cursor: zoom-in; }
+  #stage.full { place-items: start; max-height: calc(100vh - 330px); min-height: 320px; }
+  #stage.full #picture { max-width: none; max-height: none; cursor: zoom-out; }
+  /* A light line on a wider dark line shows on every color. */
+  .box { position: absolute; border: 2px solid var(--ui-warning); outline: 2px solid var(--ui-bg); box-shadow: inset 0 0 0 2px var(--ui-bg); pointer-events: none; }
+  .box.covered { border-style: dashed; border-color: var(--ui-text); }
+  .box span { position: absolute; left: -2px; bottom: 100%; padding: 2px 6px; font: 600 0.875rem/1.2 var(--font-body); color: var(--ui-bg); background: var(--ui-warning); }
+  .box.covered span { background: var(--ui-text); }
+  input[type=range] { width: 100%; height: var(--control-height); margin: 0; appearance: none; background: transparent; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--ui-control-border); }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: var(--ui-primary); }
+  .numbers { font-variant-numeric: tabular-nums; }
+
+  .finds { display: grid; gap: var(--space-2); }
+  .finds li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3); align-items: center; }
+  .finds li.wrong img { opacity: 0.35; }
+  .finds button { padding: 0; width: 96px; height: 96px; overflow: hidden; background: var(--ui-surface-inset); }
+  .finds button[aria-pressed=true] { border: 2px solid var(--ui-primary); }
+  .finds img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .finds label { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); margin: 0; font-weight: 400; cursor: pointer; }
+  .finds input { width: 20px; height: 20px; margin: 0; }
+  @media (min-width: 1000px) {
+    main { grid-template-columns: 260px minmax(0, 1fr) 280px; }
+    #list, #side { max-height: calc(100vh - 110px); overflow: auto; }
+    #list, #side { padding: 4px; margin: -4px; }
+  }
+  @media (max-width: 999px) { #list ul { max-height: 220px; overflow: auto; } #view { order: -1; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Final Check</h1>
+  <p id="title" class="muted grow numbers"></p>
+  <button type="button" id="undo" hidden>Undo <kbd>U</kbd></button>
+  <button type="button" class="open">Open folder</button>
+</header>
+<div id="error" class="note danger" role="alert" hidden></div>
+
+<section id="start" class="stack" hidden>
+  <h2>Check finished files for visible faces</h2>
+  <p>A second face detector examines each finished photo and video. It shows every face that it still finds. Then you approve the file or send it back.</p>
+  <p class="note warning"><strong>Warning:</strong> The detector can miss a face. A clean result is not proof. Look at each file before you share it.</p>
+  <p class="muted">For a job, open Final Check from the launcher. Without a job, choose a folder with finished files. Nothing leaves this computer.</p>
+  <div><button type="button" class="open primary">Open folder</button></div>
+</section>
+
+<main id="main" hidden>
+  <nav id="list" aria-label="Files"><ul id="files"></ul></nav>
+  <section id="view" class="stack" aria-labelledby="name">
+    <h2 id="name"></h2>
+    <div id="message" class="note" role="status"></div>
+    <div id="stage"><div id="frame"><img id="picture" alt=""><video id="player" controls hidden></video><div id="boxes"></div></div></div>
+    <div id="time" class="row" hidden>
+      <button type="button" id="play">Play video</button>
+      <input id="seek" class="grow" type="range" min="0" step="0.1" aria-label="Position in the video">
+      <span id="clock" class="numbers"></span>
+    </div>
+    <div class="row" id="actions">
+      <button type="button" id="approve" class="primary">Approve <kbd>A</kbd></button>
+      <button type="button" id="back">Send back <kbd>S</kbd></button>
+      <button type="button" id="zoom" aria-pressed="false">Full size <kbd>F</kbd></button>
+    </div>
+  </section>
+  <aside id="side" class="stack" aria-label="Faces">
+    <div id="visible" class="stack"></div>
+    <details id="covered" hidden><summary></summary>
+      <p class="muted">The detector still sees a face under the blocks. For a stronger cover, use larger blocks.</p>
+      <ul class="finds"></ul></details>
+    <div id="depth" class="stack" hidden><p class="muted"></p><button type="button" id="every">Check every picture</button></div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+const TOKEN = location.hash.slice(1);
+const $ = (id) => document.getElementById(id);
+let state = null, item = null, busy = false, gone = false;
+let at = 0, face = null, wrong = new Set(), drawn = "", session = null;
+
+function make(tag, text, props = {}) {
+  const node = Object.assign(document.createElement(tag), props);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+const visible = (check) => check.faces.filter((f) => !f.covered).length + (check.more || 0);
+const address = (path, values) => `/${path}?${new URLSearchParams({ token: TOKEN, id: item.id, v: item.stamp || "", ...values })}`;
+
+function note(box, kind, word, text) {
+  box.className = `note ${kind}`;
+  box.replaceChildren(make("strong", word + ":"), " " + text);
+}
+function showError(text) {
+  $("error").hidden = !text;
+  if (text) note($("error"), "danger", "Error", text);
+}
+
+async function call(action, body = {}) {
+  let res;
+  try {
+    res = await fetch("/api/" + action, { method: "POST", headers: { "X-Final-Check-Token": TOKEN }, body: JSON.stringify(body) });
+  } catch (_) {
+    gone = true;
+    throw new Error("Final Check is closed. Close this tab and open it again.");
+  }
+  if (gone) { gone = false; showError(""); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+async function act(action, body, next = false) {
+  if (busy) return;
+  busy = true;
+  const id = item?.id;
+  showError("");
+  buttons();
+  try {
+    const data = await call(action, body);
+    render(data);
+    if (next) select(after(id)); else if (action === "undo") select(body.show);
+  } catch (err) { showError(err.message); }
+  finally { busy = false; buttons(); }
+}
+
+// Go to the next file that needs a decision. Stay if there is none.
+function after(id) {
+  const list = state.items, from = list.findIndex((i) => i.id === id);
+  const order = [...list.slice(from + 1), ...list.slice(0, from)];
+  return (order.find((i) => i.state === "checked") || order.find((i) => i.state === "waiting") || list[from])?.id;
+}
+
+function label(i) {
+  if (i.part !== null) return ["", `Checking${i.kind === "video" ? ` ${Math.floor(i.part * 100)}%` : ""}`];
+  if (i.state === "approved") return ["success", "Approved"];
+  if (i.state === "sent") return ["", "Sent back"];
+  if (i.state === "new") return ["", "Faces not covered yet"];
+  if (i.state === "failed") return ["danger", "Could not be checked"];
+  if (i.state === "waiting") return ["", "Waiting"];
+  const n = visible(i.check);
+  return n ? ["warning", plural(n, "visible face")] : ["", "No visible face found"];
+}
+
+function render(data) {
+  state = data;
+  $("start").hidden = data.open;
+  $("main").hidden = !data.open;
+  $("undo").hidden = !data.undo;
+  if (!data.open) return;
+  if (session !== data.session) { session = data.session; item = null; drawn = ""; }
+  const count = (s) => data.items.filter((i) => i.state === s).length;
+  $("title").textContent = `${data.job ? "Job" : "Folder"}: ${data.title} · ` + (data.job
+    ? `${count("approved")} of ${data.items.length} approved` + (count("sent") ? ` · ${count("sent")} sent back` : "")
+    : plural(data.items.length, "file"));
+  const list = $("files");
+  while (list.children.length > data.items.length) list.lastChild.remove();
+  data.items.forEach((i, n) => {
+    let row = list.children[n];
+    if (!row) {
+      row = make("li");
+      const button = make("button", undefined, { type: "button", onclick: () => select(button.dataset.id) });
+      button.append(make("b"), make("small"));
+      row.append(button);
+      list.append(row);
+    }
+    const button = row.firstChild, [kind, text] = label(i);
+    button.dataset.id = i.id;
+    if (button.children[0].textContent !== i.name) button.children[0].textContent = i.name;
+    if (button.children[1].textContent !== text) button.children[1].textContent = text;
+    button.children[1].className = kind;
+  });
+  const kept = data.items.find((i) => i.id === item?.id);
+  if (!kept) select((data.items.find((i) => i.state === "checked") || data.items[0])?.id);
+  else { item = kept; draw(); }
+}
+
+function select(id) {
+  const found = state.items.find((i) => i.id === id);
+  if (found && found.id !== item?.id) {
+    item = found; at = 0; face = null; wrong = new Set(); drawn = "";
+    $("stage").classList.remove("full");
+  }
+  draw();
+  const move = $("files").contains(document.activeElement);
+  for (const button of $("files").querySelectorAll("button")) {
+    const here = button.dataset.id === item?.id;
+    button.setAttribute("aria-current", String(here));
+    if (!here) continue;
+    button.scrollIntoView({ block: "nearest" });
+    if (move) button.focus();
+  }
+}
+
+function draw() {
+  $("view").hidden = $("side").hidden = !item;
+  if (!item) return;
+  // Draw again only after a change, so that a playing video continues.
+  const now = JSON.stringify([item.id, item.state, item.stamp, item.part === null, item.check]);
+  if (now !== drawn) {
+    if (drawn) { wrong = new Set(); face = null; }
+    drawn = now;
+    $("name").textContent = item.name;
+    const video = item.kind === "video";
+    $("time").hidden = !video;
+    stopVideo();
+    $("seek").max = item.check?.length || 0;
+    message();
+    finds();
+    $("depth").hidden = !video || item.state === "sent" || item.state === "new";
+    $("depth").firstChild.textContent = !item.check ? "" : item.check.every ? "Every picture of this video was checked."
+      : "Five pictures of each second were checked. A face that shows for a shorter time can be missed.";
+    if (face === null && video && item.check?.faces.length) choose(0); else show();
+  }
+  $("every").hidden = item.part !== null || !item.check || item.check.every;
+  buttons();
+}
+
+function message() {
+  const box = $("message"), n = item.check ? visible(item.check) : 0;
+  const tool = item.kind === "video" ? "Local Video Pixelator" : "Bulk Speed Pixelator";
+  if (item.state === "approved") note(box, "success", "Approved", `You approved this file. It is ${item.file} in the job folder.`);
+  else if (item.state === "sent") note(box, "", "Sent back", `Open ${tool} from the launcher.` + (n ? item.kind === "video"
+    ? " Cover the faces at the times on this page. Then export the video again." : " Make sure that each visible face has a box. Then save the photo again." : ""));
+  else if (item.state === "new") note(box, "", "Not ready", `Cover the faces in ${tool} first. Then this file can be checked.`);
+  else if (item.state === "failed") note(box, "danger", "Error", "This file could not be read. It can be damaged, moved or open in another program.");
+  else if (!item.check) note(box, "", "Please wait", "The detector did not examine this file yet.");
+  else if (n) note(box, "warning", plural(n, "visible face"), "People who may stay visible show here too. The detector can miss other faces.");
+  else note(box, "", "No visible face found", "This is not proof. The detector can miss a face, so look at the "
+    + (item.kind === "video" ? "video" : "photo") + " before you approve it.");
+}
+
+function finds() {
+  const faces = item.check?.faces || [], open = item.state === "checked" && state.job;
+  const rows = faces.map((f, n) => {
+    const row = make("li"), button = make("button", undefined, { type: "button", onclick: () => choose(n) });
+    const time = f.time === undefined ? "" : f.from === f.to ? clock(f.from) : `${clock(f.from)} to ${clock(f.to)}`;
+    button.append(make("img", undefined, { alt: "", loading: "lazy", src: address("picture", { time: f.time || 0, box: f.box, side: 192 }) }));
+    button.setAttribute("aria-label", `Show face ${n + 1}${time && ", " + time}`);
+    button.dataset.n = n;
+    const text = make("div");
+    text.append(make("strong", `Face ${n + 1}`));
+    if (time) text.append(make("p", time, { className: "muted numbers" }));
+    if (open && !f.covered) {
+      const box = make("input", undefined, { type: "checkbox", onchange: () => {
+        if (box.checked) wrong.add(n); else wrong.delete(n);
+        row.className = box.checked ? "wrong" : "";
+      } }), text2 = make("label");
+      text2.append(box, "Not a face");
+      text.append(text2);
+    }
+    row.append(button, text);
+    return row;
+  });
+  const seen = rows.filter((_, n) => !faces[n].covered), hidden = rows.filter((_, n) => faces[n].covered);
+  const list = make("ul", undefined, { className: "finds" });
+  list.append(...seen);
+  $("visible").replaceChildren(...(seen.length ? [make("h3", "Visible faces"), list] : []));
+  if (item.check?.more) $("visible").append(make("p", `${item.check.more} more finds are not in this list.`, { className: "muted" }));
+  $("covered").hidden = !hidden.length;
+  $("covered").querySelector("summary").textContent = `${plural(hidden.length, "covered face")} still looks like a face`.replace("faces still looks", "faces still look");
+  $("covered").querySelector("ul").replaceChildren(...hidden);
+}
+
+function choose(n) {
+  face = n;
+  const f = item.check.faces[n];
+  if (f.time !== undefined) at = f.time;
+  stopVideo();
+  show();
+}
+
+function show() {
+  const full = $("stage").classList.contains("full"), picture = $("picture");
+  const src = address("picture", { time: at, side: full ? 0 : 1920 });
+  if (picture.getAttribute("src") !== src) picture.src = src;
+  picture.alt = item.kind === "video" ? `${item.name} at ${clock(at)}` : item.name;
+  $("zoom").setAttribute("aria-pressed", String(full));
+  $("seek").value = at;
+  $("clock").textContent = clock(at);
+  for (const b of document.querySelectorAll(".finds button")) b.setAttribute("aria-pressed", String(Number(b.dataset.n) === face && face !== null));
+  const boxes = (item.check?.faces || []).map((f, n) => ({ f, n })).filter(({ f, n }) => item.kind === "video" ? f.time === at : !f.covered || n === face);
+  $("boxes").replaceChildren(...boxes.map(({ f, n }) => {
+    const box = make("div", undefined, { className: "box" + (f.covered ? " covered" : "") });
+    f.box.forEach((v, k) => { box.style[["left", "top", "width", "height"][k]] = v * 100 + "%"; });
+    box.append(make("span", String(n + 1)));
+    return box;
+  }));
+  if (full && face !== null) requestAnimationFrame(() => $("boxes").children[boxes.findIndex((b) => b.n === face)]?.scrollIntoView({ block: "center", inline: "center" }));
+}
+
+function stopVideo() {
+  const player = $("player");
+  player.pause();
+  player.hidden = true;
+  $("picture").hidden = $("boxes").hidden = false;
+  if (player.getAttribute("src")) { player.removeAttribute("src"); player.load(); }
+  $("play").textContent = "Play video";
+}
+
+$("play").onclick = () => {
+  const player = $("player");
+  if (!player.hidden) { at = player.currentTime; face = null; stopVideo(); show(); return; }
+  $("stage").classList.remove("full");
+  $("picture").hidden = $("boxes").hidden = true;
+  player.hidden = false;
+  player.src = address("video", {});
+  player.currentTime = at;
+  player.play().catch(() => {});
+  $("play").textContent = "Show picture";
+};
+$("player").onerror = () => {
+  if (!$("player").getAttribute("src")) return;
+  stopVideo();
+  showError("The browser cannot play this video. Move the slider to look at its pictures.");
+};
+$("player").onloadedmetadata = () => { $("seek").max = $("player").duration; };
+$("player").ontimeupdate = () => { if (!$("player").hidden) { $("seek").value = $("player").currentTime; $("clock").textContent = clock($("player").currentTime); } };
+
+let waiting;
+$("seek").oninput = () => {
+  at = Number($("seek").value); face = null;
+  $("clock").textContent = clock(at);
+  if (!$("player").hidden) { $("player").currentTime = at; return; }
+  clearTimeout(waiting);
+  waiting = setTimeout(show, 120);
+};
+$("picture").onload = () => { if (gone) showError(""); };
+function zoom() { if (!$("picture").hidden) { $("stage").classList.toggle("full"); show(); } }
+$("picture").onclick = $("zoom").onclick = zoom;
+
+function buttons() {
+  const job = state?.job, checked = item?.state === "checked";
+  $("approve").hidden = !job || !["checked", "waiting"].includes(item?.state);
+  $("approve").disabled = busy || !checked;
+  $("back").hidden = !job || !["checked", "waiting", "failed", "approved"].includes(item?.state);
+  $("back").disabled = busy || !item?.stamp;
+  $("zoom").hidden = item?.state === "failed";
+  for (const b of [$("undo"), $("every"), ...document.querySelectorAll(".open")]) b.disabled = busy;
+}
+const press = (b) => { if (!b.hidden && !b.disabled) b.click(); };
+$("approve").onclick = () => act("approve", { id: item.id, stamp: item.stamp }, true);
+$("back").onclick = () => act("send-back", { id: item.id, stamp: item.stamp, wrong: [...wrong] }, true);
+$("undo").onclick = () => act("undo", { show: state.undo });
+$("every").onclick = () => act("every", { id: item.id });
+for (const b of document.querySelectorAll(".open")) b.onclick = () => act("open");
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || $("main").hidden) return;
+  const key = event.key.toLowerCase();
+  if (key === "a") press($("approve"));
+  else if (key === "s") press($("back"));
+  else if (key === "f") zoom();
+  else if (key === "u") press($("undo"));
+  else if ((key === "arrowdown" || key === "arrowup") && item && event.target !== $("seek")) {
+    const n = state.items.findIndex((i) => i.id === item.id) + (key === "arrowdown" ? 1 : -1);
+    if (state.items[n]) select(state.items[n].id);
+  } else return;
+  event.preventDefault();
+});
+
+async function tick() {
+  if (!busy) {
+    try {
+      const data = await call("state");
+      if (!busy) render(data);
+    } catch (err) { showError(err.message); }
+  }
+  setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
