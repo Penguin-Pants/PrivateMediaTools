@@ -8,7 +8,7 @@ It runs on your computer only. It never changes, moves or deletes a photo or vid
 
 ## Start
 
-1. Install Python 3.10 or newer.
+1. Install Python 3.11 to 3.14.
 2. Open a terminal in this folder and run `python -m pip install -r requirements.txt`. If Bulk Speed Pixelator already works, skip this step.
 3. Select a job in the launcher and open **Media Sorter**. Or double-click `media-sorter.pyw` and choose a folder.
 

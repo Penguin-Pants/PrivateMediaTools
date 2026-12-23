@@ -6,7 +6,7 @@ One page that makes job folders and opens the tools. It runs on your computer on
 
 ## Start
 
-1. Install Python 3.10 or newer from python.org. Keep "tcl/tk and IDLE" checked. The launcher needs no other packages.
+1. Install Python 3.11 to 3.14 from python.org. Keep "tcl/tk and IDLE" checked. The launcher needs no other packages, but it starts the tools with the same Python, and their packages need these versions.
 2. Double-click `Private Media Tools.pyw`. The page opens in Chrome or Edge.
 
 The launcher stops 5 minutes after you close the page. If you opened a tool, it stays ready for 24 hours, so that the link back to it works. It never stops during a copy.

@@ -3,7 +3,7 @@
 Pixelate faces in a folder of photos, fast. A small Python program runs on your computer and opens the tool in your browser. JPEG, PNG and HEIC photos.
 
 ## Install once
-1. Install Python 3.10 or newer from python.org. Keep "tcl/tk and IDLE" checked.
+1. Install Python 3.11 to 3.14 from python.org. Keep "tcl/tk and IDLE" checked.
 2. Open a terminal in this folder and run:
 
 ```bash
