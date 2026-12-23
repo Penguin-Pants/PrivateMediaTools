@@ -799,6 +799,24 @@ class JobTest(ServerTest):
         self.assertEqual([(f["id"], f["name"], f["done"]) for f in opened["files"]],
                          [("one", "a.jpg", False), ("two", "a.jpg", False), ("three", "b.png", False)])
 
+    def test_a_photo_that_final_check_sent_back_has_faces_to_outline(self):
+        faces = [{"box": [0.5, 0.5, 0.1, 0.2], "covered": False}, {"box": [0.9, 0.0, 0.1, 0.1], "covered": False},
+                 {"box": [0.1, 0.1, 0.1, 0.1], "covered": True}]
+        check = {"file": "originals/a.jpg", "width": 300, "height": 400, "faces": faces, "sent": True}
+
+        def listed(**more):
+            job = jobfile.read_job(self.folder)
+            job["items"][0].update({"status": "new", "boxes": [FACE_BOX], "check": check, **more})
+            self.write(job["items"])
+            file = self.start()["opened"]["files"][0]
+            self.assertEqual(file["boxes"], [FACE_BOX])  # no box is added
+            return file["faces"]
+        self.assertEqual(listed(), [[145, 180, 40, 120], [265, 0, 35, 50]])
+        self.assertEqual(listed(check={**check, "sent": False}), [])
+        self.assertEqual(listed(current="edited/a.jpg"), [])  # another picture
+        for bad in (None, 5, {"sent": True}, {**check, "width": None}, {**check, "faces": [{"covered": False, "box": [1]}]}):
+            self.assertEqual(listed(check=bad), [], bad)
+
     def test_save_covers_the_item(self):
         self.start()
         self.assertEqual(self.post("/api/save", "one", {"boxes": [FACE_BOX]})[0], 200)

@@ -108,7 +108,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 
 ### Final check
 
-`check` holds the result for one finished file: `{"file", "stamp", "width", "height", "pictures", "every", "faces", "more"}`. Only Final Check reads it. It ignores a result with a different `stamp` than the file.
+`check` holds the result for one finished file: `{"file", "stamp", "width", "height", "pictures", "every", "faces", "more"}`. Final Check reads it. Bulk Speed Pixelator reads only the faces of a photo that was sent back. Final Check ignores a result with a different `stamp` than the file.
 
 - `faces` has a `box` for each face: `[x, y, w, h]` as parts of the picture, from 0 to 1. `covered: true` means that the box shows a mosaic. In a video, `from`, `to` and `time` are seconds. `time` is the picture of the `box`.
 - `"sent": true` means that the user sent the file back. `faces` then holds only the finds that the user did not mark as wrong.
@@ -123,7 +123,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 | Covers faces | Write to `covered/`. Set `covered` and `status: "covered"`. |
 | Finds nothing to cover | Set `covered` to `null` and `status: "clear"`. Delete the item's old file in `covered/` if no other item names it. |
 | Approves a finished file | Set `status: "approved"`. |
-| Sends a finished file back | Set `status: "new"` and `check.sent`. Keep `covered`. If `boxes` of a photo is a list, add a box for each visible face. |
+| Sends a finished file back | Set `status: "new"` and `check.sent`. Keep `covered` and `boxes`. Bulk Speed Pixelator outlines the visible faces of `check.faces`. The user picks the ones to cover. |
 | Adds a logo | Write to `watermarked/`. Set `watermarked`. Do not change `current`, `covered`, `status` or `boxes`. |
 | Saves boxes | Set `boxes`. If the item has a copy or was clear, also set `status: "new"`, because the copy does not have these boxes. Keep `covered`, so that the next copy replaces the same file. |
 
@@ -155,6 +155,21 @@ A page never gets or sends the path to open. The local program checks the `Origi
 
 The environment variable `PRIVATE_MEDIA_LAUNCHER` holds `<port>.<token>` of the launcher. A local program adds it to the address of its page as `?launcher=<port>.<token>`. The launcher adds it itself when it opens a page. The page then shows its links with the class `back`. Without a valid value, the links stay hidden. The page builds the address `http://127.0.0.1:<port>/#<token>` itself, so the value cannot lead to another website.
 
+## Face data of marked people
+
+`people.json` is optional. It sits in the job folder next to `job.json`. Only Bulk Speed Pixelator writes it (decisions D-027 and D-028 of that tool). Other tools ignore it and keep it.
+
+```json
+{"format": "private-media-tools-people", "version": 1, "next": 3,
+ "people": [{"id": "p1", "examples": [[0.01, "…128 numbers…"]]}]}
+```
+
+The numbers are SFace vectors of faces of people that the user marked, to find and cover them in other photos. They are biometric data, not pictures. Rules:
+
+1. A tool that deletes a job (Close job) deletes `people.json` too.
+2. Never copy `people.json` to `share/`, to a repository or to another computer.
+3. The user can delete one person or all face data in Bulk Speed Pixelator at any time.
+
 ## Privacy
 
-`job.json` holds source paths, file names and face positions. It stays in the job folder. No tool sends it anywhere. Do not commit a job folder to a repository.
+`job.json` holds source paths, file names and face positions. `people.json` holds face vectors. Both stay in the job folder. No tool sends it anywhere. Do not commit a job folder to a repository.

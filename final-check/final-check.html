@@ -258,7 +258,7 @@ function message() {
   const tool = item.kind === "video" ? "Local Video Pixelator" : "Bulk Speed Pixelator";
   if (item.state === "approved") note(box, "success", "Approved", `You approved this file. It is ${item.file} in the job folder.`);
   else if (item.state === "sent") note(box, "", "Sent back", `Open ${tool} from the launcher.` + (n ? item.kind === "video"
-    ? " Cover the faces at the times on this page. Then export the video again." : " Make sure that each visible face has a box. Then save the photo again." : ""));
+    ? " Cover the faces at the times on this page. Then export the video again." : " The visible faces have an outline there. Click the ones to cover. Then save the photo again." : ""));
   else if (item.state === "new") note(box, "", "Not ready", `Cover the faces in ${tool} first. Then this file can be checked.`);
   else if (item.state === "failed") note(box, "danger", "Error", "This file could not be read. It can be damaged, moved or open in another program.");
   else if (!item.check) note(box, "", "Please wait", "The detector did not examine this file yet.");

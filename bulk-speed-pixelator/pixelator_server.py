@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, urlparse
 
 import heic_grid
 import jobfile
+import people
 from jobfile import JobError
 from photos import FolderPhotos, JobPhotos, boxes_dir, job_of
 
@@ -209,7 +210,8 @@ def saved_names(folder):
     return sorted(e.name for e in os.scandir(out) if e.is_file() and not e.name.startswith("."))
 
 
-def display_png(path, suggestions=None):
+def upright(path):
+    """Open a photo as the page shows it: upright, with a mode that PNG can store. Returns (image, ICC profile)."""
     im = Image.open(path)
     if image_type(str(path)) != "heif":
         im = ImageOps.exif_transpose(im)  # HEIC is upright on open (E1)
@@ -220,6 +222,11 @@ def display_png(path, suggestions=None):
         im = im.convert("RGBA")
     elif im.mode not in ("RGB", "RGBA"):
         im = im.convert("RGB")
+    return im, icc
+
+
+def display_png(path, suggestions=None):
+    im, icc = upright(path)
     if suggestions is not None:
         try:
             from face_detection import detect
@@ -229,6 +236,16 @@ def display_png(path, suggestions=None):
     buf = io.BytesIO()
     im.save(buf, "PNG", compress_level=1, icc_profile=icc)  # explicit (E8): correct preview colors
     return buf.getvalue()
+
+
+def face_box(value):
+    """A box for face matching: four finite numbers, a positive size."""
+    def number(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if not (isinstance(value, dict) and all(number(value.get(k)) for k in ("x", "y", "w", "h"))
+            and value["w"] > 0 and value["h"] > 0):
+        raise ValueError("bad box")
+    return {k: value[k] for k in ("x", "y", "w", "h")}
 
 
 # ---------- Pixelation ----------
@@ -719,9 +736,14 @@ def open_photos(path, boxes_folder):
     def check(boxes):
         return validate_boxes(boxes, 0)
     if job := job_of(folder):
-        return JobPhotos(job, check, write_copy)
-    return FolderPhotos(folder, [i["name"] for i in list_images(folder)], saved_names(folder),
-                        check, save_copy, boxes_folder)
+        photos = JobPhotos(job, check, write_copy)
+        photos.people = people.People(job / "people.json")  # face data goes with the job (D-027)
+    else:
+        photos = FolderPhotos(folder, [i["name"] for i in list_images(folder)], saved_names(folder),
+                              check, save_copy, boxes_folder)
+        photos.people = people.People()  # for a plain folder it stays in memory only
+    photos.warning = photos.warning or photos.people.warning
+    return photos
 
 
 # ---------- HTTP server ----------
@@ -778,7 +800,82 @@ class Handler(BaseHTTPRequestHandler):
         files = [{**file, "type": image_type(file["name"])} for file in photos.listing()]
         srv.state = (session, photos)
         return {"job": isinstance(photos, JobPhotos), "folder": photos.title, "out": photos.out.name, "files": files, "session": session,
-                "warning": photos.warning}
+                "warning": photos.warning, "people": photos.people.summary(), "recognition": people.available()}
+
+    def session_photos(self, url):
+        """Return the open photos if this request belongs to the current session, else reply 409 and return None."""
+        session, photos = self.server.state
+        if session is None or parse_qs(url.query).get("session", [""])[0] != session:
+            self.send_json(409, {"error": "another folder was opened in a different tab. Reload this tab"})
+            return None
+        return photos
+
+    def people_request(self, url, body):
+        """Handle /api/people/*. Face data never goes in a reply, only names and counts."""
+        action = url.path.rsplit("/", 1)[1]
+        photo = self.photo_path(url) if action in ("mark", "matches") else None
+        photos = photo[0] if photo else self.session_photos(url) if action in ("remove", "delete") else None
+        if photos is None:
+            if action not in ("mark", "matches", "remove", "delete"):
+                self.send_json(404, {"error": "not found"})
+            return
+        try:
+            value = json.loads(body or b"{}")
+            if action == "matches":
+                boxes = value["boxes"]
+                if not isinstance(boxes, list) or len(boxes) > MAX_BOXES:
+                    raise ValueError
+                boxes = [face_box(b) for b in boxes]
+            elif action == "mark":
+                box, person = face_box(value["box"]), value.get("person")
+                if person is not None and not isinstance(person, str):
+                    raise ValueError
+            elif action == "remove":
+                person = value["person"]
+                if not isinstance(person, str):
+                    raise ValueError
+        except (ValueError, KeyError, TypeError):
+            self.send_json(400, {"error": "bad request"})
+            return
+        marked = photos.people
+        try:
+            if action == "remove":
+                marked.remove(person)
+            elif action == "delete":
+                marked.delete()
+            elif action == "matches":
+                found = [None] * len(boxes)
+                if boxes and marked.summary() and people.available():
+                    with self.server.preview_lock:
+                        image = upright(photo[0].paths[photo[1]])[0].convert("RGB")
+                    for i, box in enumerate(boxes):
+                        try:
+                            found[i] = marked.match(people.embed(image, box))
+                        except people.NoFace:
+                            pass  # no suggestion
+                self.send_json(200, {"matches": found, "people": marked.summary()})
+                return
+            else:
+                if not people.available():
+                    raise people.NoFace("Face matching is not available. Install the packages in requirements.txt.")
+                with self.server.preview_lock:
+                    image = upright(photo[0].paths[photo[1]])[0].convert("RGB")
+                reply = {"person": marked.mark(people.embed(image, box), person)}
+                self.send_json(200, {**reply, "people": marked.summary()})
+                return
+        except people.NoFace as err:
+            self.send_json(422, {"error": str(err)})
+            return
+        except KeyError:
+            self.send_json(422, {"error": "This person is not marked. Mark the face again."})
+            return
+        except (OSError, JobError) as err:
+            self.send_json(500, {"error": f"The face data could not be saved: {err}"})
+            return
+        except Exception as err:  # noqa: BLE001 - reported to the page
+            self.send_json(500, {"error": str(err)})
+            return
+        self.send_json(200, {"people": marked.summary()})
 
     def do_GET(self):
         url = self.checked()
@@ -878,6 +975,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(500, {"error": str(err)})
                 return
             self.send_json(200, {"ok": True, "warning": warning})
+        elif url.path.startswith("/api/people/"):
+            self.people_request(url, body)
         elif url.path == "/api/open-output":
             photos = srv.state[1]
             if os.name == "nt" and photos is not None and photos.out.is_dir():

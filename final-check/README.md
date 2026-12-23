@@ -40,7 +40,7 @@ The check starts at once. Photos are first. You can decide about one file while 
 | `F` or a click on the picture | Full size |
 | Up, Down | Previous or next file |
 
-- **Send back, photo:** each visible face gets a box. Open Bulk Speed Pixelator from the launcher, look at the boxes and save the photo again. First mark a wrong find with **Not a face**. It then gets no box.
+- **Send back, photo:** your boxes stay, and no new face is covered. Open Bulk Speed Pixelator from the launcher. Each visible face has an outline there. Click the faces to cover and save the photo again. First mark a wrong find with **Not a face**. Final Check then sends no outline for it.
 - **Send back, video:** the page keeps the times of the faces. Open Local Video Pixelator from the launcher, cover the faces at these times and export again.
 - After a new export, the tool examines the file again.
 - **Covered faces that still look like a face:** the detector sees a face under the blocks. Use larger blocks for a stronger cover.

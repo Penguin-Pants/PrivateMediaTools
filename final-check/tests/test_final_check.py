@@ -145,17 +145,13 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.saved()["one"]["status"], "covered")
         self.call("undo", 409)
 
-    def test_a_photo_goes_back_with_a_box_for_each_visible_face(self):
+    def test_a_photo_goes_back_with_its_boxes_unchanged(self):
         self.wait_for("one")
         before = self.saved()["one"]
         self.decide("send-back", "one")
         item = self.saved()["one"]
-        self.assertEqual((item["status"], item["covered"], item["boxes"][0]), ("new", "covered/IMG_1.jpg", before["boxes"][0]))
-        self.assertEqual(len(item["boxes"]), 2)
-        box = item["boxes"][1]
-        self.assertTrue(900 < box["x"] and box["x"] + box["w"] < 1270 and 340 < box["y"] and box["y"] + box["h"] < 720, box)
-        self.assertEqual((box["n"], box["shape"]), (8, "rect"))
-        self.assertTrue(all(isinstance(box[k], int) for k in "xywh"))
+        self.assertEqual((item["status"], item["covered"], item["boxes"]), ("new", "covered/IMG_1.jpg", before["boxes"]))
+        self.assertTrue(item["check"]["sent"])
         self.assertEqual(self.items()["one"]["state"], "sent")
         self.assertEqual(len(visible(self.items()["one"]["check"]["faces"])), 1)
         self.call("undo")
@@ -171,11 +167,10 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((self.items()["one"]["state"], self.items()["one"]["check"]), ("new", None))
         self.assertEqual(self.picture(id="one")[0].status, 200)
 
-    def test_a_wrong_find_adds_no_box(self):
+    def test_a_wrong_find_is_not_sent(self):
         self.wait_for("one")
         faces = self.items()["one"]["check"]["faces"]
         self.decide("send-back", "one", wrong=[n for n, f in enumerate(faces) if not f["covered"]])
-        self.assertEqual(len(self.saved()["one"]["boxes"]), 1)
         self.assertEqual(visible(self.saved()["one"]["check"]["faces"]), [])
 
     def test_a_video_goes_back_with_its_times(self):
@@ -298,12 +293,6 @@ class ReaderTests(unittest.TestCase):
             make_fixtures.video(path, [make_fixtures.Image.new("RGB", (64, 64), (n * 4, 0, 0)) for n in range(60)])
             for n in (0, 31, 59):
                 self.assertAlmostEqual(reader.frame_at(path, n / 30)[..., 0].mean(), n * 4, delta=3)
-
-    def test_boxes_stay_in_the_photo_and_under_the_limit(self):
-        check = {"width": 100, "height": 100}
-        box = store.new_boxes(check, [{"box": [0.9, 0.0, 0.1, 0.1]}], [])[0]
-        self.assertEqual((box["y"], box["x"] + box["w"], box["n"]), (0, 100, 12))
-        self.assertEqual(len(store.new_boxes(check, [{"box": [0, 0, 1, 1]}] * 9, [box] * 195)), 200)
 
     def test_close_waits_for_the_change_of_the_job(self):
         saved = []
