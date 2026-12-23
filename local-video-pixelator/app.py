@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 try:
@@ -44,8 +45,25 @@ clips = []
 lock = threading.RLock()
 app.state.job = jobfile.from_environment()  # the folder of the job from the launcher
 cancel = threading.Event()
+queue = []  # videos that the queue scans, in order
+queue_stop = threading.Event()
+queue_running = False
+queue_progress = 0
+foreground = threading.Event()  # set while the editor itself scans a video
 job = {"busy": False, "progress": 0, "message": "Choose Open video to begin."}
 last = time.monotonic()
+
+
+@dataclass
+class Waiting:
+    """One video of the scan queue."""
+
+    id: str
+    name: str
+    path: (
+        Path | None
+    )  # None for a video of the open job. The job names its current file.
+    state: str = "waiting"  # then scanning, and ready, failed, stopped or saved
 
 
 class Edit(BaseModel):
@@ -161,7 +179,8 @@ async def guard(request: Request, call_next):
             request.headers.get("x-session", "").encode(), token.encode()
         ):
             return problem(403, SESSION)
-        if request.url.path != "/status":
+        # The list of scanned videos stays while its page is open.
+        if request.url.path != "/status" or queue:
             last = time.monotonic()
     try:
         response = await call_next(request)
@@ -205,7 +224,7 @@ from tkinter.filedialog import askopenfilename
 root=tk.Tk()
 root.withdraw()
 root.attributes('-topmost',True)
-print(json.dumps(askopenfilename(parent=root,title='Choose one video', filetypes=[('Videos', '*.mp4 *.mov *.MP4 *.MOV')], multiple=False)))
+print(json.dumps(askopenfilename(parent=root,title='Choose one or more videos', filetypes=[('Videos', '*.mp4 *.mov *.MP4 *.MOV')], multiple=True)))
 root.destroy()"""
 
     return json.loads(run(check_picker, sys.executable, "-c", code))
@@ -262,6 +281,138 @@ def chosen_job(path):
     return path, None
 
 
+def check_queue():
+    """Stop the queue, or hold it while the editor scans a video."""
+    while not queue_stop.is_set():
+        if not foreground.is_set():
+            return
+        time.sleep(0.05)
+    raise InterruptedError("Stopped")
+
+
+def locate(item):
+    """Return the path and the job details of a video in the list."""
+    entry = next((q for q in queue if q.id == item and q.path), None)
+    if entry:
+        check_file(entry.path)
+        return chosen_job(entry.path)
+    path, member = job_file(app.state.job, item)
+    check_file(path)
+    return path, member
+
+
+def check_file(path):
+    if (
+        path.suffix.lower() not in (".mov", ".mp4")
+        or path.is_symlink()
+        or not path.is_file()
+    ):
+        raise Notice(
+            "Invalid selection",
+            "Choose an existing MP4 or MOV file directly, without using a shortcut.",
+        )
+
+
+def scan_clip(clip, stop, progress, begin=lambda: None):
+    """Use the kept scan, or scan the video and keep the result. Returns True for a kept scan."""
+    recovery.identify(clip, stop)
+    if recovery.load_scan(clip, stop):
+        return True
+    begin()
+    with full_range_detector() as detector:
+        stop()
+        clip.scan(detector, stop, progress)
+    clip.check_source()
+    try:
+        recovery.save_scan(clip)
+    except (OSError, ValueError):
+        clip.save_error = "Could not keep this scan. Check the available space. Pixelator scans the video again next time."
+    return False
+
+
+def add_to_queue(entries):
+    """Add videos to the queue and start it if necessary."""
+    global queue_running
+    with lock:
+        for new in entries:
+            old = next(
+                (q for q in queue if q.id == new.id or new.path and q.path == new.path),
+                None,
+            )
+            if old is None:
+                queue.append(new)
+            elif old.state != "scanning":
+                old.state = "waiting"
+        if not queue_running:
+            queue_running = True
+            threading.Thread(target=run_queue, daemon=True).start()
+
+
+def add_files(paths):
+    entries = []
+    # The Windows dialog does not give the files in the order that it shows.
+    for path in sorted(map(Path, paths), key=lambda p: p.name.casefold()):
+        item = None
+        if app.state.job:
+            try:
+                member = chosen_job(path)[1]
+                if member and member[0] == app.state.job.resolve():
+                    item = member[1]
+            except (OSError, jobfile.JobError):
+                pass  # The scan reports the problem of this file.
+        entries.append(
+            Waiting(item or secrets.token_hex(6), path.name, None if item else path)
+        )
+    add_to_queue(entries)
+
+
+def add_rest():
+    """Queue every video of the job that is not checked yet, and each stopped video."""
+    ready = {q.id for q in queue if q.state == "ready"}
+    add_to_queue(
+        Waiting(i["id"], i["name"], None)
+        for i in job_videos()["items"]
+        if i["status"] == "new" and not i["missing"] and i["id"] not in ready
+    )
+    add_to_queue([q for q in queue if q.path and q.state == "stopped"])
+    return {}
+
+
+def run_queue():
+    """Scan the waiting videos, one after another. The results stay on this device."""
+    global last, queue_progress, queue_running
+
+    def progress(fraction):
+        global queue_progress
+        queue_progress = fraction
+
+    while True:
+        with lock:
+            entry = next((q for q in queue if q.state == "waiting"), None)
+            if entry is None:
+                last = time.monotonic()
+                queue_running = False
+                return
+            entry.state = "scanning"
+            queue_progress = 0
+            queue_stop.clear()
+        clip = None
+        try:
+            path, member = locate(entry.id)
+            clip = Clip(path, job=member)
+            scan_clip(clip, check_queue, progress)
+            state = "ready" if clip.scanned else "failed"
+        except InterruptedError:
+            state = "stopped"
+        except Exception:  # noqa: BLE001 - the user sees the reason when they open the video
+            state = "failed"
+        finally:
+            if clip:
+                clip.report.db.close()
+        with lock:
+            entry.state = state
+
+
 def save_job(clip, block, progress):
     """Save the copy in the job. Without a box, only mark the video as checked. Returns the message."""
     if not clip.has_edits():
@@ -286,42 +437,50 @@ def work(action, block, frame=0, end=None, item=None):
     def progress(fraction):
         job["progress"] = fraction
 
+    def begin():
+        foreground.set()
+        job["message"] = "Looking for faces"
+
     progress.stage = lambda label: job.update(message=STAGES[label])
     step = "pick" if action == "open" else action
     try:
         if action == "open":
             if item:
                 step = "open"
-                selected, member = job_file(app.state.job, item)
+                path, member = locate(item)
             else:
-                selected, member = app.state.file_picker(), None
+                selected = app.state.file_picker()
             check()
-            if not selected:
+            if not item and not selected:
                 job["message"] = "No video selected. Choose Open video to try again."
                 return
             step = "open"
-            path = Path(selected)
-            if (
-                path.suffix.lower() not in (".mov", ".mp4")
-                or path.is_symlink()
-                or not path.is_file()
-            ):
-                raise Notice(
-                    "Invalid selection",
-                    "Choose an existing MP4 or MOV file directly, without using a shortcut.",
-                )
-            with full_range_detector() as detector:
-                check()
-                path, member = (path, member) if member else chosen_job(path)
-                clip = Clip(path, job=member)
-                with lock:
-                    for old in clips:
-                        old.report.db.close()
-                    clips[:] = [clip]
-                job["message"] = "Looking for faces"
-                clip.scan(detector, check, progress)
-                job["message"] = "Checking for saved edits"
-                recovery.load(clip, check)
+            if not item:
+                # A picker gives one path or a list of paths.
+                chosen = [selected] if isinstance(selected, str) else selected
+                if len(chosen) > 1:
+                    add_files(chosen)
+                    job.update(
+                        progress=1,
+                        message=f"Added {len(chosen)} videos. Choose one in the list when its scan is ready.",
+                    )
+                    return
+                path = Path(chosen[0])
+                check_file(path)
+                path, member = chosen_job(path)
+            clip = Clip(path, job=member)
+            with lock:
+                for old in clips:
+                    old.report.db.close()
+                clips[:] = [clip]
+            job["message"] = "Opening the video…"
+            kept = scan_clip(clip, check, progress, begin)
+            foreground.clear()
+            for entry in queue:
+                if entry.id == item and entry.state in ("failed", "stopped"):
+                    entry.state = "ready"
+            job["message"] = "Checking for saved edits"
+            recovery.load(clip)
         else:
             if len(clips) != 1 or clips[0].status not in ("Ready", "Export failed"):
                 raise Notice(
@@ -357,7 +516,15 @@ def work(action, block, frame=0, end=None, item=None):
                 message = (
                     "Restored local edits. Check the selected faces before exporting."
                 )
-        elif clip.job:
+            elif kept:
+                message = "Loaded the saved scan. " + message.removeprefix(
+                    "Scan complete. "
+                )
+        else:
+            for entry in queue:
+                if entry.path and entry.path.resolve() == clip.path:
+                    entry.state = "saved"
+        if action == "open" or clip.job:
             pass
         elif not clip.has_edits():
             message = "Saved an unchanged copy in the pixelated folder. All faces remain visible."
@@ -384,6 +551,7 @@ def work(action, block, frame=0, end=None, item=None):
             clip.error = public_error(exc, step)
         job["message"] = public_error(exc, step)
     finally:
+        foreground.clear()
         last = time.monotonic()
         job["busy"] = False
 
@@ -438,15 +606,23 @@ def command(action: str, e: Edit):
                     }
                     for c in clips
                 ],
+                queue=[{"id": q.id, "name": q.name, "state": q.state} for q in queue],
+                queue_progress=queue_progress,
             )
+        if action == "stop":
+            queue_stop.set()
+            for entry in queue:
+                if entry.state == "waiting":
+                    entry.state = "stopped"
+            return {}
         if action == "cancel":
             cancel.set()
             return {}
         if action == "activity":
             return {}
-        if action == "job":
+        if action in ("job", "scan"):
             try:
-                return job_videos()
+                return job_videos() if action == "job" else add_rest()
             except jobfile.JobError as exc:
                 raise PublicHTTP(409, str(exc)) from exc
         if job["busy"]:
@@ -456,6 +632,12 @@ def command(action: str, e: Edit):
         if e.revision is not None and (not clips or e.revision != clips[0].revision):
             raise PublicHTTP(
                 409, "The video or edits changed. Refresh the page before trying again."
+            )
+        if action == "open" and any(
+            q.id == e.item and q.state == "scanning" for q in queue
+        ):
+            raise PublicHTTP(
+                409, "This video is scanning now. Open it when the scan is ready."
             )
         if action == "follow" and (
             e.index >= len(clips)
@@ -515,6 +697,7 @@ def command(action: str, e: Edit):
                 "video": c.identity,
                 "revision": c.revision,
                 "saved": c.saved,
+                "scanned": c.scanned,
                 "saveError": c.save_error,
                 "frame": c.frame,
                 "block": c.block,
@@ -637,7 +820,7 @@ def main(open_browser=launch, file_picker=choose):
                 open_browser(url)
             except (OSError, subprocess.SubprocessError):
                 print(BROWSER, flush=True)
-            while job["busy"] or time.monotonic() - last < 300:
+            while job["busy"] or queue_running or time.monotonic() - last < 300:
                 time.sleep(1)
             server.should_exit = True
 

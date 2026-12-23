@@ -16,8 +16,8 @@ class Recovery(unittest.TestCase):
 
             def reopen():
                 c = Clip(path, pts=[0, 1], status="Ready")
-                c.stamp = c.signature()
-                recovery.load(c, lambda: None)
+                recovery.identify(c, lambda: None)
+                recovery.load(c)
                 return c
 
             c = reopen()

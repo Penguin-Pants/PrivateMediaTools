@@ -3,8 +3,10 @@
 from collections import deque
 from dataclasses import dataclass
 from functools import lru_cache
+from hashlib import sha256
 from math import hypot
 from pathlib import Path
+from threading import Lock
 
 import cv2
 import numpy as np
@@ -13,6 +15,7 @@ HOLD = 4
 GAP_SECONDS = 2.0
 MODELS = Path(__file__).resolve().parent / "models"
 SCAN_SIDE = 1920  # Longest side for detection. Finds faces from about 40 px in 4K.
+small_face_lock = Lock()  # The scan queue and an open video share one detector.
 BLOCKS = 12  # Most blocks along a padded box. About 8 then cross the face itself.
 
 
@@ -446,9 +449,10 @@ def small_faces(rgb):
     """YuNet scans the whole picture at once, so no face is cut at a tile edge."""
     bgr = cv2.cvtColor(shrink(rgb, SCAN_SIDE), cv2.COLOR_RGB2BGR)
     height, width = bgr.shape[:2]
-    detector = small_face_detector()
-    detector.setInputSize((width, height))
-    _, faces = detector.detect(bgr)
+    with small_face_lock:
+        detector = small_face_detector()
+        detector.setInputSize((width, height))
+        _, faces = detector.detect(bgr)
     return [
         (x / width, y / height, w / width, h / height)
         for x, y, w, h in ([] if faces is None else faces[:, :4].tolist())
@@ -512,6 +516,17 @@ def pixelate(frame, boxes, block, turns):
                 interpolation=cv2.INTER_AREA,
             )
             roi[:] = cv2.resize(small, roi.shape[::-1], interpolation=cv2.INTER_NEAREST)
+
+
+@lru_cache(maxsize=1)
+def fingerprint():
+    """Changes with this file and the models, so that an update never uses an old scan."""
+    files = [
+        Path(__file__),
+        *sorted(MODELS.glob("*.tflite")),
+        *sorted(MODELS.glob("*.onnx")),
+    ]
+    return sha256(b"".join(sha256(p.read_bytes()).digest() for p in files)).hexdigest()
 
 
 def full_range_detector():

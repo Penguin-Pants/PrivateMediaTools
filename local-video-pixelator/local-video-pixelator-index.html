@@ -639,10 +639,11 @@
       <div id="job" class="row" hidden>
         <label id="jobName" for="jobVideo">Job</label>
         <select id="jobVideo"></select>
+        <button id="scanJob" hidden></button>
       </div>
       <div id="files"><p>No video loaded</p></div>
       <small id="recovery" role="status"></small>
-      <button id="forget" hidden>Delete saved edits</button>
+      <button id="forget" hidden>Delete saved data</button>
       <button id="report" hidden>View export report</button>
       <button id="diagnostic" hidden>Save diagnostic report</button>
       <div class="setting">
@@ -702,10 +703,10 @@
           <div id="empty">
             <h2 id="heading">Open a video to get started</h2>
             <p id="hint">
-              Choose an MP4 or MOV. Your video stays on this device.
+              Choose one or more MP4 or MOV files. Everything stays on this device.
             </p>
             <button class="primary" id="start">
-              <svg><use href="#folderIcon" /></svg>Choose video
+              <svg><use href="#folderIcon" /></svg>Choose videos
             </button>
           </div>
         </div>
@@ -766,6 +767,10 @@
         <span id="status" role="status">Choose Open video to begin.</span
         ><progress id="progress" max="1" hidden></progress
         ><button id="cancel" hidden>Cancel</button>
+      </div>
+      <div id="queue" class="row" hidden>
+        <span id="queueText"></span>
+        <button id="stopQueue">Stop scanning</button>
       </div>
       <span>Originals stay unchanged · Copies go to <b id="outName">pixelated/</b></span>
     </footer>
@@ -836,7 +841,7 @@
           headers: { "Content-Type": "application/json", "X-Session": key || "" },
           body: JSON.stringify({
             index, frame, block: +$("block").value,
-            revision: ["open","info","cancel","activity","status","job"].includes(action) ? undefined : info?.revision,
+            revision: ["open","info","cancel","activity","status","job","scan","stop"].includes(action) ? undefined : info?.revision,
             ...data,
           }),
         });
@@ -928,10 +933,10 @@
         busy ||
         !info ||
         !files.some((f) => ["Ready", "Export failed"].includes(f.status));
-      $("pick").disabled = $("start").disabled = $("block").disabled = $("jobVideo").disabled = busy;
+      $("pick").disabled = $("start").disabled = $("block").disabled = $("jobVideo").disabled = $("scanJob").disabled = busy;
       $("cancel").hidden = $("progress").hidden = !busy;
       $("diagnostic").hidden = busy || files[index]?.status !== "Export failed";
-      $("forget").hidden = busy || !(info?.saved || info?.saveError);
+      $("forget").hidden = busy || !(info?.saved || info?.scanned || info?.saveError);
       $("report").hidden = busy || files[index]?.status !== "Exported";
     }
     let positionTimer;
@@ -1358,7 +1363,8 @@
         dropPortraits();
       }
       info = data;
-      $("recovery").textContent = info.saveError || (info.saved ? "Edits saved on this device" : "");
+      $("recovery").textContent = info.saveError || (info.saved ? "Edits saved on this device" :
+        info.scanned ? "Scan saved on this device" : "");
       if (!keep && info.saved) {
         $("block").value = info.block;
         $("size").textContent = info.block + " px";
@@ -1394,6 +1400,7 @@
       message(s.message);
       $("progress").value = s.progress;
       files = s.files;
+      takeQueue(s);
       $("outName").textContent = files[index]?.job ? "covered/" : "pixelated/";
       list();
       controls();
@@ -1408,10 +1415,8 @@
         return;
       }
       $("start").hidden = false;
-      $("heading").textContent = "Open a video to get started";
-      $("hint").textContent =
-        "Choose an MP4 or MOV. Your video stays on this device.";
-      if (!$("job").hidden) showJob();
+      watchQueue();
+      showJob();
       if (files.length)
         await select(Math.min(index, files.length - 1), keepFrame);
     }
@@ -1455,31 +1460,105 @@
         await poll(action === "follow");
       }
     }
-    let jobOpen = ""; // The job video that was opened last.
+    let jobOpen = ""; // The video of the list that was opened last.
+    let jobList = { name: null, items: [] }, queue = [], queueTimer;
     const jobStates = { covered: "covered", clear: "checked", approved: "approved" };
+    const queueStates = {
+      waiting: "waiting", scanning: "scanning", ready: "ready to review",
+      failed: "scan failed", stopped: "not scanned",
+    };
+    const isScanning = () => queue.some((q) => q.state === "waiting" || q.state === "scanning");
+    // The videos of the job first, then the other videos of the queue.
+    function videos() {
+      const state = (id) => queue.find((q) => q.id === id)?.state;
+      return [
+        ...jobList.items.map((v) => ({
+          ...v, state: state(v.id),
+          label: v.missing ? "file not found" : jobStates[v.status] || queueStates[state(v.id)],
+        })),
+        ...queue.filter((q) => !jobList.items.some((v) => v.id === q.id))
+          .map((q) => ({ ...q, label: queueStates[q.state] || q.state })),
+      ];
+    }
+    function showVideos() {
+      const all = videos(), field = $("jobVideo"),
+        options = [
+          { id: "", name: all.length ? "Choose a video" : "No videos in this job" }, ...all,
+        ];
+      $("job").hidden = !jobList.name && !jobList.problem && !all.length;
+      $("jobName").textContent = jobList.problem || (jobList.name ? "Job " + jobList.name : "Videos");
+      field.hidden = !jobList.name && !all.length;
+      // Change the text in place, so that an open list stays open.
+      const ids = JSON.stringify;
+      if (ids([...field.options].map((o) => o.value)) !== ids(options.map((v) => v.id)))
+        field.replaceChildren(...options.map((v) => new Option("", v.id)));
+      options.forEach((v, n) => {
+        const option = field.options[n], text = v.name + (v.label ? " · " + v.label : "");
+        if (option.text !== text) option.text = text;
+        option.disabled = !!v.missing || v.label === queueStates.scanning;
+      });
+      field.value = jobOpen;
+      const fresh = all.filter((v) => "status" in v
+        ? v.status === "new" && !v.missing && !["waiting", "scanning", "ready"].includes(v.state)
+        : v.state === "stopped").length;
+      $("scanJob").hidden = !fresh;
+      $("scanJob").textContent = "Scan " + fresh + (fresh === 1 ? " video" : " videos");
+    }
+    const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+    function showQueue(progress) {
+      const number = (...states) => queue.filter((q) => states.includes(q.state)).length,
+        ready = videos().filter((v) => v.label === queueStates.ready).length,
+        failed = number("failed"),
+        active = isScanning(),
+        parts = active
+          ? ["Scanning " + (number("ready", "failed", "saved") + 1) + " of " +
+              (queue.length - number("stopped")), Math.round(100 * progress) + "%"]
+          : [];
+      if (ready) parts.push(active ? ready + " ready to review" : count(ready, "video", "videos") + " ready to review");
+      if (failed) parts.push(count(failed, "scan failed", "scans failed"));
+      $("queueText").textContent = parts.join(" · ");
+      $("stopQueue").hidden = !active;
+      $("queue").hidden = !parts.length;
+      if (busy || files.length) return;
+      $("heading").textContent = active ? "Scanning your videos" :
+        ready ? "Your videos are ready to review" : "Open a video to get started";
+      $("hint").textContent = ready ? "Choose a video that is ready in the list above." :
+        active ? "You can review the first video when its scan is ready." :
+        "Choose one or more MP4 or MOV files. Everything stays on this device.";
+    }
+    function takeQueue(s) {
+      const changed = JSON.stringify(queue) !== JSON.stringify(s.queue);
+      queue = s.queue;
+      if (changed) showVideos();
+      showQueue(s.queue_progress);
+    }
+    async function watchQueue() {
+      clearTimeout(queueTimer);
+      if (!queue.length) return;
+      const s = await api("status");
+      takeQueue(s);
+      clearTimeout(queueTimer);
+      // The slow check tells Pixelator that the page is still open.
+      queueTimer = setTimeout(watchQueue, isScanning() ? 1000 : 30000);
+    }
+    $("scanJob").onclick = async () => {
+      await api("scan");
+      takeQueue(await api("status"));
+      watchQueue();
+    };
+    $("stopQueue").onclick = async () => {
+      await api("stop");
+      watchQueue();
+    };
     async function showJob() {
-      let job;
       try {
-        job = await api("job");
+        jobList = await api("job");
       } catch (error) {
-        $("job").hidden = false;
-        $("jobVideo").hidden = true;
-        $("jobName").textContent = error instanceof EditorProblem ? error.message : "The job could not be opened.";
-        return;
+        const problem = error instanceof EditorProblem ? error.message : "The job could not be opened.";
+        jobList = { name: null, items: [], problem };
       }
-      $("job").hidden = !job.name;
-      if (!job.name) return;
-      $("jobName").textContent = "Job " + job.name;
-      $("jobVideo").replaceChildren(
-        new Option(job.items.length ? "Choose a video" : "No videos in this job", ""),
-        ...job.items.map((v) => {
-          const state = v.missing ? "file not found" : jobStates[v.status],
-            option = new Option(v.name + (state ? " · " + state : ""), v.id);
-          option.disabled = v.missing;
-          return option;
-        }),
-      );
-      $("jobVideo").value = jobOpen;
+      showVideos();
+      takeQueue(await api("status"));
     }
     $("jobVideo").onchange = () => {
       if ($("jobVideo").value) start("open", { item: $("jobVideo").value });
@@ -1537,7 +1616,7 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     };
     $("forget").onclick = async () => {
-      if (!confirm("Delete saved edits for this video? Current edits stay open. Editing or exporting will save them again.")) return;
+      if (!confirm("Delete the saved scan and edits of this video? Current edits stay open. Editing or exporting will save them again.")) return;
       await edit("forget", {});
     };
     $("report").onclick = () => report(0);

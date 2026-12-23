@@ -180,6 +180,7 @@ class Clip:
     project: Path | None = None
     saved: bool = False
     save_error: str = ""
+    scanned: bool = False  # The scan is kept on this device.
     block: int = 32
     frame: int = 0
     # Unlike the revision, this stays the same while the video is open.
@@ -243,8 +244,8 @@ class Clip:
     def turns(self):
         return rotation(video(self.info))
 
-    def scan(self, detector, stop, progress):
-        self.stamp = self.signature()
+    def inspect(self, stop):
+        """Read the streams. Only a video with one main picture is supported."""
         self.info = probe(self.path, stop)
         v = video(self.info)
         if (
@@ -259,6 +260,11 @@ class Clip:
                 "Select a file with one primary video stream",
                 "Choose a video with one main picture. This file may contain multiple camera views.",
             )
+        return v
+
+    def scan(self, detector, stop, progress):
+        self.stamp = self.stamp or self.signature()
+        v = self.inspect(stop)
         tracker = Tracker()
         self.pts.clear()
         waiting = None

@@ -77,7 +77,9 @@ class Editor:
         with patch("media.detect", return_value=[]):
             app.clips.clear()
             self.page.reload()
-            self.page.wait_for_function("()=>document.querySelector('#pick').disabled===false")
+            self.page.wait_for_function(
+                "()=>document.querySelector('#pick').disabled===false"
+            )
             self.page.click("#pick")
             self.page.wait_for_function("()=>info && loaded>=0")
         self.set(faces, problems)
@@ -176,8 +178,13 @@ def layout(e):
     page.wait_for_selector("#report", state="hidden")
     # The page stays dark on a light system and uses only its own fonts.
     assert page.evaluate("matchMedia('(prefers-color-scheme: light)').matches")
-    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == "rgb(21, 16, 25)"
-    assert page.evaluate("document.fonts.check('700 16px Rajdhani') && document.fonts.check('14px Inter')")
+    assert (
+        page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+        == "rgb(21, 16, 25)"
+    )
+    assert page.evaluate(
+        "document.fonts.check('700 16px Rajdhani') && document.fonts.check('14px Inter')"
+    )
     # Zoom of 200% on the reference window gives half as many CSS pixels.
     for width, height in [
         (1440, 900),
@@ -227,7 +234,10 @@ def hours(e):
     clip.tracks = [dict.fromkeys(range(355, 361), (0.1, 0.1, 0.2, 0.2))]
     clip.issues = []
     e.refresh()
-    assert page.locator(".face .time").all_inner_texts() == ["00:59:10.000", "01:00:00.000"]
+    assert page.locator(".face .time").all_inner_texts() == [
+        "00:59:10.000",
+        "01:00:00.000",
+    ]
 
 
 def uneven(e):
@@ -308,7 +318,11 @@ def lanes(e):
         return [...Array(60).keys()].map(k=>{c.fillStyle=faceColor(k);c.fillRect(0,0,1,1);return [...c.getImageData(0,0,1,1).data].slice(0,3)})}"""
     )
     assert len({tuple(c) for c in colors}) == 60
-    surface, selected, warning = (0x24, 0x1D, 0x29), (0x41, 0x23, 0x39), (0xF2, 0xCB, 0x75)
+    surface, selected, warning = (
+        (0x24, 0x1D, 0x29),
+        (0x41, 0x23, 0x39),
+        (0xF2, 0xCB, 0x75),
+    )
     for c in colors:
         assert contrast(c, surface) >= 3 and contrast(c, selected) >= 3, c
         hue = cv2.cvtColor(np.uint8([[c]]), cv2.COLOR_RGB2HSV)[0, 0, 0] * 2
@@ -430,14 +444,17 @@ def behaviour(e):
     assert page.locator(".face .time").all_inner_texts() == times
     page.keyboard.press("Tab")
     assert page.evaluate("document.activeElement.dataset.part") == "who"
-    assert page.evaluate(
-        "getComputedStyle(document.activeElement).outlineStyle"
-    ) == "solid"
+    assert (
+        page.evaluate("getComputedStyle(document.activeElement).outlineStyle")
+        == "solid"
+    )
     page.keyboard.press("Tab")
     page.keyboard.press("Enter")
     at(min(clip.tracks[7]))
     # Fast changes to several faces all arrive.
-    page.evaluate("[0,3,5].forEach(k=>document.querySelector(`.identity input[data-track='${k}']`).click())")
+    page.evaluate(
+        "[0,3,5].forEach(k=>document.querySelector(`.identity input[data-track='${k}']`).click())"
+    )
     page.wait_for_function("()=>info?.disabled.length===4 && loaded>=0")
     assert clip.disabled == {0, 3, 5, 7}
     # A failed refresh puts the last confirmed state back.
@@ -445,7 +462,9 @@ def behaviour(e):
     page.route("**/toggle", lambda r: r.abort())
     page.route("**/info", lambda r: r.abort())
     page.click('.identity input[data-track="4"]')
-    page.wait_for_function("()=>document.querySelector('#status').innerText.includes('lost its connection')")
+    page.wait_for_function(
+        "()=>document.querySelector('#status').innerText.includes('lost its connection')"
+    )
     assert page.locator('.identity input[data-track="4"]').is_checked()
     assert page.locator(".face").count() == 14 and page.evaluate("!!info")
     page.unroute("**/toggle")
@@ -481,8 +500,16 @@ def behaviour(e):
         page.click("#pick")
         page.wait_for_function("()=>info?.times.length===30")
     held[0].fulfill(
-        json={"tracks": [[0, 1]], "trackRanges": [[[0, 1]]], "times": [0, 1],
-              "base": "1/30", "issues": [], "disabled": [], "manual": {}, "video": "old"}
+        json={
+            "tracks": [[0, 1]],
+            "trackRanges": [[[0, 1]]],
+            "times": [0, 1],
+            "base": "1/30",
+            "issues": [],
+            "disabled": [],
+            "manual": {},
+            "video": "old",
+        }
     )
     page.wait_for_timeout(200)
     assert page.evaluate("info.times.length") == 30
@@ -527,7 +554,9 @@ def portraits(e):
         e.portraits(14)
         assert len(most) == calls
         # Hidden portraits leave memory and stay hidden after refreshes.
-        page.evaluate("window.revoked=0;const o=URL.revokeObjectURL;URL.revokeObjectURL=u=>{revoked++;o.call(URL,u)};0")
+        page.evaluate(
+            "window.revoked=0;const o=URL.revokeObjectURL;URL.revokeObjectURL=u=>{revoked++;o.call(URL,u)};0"
+        )
         page.click("#images")
         state = page.evaluate("[revoked,portraits.size]")
         assert state == [14, 0], state
@@ -600,7 +629,7 @@ def portraits(e):
     assert all(u.startswith((origin, "blob:" + origin)) for u in e.requests)
     now = {p: p.stat().st_mtime_ns for p in e.folder.rglob("*") if p.is_file()}
     for path in set(now) - set(files):
-        assert path.suffix in (".json", ".position"), path
+        assert path.suffix in (".json", ".position", ".scan"), path
         assert b"\xff\xd8\xff" not in path.read_bytes()
     assert all(now[p] == t for p, t in files.items() if p.suffix == ".mov")
 
@@ -631,7 +660,9 @@ if __name__ == "__main__":
         make(root / "Other.mov", "testsrc2=s=320x180:r=30:d=1", *encode)
         make(root / "One.mov", "testsrc2=s=320x180:r=30", "-frames:v", "1", *encode)
         make(root / "Hour.mov", "testsrc2=s=160x90:r=1/10:d=3660", *encode)
-        uneven_times = "testsrc2=s=320x180:r=30:d=2,setpts='if(lt(N,30),N,2.5*N-45)/30/TB'"
+        uneven_times = (
+            "testsrc2=s=320x180:r=30:d=2,setpts='if(lt(N,30),N,2.5*N-45)/30/TB'"
+        )
         make(root / "Uneven.mov", uneven_times, "-fps_mode", "vfr", *encode)
         urls = queue.Queue()
         threading.Thread(

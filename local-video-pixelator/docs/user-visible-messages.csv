@@ -11,8 +11,8 @@ local-video-pixelator-index.html · undo,Manual correction available,↶ Undo bo
 local-video-pixelator-index.html · draw,Drawing inactive,Add box,Low,Add box,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · drawMode,Drawing active,Drag on frame,Low,Drag around a face,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · heading,Initial invitation,Open a video to get started,Low,Open a video to get started,VERIFIED,Chrome and Edge · tests/browser_messages.py
-local-video-pixelator-index.html · hint,Initial guidance,"Scan an MP4 or MOV for faces, entirely on this device.",Low,Choose an MP4 or MOV. Your video stays on this device.,VERIFIED,Chrome and Edge · tests/browser_messages.py
-local-video-pixelator-index.html · start,Empty workspace,Choose video,Low,Choose video,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · hint,Initial guidance,"Scan an MP4 or MOV for faces, entirely on this device.",Low,Choose one or more MP4 or MOV files. Everything stays on this device.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · start,Empty workspace,Choose video,Low,Choose videos,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · seek,Timeline accessible name,Frame,Low,Frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · prev,Previous frame control,Previous frame,Low,Previous frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · play,Playback control,Play or pause,Low,Play or pause,VERIFIED,Chrome and Edge · tests/browser_messages.py
@@ -214,10 +214,10 @@ app.py · startup,Missing video tool,Install {name} and add it to PATH. See READ
 app.py · startup,Ready to launch,Open in Chrome or Edge: {private URL},High,Opening the local editor…,VERIFIED,tests/test_messages.py · test_launch_failure
 app.py · startup,No supported browser,Browser launch failed. Open the URL above manually. {exception},High,The editor could not open. Enable a supported browser and restart Pixelator.,VERIFIED,tests/test_messages.py · test_launch_failure
 app.py · startup,Startup exception,{traceback},High,Pixelator could not start. Check the installation instructions and try again.,VERIFIED,tests/test_messages.py · test_startup_error
-app.py · choose,Native picker title,Open video,Low,Choose one video,VERIFIED,"Linux · real Tk dialog under Xvfb, title, type filter and Cancel checked"
+app.py · choose,Native picker title,Open video,Low,Choose one or more videos,VERIFIED,"Linux · real Tk dialog under Xvfb, title, type filter and Cancel checked"
 app.py · choose,Picker type filter,Videos,Low,Videos,VERIFIED,"Linux · real Tk dialog under Xvfb, title, type filter and Cancel checked"
 packaging/windows/launcher.c,Windows app title,Local Video Pixelator,Low,Local Video Pixelator,BLOCKED,Blocked · No Windows desktop. Cross-build only.
-packaging/windows/launcher.c,Windows picker title,Open video,Low,Choose one video,BLOCKED,Blocked · No Windows desktop. Cross-build only.
+packaging/windows/launcher.c,Windows picker title,Open video,Low,Choose one or more videos,BLOCKED,Blocked · No Windows desktop. Cross-build only.
 packaging/windows/launcher.c,Windows picker filter,"Videos (*.mp4, *.mov)",Low,"Videos (*.mp4, *.mov)",BLOCKED,Blocked · No Windows desktop. Cross-build only.
 packaging/windows/launcher.c,Launcher folder unavailable or too long,Silent exit,Medium,Move the entire Pixelator folder to a shorter path and try again.,BLOCKED,Blocked · No Windows desktop. Cross-build only.
 packaging/windows/launcher.c,Splash,Starting Local Video Pixelator…,Low,Starting Local Video Pixelator…,BLOCKED,Blocked · No Windows desktop. Cross-build only.
@@ -243,3 +243,12 @@ app.py · command,Open a video of the job,,Low,Opening the video…,IMPLEMENTED,
 app.py · JobError,A job file cannot be read or changed,,Medium,{message of jobfile.py},VERIFIED,tests/test_job.py
 local-video-pixelator-index.html · start,Export without boxes in a job,,Medium,"No faces or boxes are selected. Mark this video as checked in the job, with all faces visible?",IMPLEMENTED,Seen in a browser run with a synthetic job
 local-video-pixelator-index.html · showJob,The job list could not load,,Medium,The job could not be opened.,IMPLEMENTED,Not checked in a browser
+local-video-pixelator-index.html · scanJob,Videos that are not scanned,,Low,Scan {count} videos,VERIFIED,Chrome · tests/browser_queue.py
+local-video-pixelator-index.html · queueText,Queue runs,,Low,Scanning {number} of {total} · {percent}% · {count} ready to review,VERIFIED,Chrome · tests/browser_queue.py
+local-video-pixelator-index.html · queueText,Queue finished,,Low,{count} videos ready to review,VERIFIED,Chrome · tests/browser_queue.py
+local-video-pixelator-index.html · stopQueue,Queue runs,,Low,Stop scanning,VERIFIED,Chrome · tests/browser_queue.py
+local-video-pixelator-index.html · forget,Saved scan or edits,Delete saved edits,Medium,Delete saved data,VERIFIED,Chrome · tests/browser_queue.py
+app.py · work,Several videos chosen,,Low,Added {count} videos. Choose one in the list when its scan is ready.,VERIFIED,Chrome · tests/browser_queue.py
+app.py · work,Kept scan opened,,Low,Loaded the saved scan. Check which faces are selected.,VERIFIED,Chrome · tests/browser_queue.py
+app.py · scan_clip,Scan could not be kept,,Medium,Could not keep this scan. Check the available space. Pixelator scans the video again next time.,VERIFIED,tests/test_scan_queue.py
+app.py · command,Open a video that scans now,,Low,This video is scanning now. Open it when the scan is ready.,VERIFIED,tests/test_scan_queue.py
