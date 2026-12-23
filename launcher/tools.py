@@ -55,7 +55,9 @@ def environment(job):
 
 
 def spawn(args, cwd, job=None):
-    return subprocess.Popen(args, cwd=cwd, env=environment(job), stdin=subprocess.DEVNULL, start_new_session=not WINDOWS)
+    # The launcher runs without a console (pythonw). A tool that inherits its invalid output handles crashes at its first print.
+    return subprocess.Popen(args, cwd=cwd, env=environment(job), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=not WINDOWS)
 
 
 def console(args, cwd, job=None):

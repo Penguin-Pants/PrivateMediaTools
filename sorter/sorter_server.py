@@ -271,8 +271,11 @@ def make_server(pick, job=None, store=None, port=0):
 
 
 def say(text):
-    if sys.stdout:  # pythonw has no console
-        print(text, flush=True)
+    try:
+        if sys.stdout:  # pythonw has no console
+            print(text, flush=True)
+    except OSError:  # a console-less parent can give a closed output handle
+        pass
 
 
 def main(argv=None):

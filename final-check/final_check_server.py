@@ -233,8 +233,11 @@ def main(argv=None):
 
     srv = make_server((lambda: args.folder) if args.folder else pick, args.folder or jobfile.from_environment())
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    if sys.stdout:  # pythonw has no console
-        print(f"Final Check: {srv.address}", flush=True)
+    try:
+        if sys.stdout:  # pythonw has no console
+            print(f"Final Check: {srv.address}", flush=True)
+    except OSError:  # a console-less parent can give a closed output handle
+        pass
     if not args.no_browser:
         webbrowser.open(srv.address)
 

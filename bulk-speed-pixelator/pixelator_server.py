@@ -1011,8 +1011,11 @@ def make_server(pick=None, port=0, idle_exit=300, save_delay=0.0, boxes=None):
 
 
 def say(msg):
-    if sys.stdout:  # pythonw has no console
-        print(msg, flush=True)
+    try:
+        if sys.stdout:  # pythonw has no console
+            print(msg, flush=True)
+    except OSError:  # a console-less parent can give a closed output handle
+        pass
 
 
 def main(argv=None):
