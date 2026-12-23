@@ -98,11 +98,13 @@ const tableName = 'colors.cube';
 const isNeutral = ({ red, green, blue, saturation }) => !red && !green && !blue && saturation === 1;
 
 // The preview is SDR without a correction. An export stays HDR. `tableName` holds the colors, see hdr.mjs.
-function hdrGraph(preview, table) {
+function hdrGraph(preview, table, transfer) {
   const filters = preview ? [small + exact] : [];
   if (table) filters.push('scale=iw:ih' + exact, 'format=gbrp12le', 'lut3d=' + tableName + ':interp=tetrahedral');
+  // FFmpeg 9.1 takes these labels from the frames and ignores the options of the encoder.
+  filters.push('setparams=color_primaries=' + (preview ? 'bt709:color_trc=bt709' : 'bt2020:color_trc=' + transfer));
   if (preview) {
-    filters.push('setparams=color_primaries=bt709:color_trc=bt709', 'scale=iw:ih:out_color_matrix=bt709:out_range=tv' + exact, 'format=yuv420p');
+    filters.push('scale=iw:ih:out_color_matrix=bt709:out_range=tv' + exact, 'format=yuv420p');
   } else filters.push('scale=iw:ih:out_color_matrix=bt2020:out_range=tv' + exact, 'format=yuv420p10le', 'pad=ceil(iw/2)*2:ceil(ih/2)*2');
   return filters.join(',');
 }
@@ -173,7 +175,7 @@ export async function encode(command, input, output, info, correction, signal, {
   if (!preview) for (const stream of info.audio) args.push('-map', '0:' + stream.index);
   const transfer = info.video.color_transfer;
   const table = preview || (correction && !isNeutral(correction));
-  args.push('-vf', info.hdr ? hdrGraph(preview, table) : filterGraph(info, correction, preview), '-fps_mode', 'passthrough');
+  args.push('-vf', info.hdr ? hdrGraph(preview, table, transfer) : filterGraph(info, correction, preview), '-fps_mode', 'passthrough');
   const encoderAt = args.length;
   if (!preview && info.audio.length) {
     args.push('-c:a', 'copy');

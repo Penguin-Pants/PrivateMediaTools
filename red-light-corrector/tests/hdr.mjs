@@ -51,7 +51,7 @@ try {
     await writeFile(join(root, 'blocks.rgb'), row);
     const source = join(root, transfer + '.mp4');
     await exec('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb48le', '-s', '8x1', '-i', join(root, 'blocks.rgb'),
-      '-vf', 'scale=' + width + ':' + height + ':flags=neighbor:out_color_matrix=bt2020:out_range=tv,loop=11:1,format=yuv420p10le', '-r', '12',
+      '-vf', 'scale=' + width + ':' + height + ':flags=neighbor:out_color_matrix=bt2020:out_range=tv,loop=11:1,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=' + transfer, '-r', '12',
       '-c:v', 'libx265', '-crf', '4', '-x265-params', 'log-level=error', '-tag:v', 'hvc1',
       '-color_primaries', 'bt2020', '-color_trc', transfer, '-colorspace', 'bt2020nc', '-color_range', 'tv', source]);
     const info = await probe('ffprobe', source, signal);
