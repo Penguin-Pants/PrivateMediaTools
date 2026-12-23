@@ -62,6 +62,7 @@ async function test() {
   const source = join(root, 'red.mp4');
   const pcm = join(root, 'red.mov');
   const hdr = join(root, 'hdr.mp4');
+  const bars = join(root, 'bars.mp4');
   const outputFolder = join(root, 'saved');
   let server;
   let browser;
@@ -76,6 +77,13 @@ async function test() {
       '-t', '1', '-threads', '2', '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1',
       '-x265-params', 'pools=none:frame-threads=1:log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc',
       '-movflags', '+write_colr', hdr]);
+    // 16 still color blocks under red light.
+    const blocks = Buffer.concat([[222, 92, 70], [180, 60, 44], [140, 40, 30], [96, 28, 22], [240, 130, 104], [60, 18, 14], [200, 110, 60], [150, 52, 90],
+      [230, 150, 130], [120, 70, 60], [190, 40, 40], [80, 50, 60], [170, 90, 40], [210, 70, 90], [110, 30, 50], [250, 180, 150]].map((color) => Buffer.from(color)));
+    await writeFile(join(root, 'blocks.rgb'), blocks);
+    await exec('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '8x2', '-i', join(root, 'blocks.rgb'),
+      '-vf', 'scale=320:180:flags=neighbor:out_color_matrix=bt709,loop=24:1,format=yuv420p', '-c:v', 'libx264', '-crf', '4', '-r', '12',
+      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', bars]);
     server = await startVideoServer({ assetsRoot, tempRoot: work, outputFolder });
     const { origin } = server;
     const headers = { Origin: origin, 'X-RLC-Video': '1' };
@@ -127,20 +135,11 @@ async function test() {
 
     const preview = await prepare(source, 'preview', { red: -0.32, start: 0.5 });
     assert.equal(preview.start, 0.5);
-    const part = await fetch(origin + preview.corrected, { headers: { Range: 'bytes=0-15' } });
+    const part = await fetch(origin + preview.original, { headers: { Range: 'bytes=0-15' } });
     assert.equal(part.status, 206);
     assert.equal((await part.arrayBuffer()).byteLength, 16);
-    const sampled = [];
-    for (const key of ['original', 'corrected']) {
-      const path = join(root, key + '-preview.mp4');
-      const response = await fetch(origin + preview[key]);
-      assert.equal(response.status, 200);
-      await writeFile(path, Buffer.from(await response.arrayBuffer()));
-      const { stdout } = await exec('ffmpeg', ['-v', 'error', '-i', path, '-frames:v', '1',
-        '-vf', 'scale=1:1,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { encoding: 'buffer' });
-      sampled.push(stdout[0]);
-    }
-    assert.ok(sampled[1] < sampled[0] - 8, 'The fixed correction reduces red in the preview.');
+    assert.equal(preview.corrected, null, 'the page draws the correction');
+    assert.equal((await fetch(origin + '/api/media/' + preview.id + '/corrected')).status, 404);
 
     async function download(result, name) {
       const path = join(root, name);
@@ -149,6 +148,28 @@ async function test() {
       await writeFile(path, Buffer.from(await response.arrayBuffer()));
       return path;
     }
+
+    // Automatic values: the page gets them for all modes, and the same values as numbers give the same picture.
+    const found = await prepare(source, 'preview', { automatic: 'Balanced' });
+    assert.deepEqual(Object.keys(found.automatic.settings), ['Natural', 'Balanced', 'Aggressive']);
+    assert.ok(found.automatic.settings.Balanced.red < 0);
+    const measured = await prepare(source, 'export', { automatic: 'Balanced' });
+    const repeated = await prepare(source, 'export', found.automatic.settings.Balanced);
+    assert.equal(repeated.automatic, undefined);
+    const [first, again] = await Promise.all([measured, repeated].map(async (result) => Buffer.from(await (await fetch(origin + result.corrected)).arrayBuffer())));
+    assert.deepEqual(again, first);
+    assert.ok((await prepare(hdr, 'preview', { automatic: 'Natural' })).automatic.settings.Natural.red < 0);
+    const unknown = await fetch(origin + '/api/export', { method: 'POST', headers: { ...headers, 'X-RLC-Settings': '{"automatic":"x"}' }, body });
+    assert.equal(unknown.status, 400);
+
+    const clip = await prepare(pcm, 'clip', { red: -0.2, start: 1 });
+    assert.deepEqual([clip.original, clip.download], [null, null]);
+    const clipPath = join(root, 'clip.mp4');
+    await writeFile(clipPath, Buffer.from(await (await fetch(origin + clip.corrected)).arrayBuffer()));
+    const clipData = await streams(clipPath);
+    assert.deepEqual(clipData.streams.map((stream) => stream.codec_type), ['video', 'audio']);
+    assert.ok(Math.abs(Number(clipData.format.duration) - 1) < 0.2);
+    assert.equal((await fetch(origin + '/api/media/' + clip.id + '/save?name=a.mp4&date=1', { method: 'POST', headers })).status, 404);
 
     const exported = await prepare(source, 'export', { red: -0.2 });
     assert.equal(exported.notes.copiedAudio, 1);
@@ -212,7 +233,7 @@ async function test() {
 
     const clear = await fetch(origin + '/api/media/' + preview.id, { method: 'DELETE', headers });
     assert.equal(clear.status, 200);
-    assert.equal((await fetch(origin + preview.corrected)).status, 404);
+    assert.equal((await fetch(origin + preview.original)).status, 404);
 
     browser = await chromium.launch({ executablePath: process.env.RLC_CHROMIUM_PATH });
     const context = await browser.newContext({ acceptDownloads: true });
@@ -240,20 +261,44 @@ async function test() {
     assert.equal(await page.locator('#videos input:checked').count(), 0);
     await page.getByRole('button', { name: 'Select all' }).click();
     assert.equal(await page.locator('#videos input:checked').count(), 2);
-    await page.locator('#video-preset').selectOption('Balanced');
+    // Automatic is the start value. The first video loads its live preview and its values without a click.
+    const slider = page.locator('#video-red');
+    const preset = (name) => page.locator('[data-preset="' + name + '"]');
+    const pressed = (name) => preset(name).getAttribute('aria-pressed');
+    const ready = () => page.locator('#video-status').filter({ hasText: 'Live preview ready.' }).waitFor();
+    assert.equal(await pressed('auto-Natural'), 'true');
+    await ready();
+    const natural = Number(await slider.inputValue());
+    assert.ok(natural < 0);
+    await page.getByText('Dominant red cast detected.', { exact: false }).waitFor();
+    await preset('auto-Aggressive').click();
+    assert.ok(Number(await page.locator('#video-saturation').inputValue()) < 0.9, 'the other modes need no new preview');
+    // A click on another video stops the preview that loads. A change by hand stays with its video.
+    await page.locator('#videos button').nth(1).click();
+    await page.locator('#videos button').first().click();
+    await ready();
+    assert.equal(await page.locator('#video-title').textContent(), 'red.mp4');
+    await slider.fill('-0.25');
+    assert.equal(await page.locator('#video-scope').inputValue(), 'clip');
+    assert.equal(await pressed('Custom'), 'true');
+    assert.match(await page.locator('#videos li').first().textContent(), /Override/);
+    assert.doesNotMatch(await page.locator('#videos li').nth(1).textContent(), /Override/);
+    await page.getByRole('button', { name: 'Use shared preset for this video' }).click();
+    await page.locator('#video-scope').selectOption('shared');
+    assert.equal(await pressed('auto-Aggressive'), 'true');
     await page.locator('#video-scope').selectOption('clip');
     await page.locator('#video-red').fill('-0.39');
     assert.match(await page.locator('#videos li').first().textContent(), /Override/);
-    await page.getByRole('button', { name: 'Preview 8 seconds' }).click();
-    await page.getByText('Preview ready.', { exact: true }).waitFor();
-    assert.match(await page.locator('#video-original').getAttribute('src'), /\/original$/);
-    assert.match(await page.locator('#video-corrected').getAttribute('src'), /\/corrected$/);
+    assert.match(await page.locator('#video-source').getAttribute('src'), /\/original$/);
     await page.locator('#video-destination').selectOption('downloads');
     await page.getByRole('button', { name: 'Export checked' }).click();
     await page.getByText('2 videos ready to download, 0 failed.', { exact: true }).waitFor();
     assert.deepEqual(await page.locator('#video-output a').allTextContents(), [
       'Download red_corrected.mp4', 'Download red_corrected_2.mp4',
     ]);
+    const reports = await page.locator('#video-output li').allTextContents();
+    assert.doesNotMatch(reports[0], /Automatic/);
+    assert.match(reports[1], /Automatic: red -0\.\d\d, .*Confidence: /);
     const received = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download red_corrected.mp4', exact: true }).click();
     assert.equal((await received).suggestedFilename(), 'red_corrected.mp4');
@@ -268,6 +313,74 @@ async function test() {
     const dates = async (name) => Math.round((await stat(join(outputFolder, name))).mtimeMs);
     assert.equal(await dates('red_corrected_3.mp4'), Date.parse('2024-05-06T05:08:09Z'));
     assert.equal(await dates('red_corrected_4.mp4'), 1600000000000);
+
+    // The picture shows each change without a new preview, and it looks the same as the exported video.
+    let previews = 0;
+    page.on('request', (sent) => { if (sent.url().endsWith('/api/preview')) previews += 1; });
+    await page.locator('#video-files').setInputFiles(bars);
+    await page.locator('#videos button').last().click();
+    await ready();
+    const colors = () => page.locator('#video-picture').evaluate((canvas) => {
+      const copy = document.createElement('canvas');
+      copy.width = 8;
+      copy.height = 2;
+      const context = copy.getContext('2d');
+      for (let i = 0; i < 16; i += 1) {
+        context.drawImage(canvas, (i % 8 + 0.25) * canvas.width / 8, ((i >> 3) + 0.25) * canvas.height / 2, canvas.width / 16, canvas.height / 4, i % 8, i >> 3, 1, 1);
+      }
+      return [...context.getImageData(0, 0, 8, 2).data].filter((_, i) => i % 4 !== 3);
+    });
+    const difference = (a, b) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+    await page.locator('[data-view="original"]').click();
+    const plain = await colors();
+    await page.locator('[data-view="corrected"]').click();
+    const looks = {};
+    for (const name of ['auto-Natural', 'auto-Aggressive', 'Balanced']) {
+      await preset(name).click();
+      looks[name] = await colors();
+      assert.ok(difference(looks[name], plain) > 10, name + ' changes the picture');
+    }
+    assert.ok(difference(looks['auto-Natural'], looks['auto-Aggressive']) > 10);
+    await page.keyboard.press('c');
+    assert.deepEqual(await colors(), plain, 'C shows the original');
+    await page.keyboard.press('c');
+    assert.deepEqual(await colors(), looks.Balanced);
+    await page.locator('[data-view="split"]').click();
+    const split = await colors();
+    const half = (values, right) => values.filter((_, i) => (Math.floor(i / 3) % 8 >= 4) === right);
+    assert.deepEqual(half(split, false), half(plain, false));
+    assert.deepEqual(half(split, true), half(looks.Balanced, true));
+    await page.locator('[data-view="corrected"]').click();
+    for (const [name, value] of [['red', -0.27], ['green', 0.12], ['blue', 0.09], ['saturation', 0.8]]) await page.locator('#video-' + name).fill(String(value));
+    const custom = await colors();
+    await preset('Natural').click();
+    await preset('Custom').click();
+    assert.deepEqual(await colors(), custom, 'Custom keeps the values of the sliders');
+    assert.equal(previews, 1);
+    // The settings go to a clip for a check. A later change marks the clip as old.
+    await page.getByRole('button', { name: 'Apply to an 8-second clip' }).click();
+    await page.getByText('8-second clip with the settings that you see').waitFor();
+    await page.waitForFunction(() => document.querySelector('#video-clip').readyState > 0);
+    await slider.fill('-0.2');
+    await page.getByText('You changed the settings.', { exact: false }).waitFor();
+    await slider.fill('-0.27');
+    await page.getByText('8-second clip with the settings that you see').waitFor();
+    assert.deepEqual(await readdir(outputFolder).then((names) => names.filter((name) => name.startsWith('bars'))), [], 'a clip is not saved');
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+    await page.waitForFunction(() => Number(document.querySelector('#video-time').value) > 0.1);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Apply to the entire video' }).click();
+    await page.getByText('1 videos saved, 0 failed.', { exact: true }).waitFor();
+    const { stdout: exportedColors } = await exec('ffmpeg', ['-v', 'error', '-i', join(outputFolder, 'bars_corrected.mp4'), '-frames:v', '1', '-vf',
+      'scale=flags=accurate_rnd+full_chroma_int+full_chroma_inp,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { encoding: 'buffer' });
+    const expectedColors = [];
+    for (let i = 0; i < 16; i += 1) {
+      const at = ((i >> 3) * 90 + 45) * 320 + (i % 8) * 40 + 20;
+      expectedColors.push(...exportedColors.subarray(at * 3, at * 3 + 3));
+    }
+    assert.ok(difference(custom, expectedColors) <= 6, 'The preview matches the export: ' + JSON.stringify({ custom, expectedColors }));
+
     await page.getByRole('button', { name: 'Clear videos' }).click();
     await page.getByText('Videos cleared.', { exact: true }).waitFor();
     assert.equal(await page.locator('#videos li').count(), 0);
@@ -344,8 +457,8 @@ async function test() {
     await page.getByText('Job: Garden & party').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Export checked' }).isDisabled(), true);
     await page.getByRole('checkbox', { name: 'Check red.mp4' }).check();
-    await page.getByRole('button', { name: 'Preview 8 seconds' }).click();
-    await page.getByText('Preview ready.', { exact: true }).waitFor();
+    await ready();
+    await page.locator('#video-picture').waitFor();
     for (let run = 0; run < 2; run += 1) {
       await page.getByRole('button', { name: 'Export checked' }).click();
       await page.getByText('1 videos saved, 0 failed.', { exact: true }).waitFor();

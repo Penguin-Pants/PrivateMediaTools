@@ -71,7 +71,7 @@ globalThis.RlcCorrection = (() => {
     if (cast) reasons.push('Dominant red cast detected.');
     if (source.weak > 0.25) reasons.push('Weak green or blue signal limits recoverable color. Boosting it may increase noise.');
     if (source.clipped > 0.12) reasons.push('Clipped channels have lost detail.');
-    if (source.mixed) reasons.push('Lighting varies across this photo.');
+    if (source.mixed) reasons.push('Lighting varies across the picture.');
     if (!source.visible) reasons.push('There is too little visible signal to assess color.');
     if (!reasons.length) reasons.push('No strong red cast or major clipping detected.');
     const confidence = !source.visible || source.weak > 0.45 || source.clipped > 0.3 || source.mixed
@@ -90,7 +90,7 @@ globalThis.RlcCorrection = (() => {
         );
       }
       const recipe = candidates.reduce((best, current) => rank(current, source, strength) < rank(best, source, strength) - 1e-6 ? current : best);
-      return [mode, { ...recipe, confidence, reasons }];
+      return [mode, { ...recipe, cast, confidence, reasons }];
     }));
   }
 

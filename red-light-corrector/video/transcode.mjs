@@ -5,6 +5,12 @@ const defaults = { red: -0.12, green: 0.03, blue: 0.04, saturation: 0.9 };
 
 export function settings(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid correction settings.');
+  const start = input.start ?? 0;
+  if (!Number.isFinite(start) || start < 0 || start > 86400) throw new Error('Invalid preview start time.');
+  if (input.automatic !== undefined) {
+    if (!['Natural', 'Balanced', 'Aggressive'].includes(input.automatic)) throw new Error('Invalid correction settings.');
+    return { automatic: input.automatic, start: Number(start.toFixed(3)) };
+  }
   const output = {};
   for (const [key, fallback] of Object.entries(defaults)) {
     const value = input[key] ?? fallback;
@@ -14,8 +20,6 @@ export function settings(input) {
     }
     output[key] = Number(value.toFixed(3));
   }
-  const start = input.start ?? 0;
-  if (!Number.isFinite(start) || start < 0 || start > 86400) throw new Error('Invalid preview start time.');
   return { ...output, start: Number(start.toFixed(3)) };
 }
 
@@ -23,12 +27,14 @@ async function run(command, args, signal, label, { output = false } = {}) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { signal, windowsHide: true, stdio: ['ignore', output ? 'pipe' : 'ignore', 'pipe'] });
-    let stdout = '';
+    const stdout = [];
+    let stdoutBytes = 0;
     let stderrBytes = 0;
     let failure;
     child.stdout?.on('data', (chunk) => {
-      stdout += chunk.toString();
-      if (stdout.length > 1024 * 1024) {
+      stdout.push(chunk);
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > 1024 * 1024) {
         failure = new Error(label + ' returned too much data.');
         child.kill();
       }
@@ -42,7 +48,7 @@ async function run(command, args, signal, label, { output = false } = {}) {
       else if (failure) reject(failure);
       else if (code !== 0) reject(new Error(label + ' failed. Check the file and use a full FFmpeg build with libx264 and zscale.'
         + (stderrBytes ? '' : ' No diagnostic was available.')));
-      else resolve(stdout);
+      else resolve(Buffer.concat(stdout));
     });
   });
 }
@@ -77,7 +83,7 @@ export async function probe(command, input, signal) {
   return { video, audio, duration, hdr, dolby: Boolean(dolby), taken: captureTime(data.format?.tags) };
 }
 
-export function filterGraph(info, correction, preview) {
+function toSdr(info) {
   const filters = [];
   if (info.hdr) {
     filters.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=mobius:desat=2',
@@ -85,24 +91,50 @@ export function filterGraph(info, correction, preview) {
   } else if (info.video.color_primaries === 'smpte432' || info.video.color_primaries === 'bt2020') {
     filters.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709:t=bt709:m=bt709:r=limited', 'format=yuv420p');
   }
-  if (correction) {
-    const { red, green, blue, saturation } = correction;
+  return filters;
+}
+
+export function filterGraph(info, correction, preview) {
+  const filters = toSdr(info);
+  const { red, green, blue, saturation } = correction ?? { red: 0, green: 0, blue: 0, saturation: 1 };
+  // Without these flags, each conversion between YUV and RGB makes the colors about 2 of 255 darker.
+  const exact = ':flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp';
+  if (red || green || blue || saturation !== 1) filters.push('scale=iw:ih' + exact, 'format=gbrp');
+  // colorbalance makes pure colors gray, even when all its values are zero.
+  if (red || green || blue) {
     const balance = [['rs', red * 0.55], ['gs', green * 0.55], ['bs', blue * 0.55],
       ['rm', red], ['gm', green], ['bm', blue], ['rh', red * 0.7], ['gh', green * 0.7], ['bh', blue * 0.7]];
     filters.push('colorbalance=' + balance.map(([key, value]) => key + '=' + value.toFixed(4)).join(':') + ':pl=1');
-    filters.push('eq=saturation=' + saturation);
   }
-  if (preview) filters.push("scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709");
-  else filters.push('scale=iw:ih:out_color_matrix=bt709', 'pad=ceil(iw/2)*2:ceil(ih/2)*2');
+  if (saturation !== 1) {
+    const shares = { r: 0.2126, g: 0.7152, b: 0.0722 };
+    const mix = Object.keys(shares).flatMap((to) => Object.entries(shares).map(([from, share]) => to + from + '='
+      + (share * (1 - saturation) + (from === to ? saturation : 0)).toFixed(5)));
+    filters.push('colorchannelmixer=' + mix.join(':'));
+  }
+  // The explicit format makes the scale filter do the color conversion. A later automatic conversion can use other values.
+  const color = ':out_color_matrix=bt709:out_range=tv' + exact;
+  if (preview) filters.push("scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" + color, 'format=yuv420p');
+  else filters.push('scale=iw:ih' + color, 'format=yuv420p', 'pad=ceil(iw/2)*2:ceil(ih/2)*2');
   return filters.join(',');
 }
 
-export async function encode(command, input, output, info, correction, signal, { preview = false, start = 0, timescale = 0 } = {}) {
+// One frame as RGBA pixels, with the colors that the correction gets. Empty if the video has no frame at this time.
+export async function readFrame(command, input, info, time, side, signal) {
+  const filters = [...toSdr(info), 'scale=' + side + ':' + side + ':flags=area', 'format=rgba'].join(',');
+  return run(command, ['-hide_banner', '-v', 'error', '-nostdin', '-filter_threads', '2', '-ss', time.toFixed(3), ...inputOptions,
+    '-threads', '2', '-i', input, '-map', '0:' + info.video.index, '-frames:v', '1', '-vf', filters, '-f', 'rawvideo', 'pipe:1'],
+  signal, 'Color analysis', { output: true });
+}
+
+export async function encode(command, input, output, info, correction, signal, { preview = false, clip = false, start = 0, timescale = 0 } = {}) {
   const args = ['-hide_banner', '-v', 'error', '-nostdin', '-n', '-filter_threads', '2'];
-  if (preview) args.push('-ss', String(start));
+  // A clip has the quality of an export. A preview is small and has no sound.
+  const part = preview || clip;
+  if (part) args.push('-ss', String(start));
   args.push(...inputOptions, '-threads', '2', '-i', input, '-map', '0:' + info.video.index);
-  if (preview) args.push('-t', '8');
-  else for (const stream of info.audio) args.push('-map', '0:' + stream.index);
+  if (part) args.push('-t', '8');
+  if (!preview) for (const stream of info.audio) args.push('-map', '0:' + stream.index);
   args.push('-vf', filterGraph(info, correction, preview), '-fps_mode', 'passthrough',
     '-c:v', 'libx264', '-threads:v', '4', '-preset', preview ? 'veryfast' : 'medium', '-crf', preview ? '22' : '18',
     '-pix_fmt', 'yuv420p', '-x264-params', 'colorprim=bt709:transfer=bt709:colormatrix=bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv');
@@ -113,7 +145,7 @@ export async function encode(command, input, output, info, correction, signal, {
     });
   }
   args.push('-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1');
-  if (!preview) {
+  if (!part) {
     // restoreMetadata copies all other metadata and moves the movie header to the start.
     [info.video, ...info.audio].forEach((stream, index) => {
       for (const key of ['language', 'handler_name']) {
@@ -122,7 +154,7 @@ export async function encode(command, input, output, info, correction, signal, {
     });
     if (timescale >= 600) args.push('-movie_timescale', String(timescale));
   }
-  args.push('-movflags', preview ? '+faststart+write_colr' : '+write_colr', output);
+  args.push('-movflags', part ? '+faststart+write_colr' : '+write_colr', output);
   await run(command, args, signal, preview ? 'Preview encoding' : 'Export encoding');
 }
 

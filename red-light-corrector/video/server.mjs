@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { automaticSettings } from './automatic.mjs';
 import { readMetadata, restoreMetadata } from './metadata.mjs';
 import { checkTools, encode, outputNotes, probe, settings } from './transcode.mjs';
 import { correctionSource, JobError, OpenJobs } from './jobfile.mjs';
@@ -27,6 +28,7 @@ const assets = new Map([
   ['/worker-source.js', 'worker-source.js'],
   ...['app.js', 'launcher.js', 'metadata.js', 'presets.js', 'zip.js'].map((file) => ['/src/' + file, 'src/' + file]),
   ['/video/app.js', 'video/app.js'],
+  ['/video/live.js', 'video/live.js'],
 ]);
 const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' };
 
@@ -106,7 +108,8 @@ export async function startVideoServer({
   let origin;
   let closing;
 
-  async function processVideo(req, res, preview) {
+  async function processVideo(req, res, action) {
+    const preview = action === 'preview';
     if (!videoTools) {
       try {
         await checkTools(ffmpeg, ffprobe);
@@ -150,12 +153,17 @@ export async function startVideoServer({
       if (!inJob) await pipeline(req, createWriteStream(input, { flags: 'wx' }), { signal });
       const info = await probe(ffprobe, input, signal);
       const start = Math.min(correction.start, Math.max(0, info.duration - 0.05));
-      const output = join(directory, 'corrected.mp4');
-      if (preview) {
-        await encode(ffmpeg, input, join(directory, 'original.mp4'), info, null, signal, { preview, start });
+      const output = join(directory, preview ? 'original.mp4' : 'corrected.mp4');
+      // The page gets the values, so the user can see and change them.
+      let automatic;
+      if (correction.automatic) {
+        automatic = await automaticSettings(ffmpeg, input, info, signal);
+        correction = automatic.settings[correction.automatic];
       }
       let omitted = [];
-      if (preview) await encode(ffmpeg, input, output, info, correction, signal, { preview, start });
+      // The page draws the correction on the preview, so a preview holds only the original picture. A clip is a part of the export.
+      if (preview) await encode(ffmpeg, input, output, info, null, signal, { preview, start });
+      else if (action === 'clip') await encode(ffmpeg, input, output, info, correction, signal, { clip: true, start });
       else {
         const encoded = join(directory, 'encoded.mp4');
         const metadata = await readMetadata(input);
@@ -166,7 +174,7 @@ export async function startVideoServer({
         await probe(ffprobe, output, signal);
       }
       if (!inJob) await rm(input);
-      const bytes = (await stat(output)).size + (preview ? (await stat(join(directory, 'original.mp4'))).size : 0);
+      const bytes = (await stat(output)).size;
       if (stored + bytes > maxStored) {
         status = 507;
         response = { error: 'There is insufficient room in the session export limit. Clear prepared exports.' };
@@ -174,13 +182,13 @@ export async function startVideoServer({
       }
       signal.throwIfAborted();
       const base = '/api/media/' + id + '/';
-      results.set(id, { directory, bytes, preview, taken: info.taken });
+      results.set(id, { directory, bytes, action, taken: info.taken });
       stored += bytes;
       retained = true;
       status = 200;
       response = {
-        id, original: preview ? base + 'original' : null, corrected: base + 'corrected',
-        download: preview ? null : base + 'download', start, duration: info.duration, notes: outputNotes(info, omitted),
+        id, original: preview ? base + 'original' : null, corrected: preview ? null : base + 'corrected',
+        download: action === 'export' ? base + 'download' : null, start, duration: info.duration, automatic, notes: outputNotes(info, omitted),
       };
     } catch (error) {
       if (!res.destroyed) {
@@ -246,8 +254,8 @@ export async function startVideoServer({
     }
 
     try {
-      if (req.method === 'POST' && (path === '/api/preview' || path === '/api/export')) {
-        await processVideo(req, res, path.endsWith('preview'));
+      if (req.method === 'POST' && ['/api/preview', '/api/clip', '/api/export'].includes(path)) {
+        await processVideo(req, res, path.slice(5));
         return;
       }
       if (req.method === 'GET' && path === '/api/output') return json(res, 200, { folder: saveFolder.current(), fixed: saveFolder.fixed });
@@ -286,12 +294,12 @@ export async function startVideoServer({
           if (results.delete(media[1])) stored -= result.bytes;
           return json(res, 200, { removed: true });
         }
-        if (req.method === 'POST' && media[2] === 'save' && !result.preview) {
+        if (req.method === 'POST' && media[2] === 'save' && result.action === 'export') {
           await save(req, res, () => createReadStream(join(result.directory, 'corrected.mp4')), result.taken);
           return;
         }
         if ((req.method === 'GET' || req.method === 'HEAD') && media[2] && media[2] !== 'save'
-            && (result.preview || media[2] !== 'original') && (!result.preview || media[2] !== 'download')) {
+            && (result.action === 'preview') === (media[2] === 'original') && (media[2] !== 'download' || result.action === 'export')) {
           const name = media[2] === 'original' ? 'original.mp4' : 'corrected.mp4';
           await serveFile(req, res, join(result.directory, name), 'video/mp4', { ranges: true, attachment: media[2] === 'download' });
           return;

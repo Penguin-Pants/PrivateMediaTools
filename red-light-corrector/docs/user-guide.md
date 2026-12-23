@@ -18,9 +18,30 @@ Open `dist/red-light-corrector/index.html` in Chrome on Windows 11. You can copy
 
 1. Prepare the app as above. Install a full [Windows FFmpeg build](https://ffmpeg.org/download.html#build-windows) with `ffmpeg`, `ffprobe`, libx264, zscale and tonemap. Put both executables on PATH, or set `RLC_FFMPEG_PATH` and `RLC_FFPROBE_PATH` to their full paths before launching.
 2. In the packaged app folder, run `node launch.mjs`. Open the printed local address in Chrome. Use the **Photos** and **Video** tabs to switch modes. The photo app still opens directly from its HTML file.
-3. Drop MOV or MP4 clips onto the Video page. Pick a representative clip, set a start time and select **Preview 8 seconds**. Compare the original color and corrected versions. Tune the **Shared preset** once, or select **This video** to make an override.
-4. Check the clips to export. Choose **Save next to the originals** to save files with the date of the video, or **Prepare downloads** for individual download links. The run continues after an individual file fails. You can cancel the current run or uncheck the successful clips before trying again.
+3. Drop MOV or MP4 clips onto the Video page. Select a video. Its live preview loads and shows 8 seconds. Change the correction and compare it with the original, see [Live preview](#live-preview). Then select **Apply to an 8-second clip** to check a part of the result, or **Apply to the entire video** to export the video.
+4. To export more than one video, check them and select **Export checked**. Choose **Save next to the originals** to save files with the date of the video, or **Prepare downloads** for individual download links. The run continues after an individual file fails. You can cancel the current run or uncheck the successful clips before trying again.
 5. Finish downloads before closing the launcher. **Clear videos** removes prepared results for the current page. Press Ctrl+C in the launcher to shut it down and remove its session directory.
+
+### Live preview
+
+- Each change of a preset or slider shows immediately, also while the preview plays.
+- **Original** and **Corrected** switch the picture. The key C does the same. **Split** shows the original on the left and the correction on the right. Drag on the picture to move the line.
+- **Custom** brings back the last values that you set with the sliders.
+- **Start (seconds)** selects another part of the video.
+- **Apply to an 8-second clip** makes a clip in export quality, with sound. It shows below the live preview and is not saved. After a change of the settings, make a new clip.
+- **Apply to the entire video** exports the selected video to the selected destination.
+
+The live preview is smaller than the video. It needs graphics acceleration in the browser. Exports work without it.
+
+### Automatic settings for videos
+
+**Automatic natural** is the start value. The app checks 16 frames from the full video and measures the red light in the same way as for photos. Each video gets its own values. **Automatic balanced** and **Automatic aggressive** remove more red.
+
+- The app measures a video at its first preview or export. The sliders then show the values, and the text above them shows the confidence.
+- To change the values, move a slider. The change applies only to the selected video, and the other videos stay automatic. **Use shared preset for this video** removes the change.
+- **Natural**, **Balanced** and **Aggressive** use the same values for all videos. If you change a slider with one of these presets, the change applies to all videos without an override.
+- A video keeps one set of values from start to end, so the correction does not flicker. If the light changes during the video, the confidence is low. The app then corrects for the red light if at least half of the checked frames are red. If fewer are red, it does not change the color.
+- A video without a strong red cast keeps its color.
 
 The launcher listens only on `127.0.0.1`, on port 18749 by default. Set `RLC_VIDEO_PORT` if that port is in use. Photo preferences saved through the launcher belong to that address. Photo preferences saved from the HTML file belong to its file location. The launcher reads the browser-selected file into a local temporary directory, removes the temporary input after processing and keeps prepared files there until cleared or the launcher closes. A forced process kill can leave a `red-light-video-*` directory in the system temporary folder. No files are sent off the computer.
 
@@ -33,7 +54,7 @@ Video exports keep the metadata of the original. This includes GPS, camera, capt
 
 Kept metadata can show where and when a video was made. Think about this before you share an export.
 
-The app processes one video at a time. It accepts up to 100 files, with a limit of 8 GiB per file. Prepared results share a 32 GiB session limit. Use folder export to release temporary outputs as the batch runs. RGB settings stay fixed through each clip to avoid frame-to-frame color shifts. Severe red illumination can still leave color missing.
+The app processes one video at a time. It accepts up to 100 files, with a limit of 8 GiB per file. Prepared results share a 32 GiB session limit. Use folder export to release temporary outputs as the batch runs. Severe red illumination can still leave color missing.
 
 ## Work on a job
 
