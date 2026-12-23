@@ -87,6 +87,7 @@ local-video-pixelator-index.html · report,Report placeholder,Metadata compariso
 local-video-pixelator-index.html · report,Reader version field,ExifTool:ExifToolVersion,Low,Video details reader version,BLOCKED,Blocked · Comparison used the same reader version. No change to display.
 app.py · job,Initial status from server,Choose a video to begin,Low,Choose Open video to begin.,VERIFIED,Chrome and Edge · tests/browser_messages.py
 app.py · STAGES,Encoding progress,"Encoding · {required} MiB needed, {free} MiB available",Medium,Applying pixelation,VERIFIED,tests/test_messages.py · test_stage_labels and Chrome and Edge · tests/browser_messages.py
+app.py · STAGES,Encoding progress with an NVIDIA card,Applying pixelation,Medium,Applying pixelation with the graphics card,VERIFIED,tests/test_gpu_export.py · test_processor_finishes_when_the_card_fails
 app.py · STAGES,Remuxing progress,"Remuxing · {required} MiB needed, {free} MiB available",Medium,Combining the video with its original sound and other tracks,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Repairing track headers progress,"Repairing track headers · {required} MiB needed, {free} MiB available",Medium,Restoring video details,VERIFIED,tests/test_messages.py · test_stage_labels
 app.py · STAGES,Copying tags progress,Copying tags,Medium,Copying the original video details,VERIFIED,tests/test_messages.py · test_stage_labels
