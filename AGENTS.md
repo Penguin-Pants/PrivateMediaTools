@@ -14,7 +14,7 @@ Before any work, read and follow `.agents/shared/instructions.md`. If the file i
 
 Add project constraints, architecture, commands and decisions here or in docs/project-context.md. This entry point remains project-owned after creation.
 
-- Each tool has its own folder. Read the `AGENTS.md` or `agents.md` in that folder before you change the tool, and run its commands from that folder.
+- Each tool has its own folder. Read the `AGENTS.md` in that folder before you change the tool, and run its commands from that folder.
 - Keep the shared standards, skills and workflows at the repository root only. Do not copy them into a tool folder.
 - GitHub runs only the workflows in the root `.github/workflows/`. Give each tool its own workflow with a path filter.
 - The user uses the tools on Windows only. Run the tool tests on Windows only. The small repository checks and the build of Local Video Pixelator use Linux because it costs less.
