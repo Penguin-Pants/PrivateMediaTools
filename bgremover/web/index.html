@@ -23,6 +23,8 @@
   #status.note { width: 100%; color: var(--ui-text); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   #job { width: 100%; }
+  .folder-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); color: var(--ui-text-muted); }
+  .folder-row span { overflow-wrap: anywhere; }
   #file-input { display: none; }
   @media (min-width: 640px) { main { padding-inline: var(--space-6); } }
 </style>
@@ -47,6 +49,10 @@
   <div class="actions">
     <button id="save" class="primary" disabled>Save</button>
     <button id="dl" disabled>Download PNG</button>
+  </div>
+  <div id="folder-row" class="folder-row" hidden>
+    <span id="folder-label"></span>
+    <button id="folder-change" type="button">Change folder</button>
   </div>
 </main>
 

@@ -2,13 +2,14 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
-import { join, resolve as resolvePath } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { readMetadata, restoreMetadata } from './metadata.mjs';
 import { checkTools, encode, outputNotes, probe, settings } from './transcode.mjs';
 import { correctionSource, JobError, OpenJobs } from './jobfile.mjs';
 import { saveInJob, saveNew } from './save.mjs';
+import { SaveFolder } from './savefolder.mjs';
 
 const maxInput = 8 * 1024 ** 3;
 const maxPhoto = 512 * 1024 ** 2;
@@ -84,12 +85,12 @@ async function readFolder(req) {
 
 export async function startVideoServer({
   assetsRoot, ffmpeg = 'ffmpeg', ffprobe = 'ffprobe', tempRoot = tmpdir(), port = 0,
-  outputFolder = join(homedir(), 'Red Light Corrector'),
+  // The user chooses the folder in a folder window. outputFolder sets it with no window.
+  outputFolder = null, saveFolder = new SaveFolder('red-light-corrector', { fixed: outputFolder }),
 }) {
   // Photos do not need FFmpeg.
   let videoTools = await checkTools(ffmpeg, ffprobe).then(() => true, () => false);
   const jobs = new OpenJobs();
-  const folder = resolvePath(outputFolder);
   const workspace = await mkdtemp(join(tempRoot, 'red-light-video-'));
   const results = new Map();
   let stored = 0;
@@ -202,6 +203,8 @@ export async function startVideoServer({
     if (!/^[^<>:"/\\|?*\u0000-\u001f]{1,200}\.(jpg|png|mp4)$/.test(name) || Number.isNaN(new Date(date).getTime())) {
       return json(res, 400, { error: 'The file name or date is not valid.' });
     }
+    const folder = query.has('job') ? null : await saveFolder.get();
+    if (!query.has('job') && !folder) return json(res, 409, { error: 'Choose a save folder first.' });
     const target = query.has('job') ? {
       ...await jobs.item(query.get('job'), query.get('item'), correctionSource),
       current: query.get('current') ?? '', extra: query.has('extra'), keepBoxes: query.has('boxes'),
@@ -240,7 +243,14 @@ export async function startVideoServer({
         await processVideo(req, res, path.endsWith('preview'));
         return;
       }
-      if (req.method === 'GET' && path === '/api/output') return json(res, 200, { folder });
+      if (req.method === 'GET' && path === '/api/output') {
+        return json(res, 200, { folder: await saveFolder.get(), fixed: Boolean(saveFolder.fixed) });
+      }
+      // The window opens on this computer, so a page cannot set a path.
+      if (req.method === 'POST' && path === '/api/output/choose') {
+        const chosen = await saveFolder.choose('Choose the folder for the corrected files');
+        return json(res, 200, { folder: chosen, fixed: Boolean(saveFolder.fixed) });
+      }
       if (req.method === 'POST' && path === '/api/save') {
         const size = Number(req.headers['content-length']);
         if (!(size > 0 && size <= maxPhoto)) return json(res, 413, { error: 'The photo is too large to save.' });
@@ -305,7 +315,7 @@ export async function startVideoServer({
   origin = 'http://' + host;
   return {
     origin,
-    outputFolder: folder,
+    saveFolder,
     videoTools,
     stop() {
       closing ||= (async () => {

@@ -368,6 +368,56 @@ async function test() {
     await page.goto(origin + '/index.html?job=closed');
     await page.getByText('This job is not open.').waitFor();
 
+    // The pages ask for the save folder before the first save or export, show it and can change it.
+    const folderA = join(root, 'folder-a');
+    const folderB = join(root, 'folder-b');
+    await mkdir(folderA);
+    await mkdir(folderB);
+    let reply = null;
+    let opened = 0;
+    const { SaveFolder: Chooser } = await import(pathToFileURL(join(assetsRoot, 'video/savefolder.mjs')));
+    const choosing = await startVideoServer({
+      assetsRoot, tempRoot: work,
+      saveFolder: new Chooser('page', { file: join(root, 'page-choice.json'), window: async () => (opened += 1, reply) }),
+    });
+    const second = await browser.newContext();
+    try {
+      const view = await second.newPage();
+      await view.goto(choosing.origin + '/video.html');
+      await view.getByText('Save folder: not chosen yet.').waitFor();
+      await view.locator('#video-files').setInputFiles(source);
+      await view.getByText('red.mp4').first().waitFor();
+      await view.locator('#video-destination').selectOption('folder');
+      await view.getByRole('button', { name: 'Export checked' }).click();
+      await view.getByText('No folder was chosen. Nothing was exported.', { exact: true }).waitFor();
+      assert.equal(opened, 1);
+      assert.deepEqual(await readdir(folderA), [], 'nothing is saved when the window is closed');
+
+      await view.goto(choosing.origin + '/index.html');
+      await view.getByText('Save folder: not chosen yet.').waitFor();
+      await view.locator('#files').setInputFiles(photo);
+      await view.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'));
+      await view.getByRole('button', { name: 'Save to folder' }).click();
+      await view.getByText('No folder was chosen. Nothing was saved.').waitFor();
+      assert.equal(opened, 2);
+      reply = folderA;
+      await view.getByRole('button', { name: 'Save to folder' }).click();
+      await view.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      assert.equal(opened, 3);
+      assert.deepEqual(await readdir(folderA), ['IMG_1_natural.jpg']);
+      assert.equal(await view.locator('#output-folder').textContent(), 'Save folder: ' + folderA);
+      await view.getByRole('button', { name: 'Save to folder' }).click();
+      await view.locator('#export-log').filter({ hasText: 'IMG_1_natural (2).jpg' }).waitFor();
+      assert.equal(opened, 3, 'the folder is remembered');
+      reply = folderB;
+      await view.getByRole('button', { name: 'Change folder' }).click();
+      await view.getByText('Save folder: ' + folderB, { exact: true }).waitFor();
+      assert.equal(opened, 4);
+    } finally {
+      await second.close();
+      await choosing.stop();
+    }
+
     // Photos do not need FFmpeg.
     const photosOnly = await startVideoServer({ assetsRoot, tempRoot: work, outputFolder, ffmpeg: 'no-ffmpeg' });
     assert.equal(photosOnly.videoTools, false);
@@ -375,6 +425,41 @@ async function test() {
     assert.equal(noVideo.status, 503);
     assert.match((await noVideo.json()).error, /FFmpeg/);
     await photosOnly.stop();
+
+    // The user chooses the save folder. Nothing is saved before that, and a page cannot set a path.
+    const { SaveFolder } = await import(pathToFileURL(join(assetsRoot, 'video/savefolder.mjs')));
+    const chosenFolder = join(root, 'chosen');
+    await mkdir(chosenFolder);
+    const choiceFile = join(root, 'choice.json');
+    let answer = null;
+    let windows = 0;
+    const ask = async () => { windows += 1; return answer; };
+    const asking = await startVideoServer({ assetsRoot, tempRoot: work, ffmpeg: 'no-ffmpeg', saveFolder: new SaveFolder('test', { file: choiceFile, window: ask }) });
+    try {
+      const from = { Origin: asking.origin, 'X-RLC-Video': '1' };
+      const save = () => fetch(asking.origin + '/api/save?name=a.jpg&date=1', { method: 'POST', headers: from, body: 'x' });
+      assert.deepEqual(await (await fetch(asking.origin + '/api/output')).json(), { folder: null, fixed: false });
+      assert.equal((await save()).status, 409, 'no save before the user chooses a folder');
+      assert.equal((await fetch(asking.origin + '/api/output/choose', { method: 'POST' })).status, 403);
+      assert.equal(windows, 0, 'another site cannot open the window');
+      assert.deepEqual(await (await fetch(asking.origin + '/api/output/choose', { method: 'POST', headers: from })).json(), { folder: null, fixed: false });
+      assert.equal((await save()).status, 409, 'a closed window chooses nothing');
+      answer = chosenFolder;
+      assert.equal((await (await fetch(asking.origin + '/api/output/choose', { method: 'POST', headers: from })).json()).folder, chosenFolder);
+      const saved = await save();
+      assert.equal(saved.status, 200);
+      assert.equal(await readFile(join(chosenFolder, 'a.jpg'), 'utf8'), 'x');
+      assert.equal((await readdir(chosenFolder)).length, 1);
+    } finally {
+      await asking.stop();
+    }
+    const again = await startVideoServer({ assetsRoot, tempRoot: work, ffmpeg: 'no-ffmpeg', saveFolder: new SaveFolder('test', { file: choiceFile, window: ask }) });
+    try {
+      assert.equal((await (await fetch(again.origin + '/api/output')).json()).folder, chosenFolder, 'the next start remembers the folder');
+      assert.equal(windows, 2);
+    } finally {
+      await again.stop();
+    }
 
     assert.deepEqual(await readFile(source), body);
     assert.deepEqual(requests, []);

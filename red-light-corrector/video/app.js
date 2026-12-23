@@ -164,6 +164,27 @@
     return result;
   }
 
+  // The launcher opens a folder window on this computer. The page never sends a path.
+  async function outputState() {
+    const response = await fetch('/api/output');
+    if (!response.ok) throw new Error('The launcher did not answer.');
+    return response.json();
+  }
+
+  function showOutput({ folder, fixed }) {
+    byId('video-folder').textContent = folder ? 'Save folder: ' + folder : 'Save folder: not chosen yet. The app asks before the first export.';
+    byId('video-folder-change').hidden = fixed;
+  }
+
+  // Returns the folder, or null if the user closed the folder window.
+  async function chooseOutput(signal) {
+    const response = await fetch('/api/output/choose', { method: 'POST', headers: { 'X-RLC-Video': '1' }, signal });
+    if (!response.ok) throw new Error('The folder window did not open.');
+    const state = await response.json();
+    if (state.folder) showOutput(state);
+    return state.folder;
+  }
+
   async function operation(work) {
     if (active) return;
     const controller = new AbortController();
@@ -194,7 +215,7 @@
     return output;
   }
 
-  // A video of the job goes back to the job. Other videos go to the output folder.
+  // A video of the job goes back to the job. Other videos go to the save folder.
   async function saveOutput(name, result, { file, inJob }, signal) {
     const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current } : {};
     const response = await fetch('/api/media/' + result.id + '/save?' + new URLSearchParams({ name, date: file.lastModified, ...target }), {
@@ -214,6 +235,11 @@
     const outputList = byId('video-output');
     return operation(async (signal) => {
       const target = byId('video-destination').value === 'folder';
+      // Ask before the long encode, so a closed window does not waste it.
+      if (target && chosen.some((item) => !item.video.inJob) && !(await outputState()).folder && !(await chooseOutput(signal))) {
+        say('No folder was chosen. Nothing was exported.');
+        return;
+      }
       const used = new Set(Array.from(outputList.querySelectorAll('a[download]'), (link) => link.download.toLowerCase()));
       let done = 0;
       let failed = 0;
@@ -345,6 +371,10 @@
     if (playback.some((result) => result.status === 'rejected')) say('Use the video controls to start playback.');
   };
   byId('video-export').onclick = exportChecked;
+  outputState().then(showOutput, () => {});
+  byId('video-folder-change').onclick = () => operation(async (signal) => {
+    if (await chooseOutput(signal)) say('The save folder changed.');
+  });
   render();
   if (jobId) void openJob();
 })();

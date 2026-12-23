@@ -14,8 +14,22 @@
   let correctedURL;
   let lastExport = null;
   // The launcher can save files with their dates. A page that was opened from disk cannot.
-  const launcherFolder = location.protocol === 'file:' ? Promise.resolve(null)
-    : fetch('api/output').then((response) => (response.ok ? response.json() : null)).then((result) => result?.folder ?? null).catch(() => null);
+  // Returns { folder, fixed }, or null without the launcher. The folder is null until the user chooses it.
+  let launcherOutput = location.protocol === 'file:' ? Promise.resolve(null)
+    : fetch('api/output').then((response) => (response.ok ? response.json() : null)).catch(() => null);
+
+  // The launcher opens a folder window on this computer. The page never sends a path. Returns the folder or null.
+  async function chooseOutput(signal) {
+    const response = await fetch('api/output/choose', { method: 'POST', headers: { 'X-RLC-Video': '1' }, signal });
+    if (!response.ok) throw new Error('The folder window did not open.');
+    const { folder } = await response.json();
+    if (folder) {
+      const launcher = await launcherOutput;
+      launcherOutput = Promise.resolve({ ...launcher, folder });
+      byId('output-folder').textContent = 'Save folder: ' + folder;
+    }
+    return folder;
+  }
 
   const jobId = location.protocol === 'file:' ? null : new URLSearchParams(location.search).get('job');
   const jobFiles = []; // photos of the job that are not imported yet
@@ -333,7 +347,7 @@
     }
   }
 
-  // A photo of the job goes back to the job. Other photos go to the output folder.
+  // A photo of the job goes back to the job. Other photos go to the save folder.
   async function saveWithDate(job, blob, date, signal) {
     const { inJob } = job.photo.file;
     const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current, ...(job.extra && { extra: 1 }), ...(!job.size && { boxes: 1 }) } : {};
@@ -395,8 +409,11 @@
     let staged = [];
     let volume = new RlcZip.Volume();
     try {
-      const folder = await launcherFolder;
-      if (chooseFolder && !folder) {
+      const launcher = await launcherOutput;
+      if (chooseFolder && launcher && !launcher.folder && jobs.some((job) => !job.photo.file.inJob)) {
+        if (!await chooseOutput(signal)) throw new Error('No folder was chosen. Nothing was saved.');
+      }
+      if (chooseFolder && !launcher) {
         if (!window.showDirectoryPicker) throw new Error('Folder saving is unavailable in this context. Use Export ZIP.');
         const root = await window.showDirectoryPicker({ mode: 'readwrite' });
         signal.throwIfAborted();
@@ -414,7 +431,7 @@
           signal.throwIfAborted();
           job.notes = warnings.join(' ');
           const date = taken ?? job.photo.file.lastModified;
-          if (plan.direct && folder) {
+          if (plan.direct && launcher) {
             const path = await saveWithDate(job, blob, date, signal);
             logExport(job, 'saved', [path, job.notes].filter(Boolean).join(' · '));
           } else if (plan.destination) {
@@ -592,6 +609,24 @@
   byId('apply').onclick = () => applyAdjustments(false);
   byId('reset').onclick = () => applyAdjustments(true);
   byId('save-folder').onclick = () => startExport(true);
+  // Shows the save folder of the launcher. The first save asks for it.
+  launcherOutput.then((launcher) => {
+    if (!launcher) return;
+    byId('output-row').hidden = false;
+    byId('output-folder').textContent = launcher.folder ? 'Save folder: ' + launcher.folder
+      : 'Save folder: not chosen yet. The app asks at the first save.';
+    byId('output-change').hidden = launcher.fixed;
+  });
+  byId('output-change').onclick = async () => {
+    byId('output-change').disabled = true;
+    try {
+      await chooseOutput();
+    } catch (error) {
+      say(error.message);
+    } finally {
+      byId('output-change').disabled = false;
+    }
+  };
   byId('save-zip').onclick = () => startExport(false);
   byId('format').onchange = () => {
     settings.format = byId('format').value;

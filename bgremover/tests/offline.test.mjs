@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, copyFile, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { access, copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -379,6 +379,72 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
     await page.setInputFiles("#file-input", notes);
     await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("failed"));
     assert.deepEqual(outside, [], "the page must not contact other servers");
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+});
+
+// The folder window is a fake zenity. It prints the folder in the answer file, or closes with code 1 if the file is empty.
+test("the page asks for the save folder, remembers it and can change it", { timeout: 180_000, skip: process.platform === "win32" }, async () => {
+  await installModel();
+  const bin = path.join(tmp, "fake-bin");
+  const answer = path.join(tmp, "answer.txt");
+  const calls = path.join(tmp, "calls.txt");
+  const folderA = path.join(tmp, "folder-a");
+  const folderB = path.join(tmp, "folder-b");
+  await mkdir(bin);
+  await mkdir(folderA);
+  await mkdir(folderB);
+  await writeFile(answer, "");
+  await writeFile(calls, "");
+  await writeFile(path.join(bin, "zenity"), `#!/bin/sh\necho "$@" >> '${calls}'\n[ -s '${answer}' ] || exit 1\ncat '${answer}'\n`, { mode: 0o755 });
+  const port = PORT + 1;
+  const env = { ...process.env, PORT: String(port), PATH: `${bin}:${process.env.PATH}`, HOME: path.join(tmp, "home") };
+  delete env.BGREMOVER_OUTPUT_DIR;
+  const server = spawn(process.execPath, [path.join(app, "scripts", "serve.mjs")], { env, stdio: ["ignore", "pipe", "inherit"] });
+  const windows = async () => (await readFile(calls, "utf8")).split("\n").filter(Boolean).length;
+  let browser;
+  try {
+    await new Promise((resolve, reject) => {
+      server.stdout.once("data", resolve);
+      server.once("exit", (code) => reject(new Error(`server stopped with code ${code}`)));
+    });
+    const origin = `http://localhost:${port}`;
+    const post = (route, from = origin) => fetch(`${origin}${route}`, { method: "POST", headers: { origin: from }, body: "x" });
+    assert.equal((await post("/api/folder/choose", "https://example.com")).status, 403, "other websites must not open the window");
+    assert.equal(await windows(), 0);
+    assert.equal((await post("/save?name=x&date=1")).status, 409, "no save before the user chooses a folder");
+
+    browser = await chromium.launch();
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(origin);
+    await page.getByText("Save folder: not chosen yet.").waitFor();
+    await page.setInputFiles("#file-input", photo);
+    await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 170_000 });
+
+    await page.click("#save");
+    await page.getByText("No folder chosen. Nothing was saved.").waitFor();
+    assert.equal(await windows(), 1);
+    assert.deepEqual(await readdir(folderA), []);
+
+    await writeFile(answer, folderA);
+    await page.click("#save");
+    await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Saved:"));
+    assert.deepEqual(await readdir(folderA), ["disc-no-bg.png"]);
+    assert.equal(await page.textContent("#folder-label"), `Save folder: ${folderA}`);
+    assert.equal(await windows(), 2);
+
+    await page.click("#save");
+    await page.waitForFunction(() => document.querySelector("#status").textContent.endsWith("disc-no-bg (2).png"));
+    assert.equal(await windows(), 2, "the folder is remembered");
+
+    await writeFile(answer, folderB);
+    await page.click("#folder-change");
+    await page.getByText(`Save folder: ${folderB}`, { exact: true }).waitFor();
+    assert.equal(await windows(), 3);
+    const saved = JSON.parse(await readFile(path.join(tmp, "home", ".local", "share", "PrivateMediaTools", "save-folder-bgremover.json"), "utf8"));
+    assert.deepEqual(saved, { folder: folderB }, "the choice is kept for the next start");
   } finally {
     await browser?.close();
     server.kill();

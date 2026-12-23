@@ -18,6 +18,10 @@ const jobBox = document.querySelector("#job");
 const jobLabel = document.querySelector("#job-name");
 const jobFile = document.querySelector("#job-file");
 
+const folderRow = document.querySelector("#folder-row");
+const folderLabel = document.querySelector("#folder-label");
+const folderChange = document.querySelector("#folder-change");
+
 const jobFiles = new Map(); // id -> { name, size, lastModified }
 let result = null; // { name, blob, date, item } of the cutout on screen. item: the id of a photo in the job
 
@@ -32,7 +36,7 @@ function setStatus(text) {
 }
 
 function setBusy(busy) {
-  fileInput.disabled = jobFile.disabled = busy;
+  fileInput.disabled = jobFile.disabled = folderChange.disabled = busy;
   dropzone.classList.toggle("disabled", busy);
   downloadBtn.disabled = saveBtn.disabled = busy || !result;
 }
@@ -85,10 +89,45 @@ downloadBtn.addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
 });
 
+// The server opens a folder window on this computer. The page never sends a path.
+function showFolder(folder) {
+  folderLabel.textContent = folder ? `Save folder: ${folder}` : "Save folder: not chosen yet. BGremover asks at the first save.";
+}
+
+async function folderRequest(action) {
+  const response = await fetch(`/api/folder${action}`, { method: "POST" }).catch(() => {
+    throw new Error("BGremover is not running. Start it again, then retry");
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+}
+
+// Returns the folder, or null if the user closed the folder window.
+async function chooseFolder() {
+  const { folder } = await folderRequest("/choose");
+  if (folder) showFolder(folder);
+  return folder;
+}
+
+folderChange.addEventListener("click", async () => {
+  setBusy(true);
+  try {
+    await chooseFolder();
+  } catch (err) {
+    setStatus(`failed: ${err.message}`);
+  }
+  setBusy(false);
+});
+
 saveBtn.addEventListener("click", async () => {
   const { name, blob, date, item } = result;
   setBusy(true);
   try {
+    if (!item && !(await folderRequest("")).folder && !(await chooseFolder())) {
+      setStatus("No folder chosen. Nothing was saved.");
+      setBusy(false);
+      return;
+    }
     const response = await fetch(`/save?${new URLSearchParams({ name, date, ...(item && { job: jobId, item }) })}`, { method: "POST", body: blob });
     const text = await response.text();
     if (!response.ok) throw new Error(text);
@@ -154,6 +193,14 @@ dropzone.addEventListener("drop", (e) => {
 });
 
 if (jobId) openJob();
+else {
+  // A photo of a job saves in the job. Other images save in the folder that the user chooses.
+  folderRow.hidden = false;
+  folderRequest("").then(({ folder, fixed }) => {
+    showFolder(folder);
+    folderChange.hidden = fixed;
+  }, () => showFolder(null));
+}
 if (srcParam) {
   setStatus("loading image…");
   process(srcParam, baseName(srcParam));
