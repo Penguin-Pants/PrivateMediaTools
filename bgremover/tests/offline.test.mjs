@@ -373,6 +373,11 @@ test("the browser app makes a cutout with no network", { timeout: 300_000 }, asy
     const { items } = JSON.parse(await readFile(path.join(job, "job.json"), "utf8"));
     assert.equal(items[0].status, "covered", "the photo itself does not change");
     assert.deepEqual([items[4].made_from, items[4].current, items[4].status], ["one", "edited/IMG_1-no-bg.png", "new"]);
+    if (realModel && process.platform === "linux") {
+      const memory = Number((await readFile(`/proc/${server.pid}/status`, "utf8")).match(/VmRSS:\s+(\d+)/)[1]) / 1024;
+      console.log(`server memory after three cutouts: ${Math.round(memory)} MB`);
+      assert.ok(memory < 2500, `the server must give back the memory of each photo, it keeps ${Math.round(memory)} MB`);
+    }
     await page.goto(`${origin}/?job=closed`);
     await page.getByText("This job is not open.").waitFor();
 
