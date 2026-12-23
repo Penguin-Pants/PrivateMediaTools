@@ -16,13 +16,24 @@
   const unchanged = { red: 0, green: 0, blue: 0, saturation: 1 };
   const videos = [];
   const results = new Set();
-  const panes = [byId('video-original'), byId('video-corrected')];
+  const source = byId('video-source');
+  const picture = byId('video-picture');
+  const drawPicture = globalThis.RlcLive.start(picture);
+  const splits = { original: 1, split: 0.5, corrected: 0 };
+  const presetButtons = [...document.querySelectorAll('[data-preset]')];
+  const viewButtons = [...document.querySelectorAll('[data-view]')];
   const list = byId('videos');
   let current;
   let preview;
   let active;
+  let loading = false;
+  let running;
+  let turn = 0;
+  let clip;
   const jobId = new URLSearchParams(location.search).get('job');
   let shared = { preset: 'auto-Natural', automatic: 'Natural' };
+  let sharedCustom = null;
+  let view = 'corrected';
   byId('video-app').hidden = false;
 
   function say(message) {
@@ -48,12 +59,17 @@
   function renderControls() {
     const busy = Boolean(active);
     const checked = videos.some((video) => video.checked);
-    for (const id of ['video-files', 'video-settings', 'video-destination', 'video-start']) byId(id).disabled = busy;
-    for (const id of ['video-all', 'video-none', 'video-clear']) byId(id).disabled = busy || !videos.length;
-    byId('video-preview').disabled = busy || !current;
+    for (const id of ['video-settings', 'video-start']) byId(id).disabled = busy;
+    // A live preview that loads does not block the list.
+    const locked = busy && !loading;
+    for (const id of ['video-files', 'video-destination']) byId(id).disabled = locked;
+    for (const id of ['video-all', 'video-none']) byId(id).disabled = locked || !videos.length;
+    byId('video-clear').disabled = busy || !videos.length;
+    byId('video-preview').disabled = busy || !current || Boolean(preview);
     byId('video-export').disabled = busy || !checked;
     byId('video-cancel').disabled = !busy;
-    byId('video-play').disabled = busy || !preview;
+    for (const id of ['video-export-one', 'video-make-clip']) byId(id).disabled = busy;
+    for (const id of ['video-player', 'video-apply']) byId(id).hidden = !preview;
     byId('video-scope').options[1].disabled = !current;
     byId('video-reset').disabled = !current?.override;
   }
@@ -65,7 +81,7 @@
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.checked = item.checked;
-      box.disabled = Boolean(active);
+      box.disabled = Boolean(active) && !loading;
       box.setAttribute('aria-label', 'Check ' + item.file.name);
       box.onchange = () => {
         item.checked = box.checked;
@@ -73,7 +89,7 @@
       };
       const open = document.createElement('button');
       open.type = 'button';
-      open.disabled = Boolean(active);
+      open.disabled = Boolean(active) && !loading;
       open.textContent = item.file.name + (item.override ? ' · Override' : '');
       open.setAttribute('aria-current', String(item === current));
       open.onclick = () => {
@@ -83,6 +99,7 @@
           byId('video-start').value = '0';
         }
         render();
+        if (!preview) void openPreview();
       };
       row.append(box, open);
       list.append(row);
@@ -93,14 +110,21 @@
     const chosen = (byId('video-scope').value === 'clip' && current?.override) || shared;
     // Automatic values belong to one video, so the sliders show the values of the selected video.
     const settings = chosen.automatic ? current?.automatic?.settings[chosen.automatic] : chosen;
-    byId('video-preset').value = chosen.preset;
+    for (const button of presetButtons) button.setAttribute('aria-pressed', String(button.dataset.preset === chosen.preset));
+    // Custom keeps the last values from the sliders, so the user can go to a preset and back.
+    presetButtons.at(-1).disabled = !(byId('video-scope').value === 'clip' && current ? current.custom : sharedCustom);
     for (const key of keys) {
       byId('video-' + key).disabled = !settings;
       byId('video-' + key).value = (settings || unchanged)[key];
       document.querySelector('output[for="video-' + key + '"]').textContent = settings ? settings[key].toFixed(2) : 'Automatic';
     }
     byId('video-automatic').textContent = !chosen.automatic ? '' : settings ? describeAutomatic(current.automatic, chosen.automatic)
-      : 'Each video gets its own values. Preview a video to see them and change them.';
+      : 'Each video gets its own values. They show here when the live preview is ready.';
+    if (clip) {
+      byId('video-clip-note').textContent = clip.settings === JSON.stringify(values(current)) ? '8-second clip with the settings that you see'
+        : 'You changed the settings. Apply them again to update this clip.';
+    }
+    draw();
   }
 
   function render() {
@@ -111,7 +135,7 @@
   }
 
   function importFiles(files) {
-    if (active) return;
+    if (active && !loading) return;
     let rejected = 0;
     let added = 0;
     for (const file of files) {
@@ -125,7 +149,9 @@
     }
     current ||= videos[0];
     render();
-    say(added + ' videos added.' + (rejected ? ' ' + rejected + ' skipped. Use MP4 or MOV files up to 8 GiB, with at most 100 videos.' : ''));
+    const note = added + ' videos added.' + (rejected ? ' ' + rejected + ' skipped. Use MP4 or MOV files up to 8 GiB, with at most 100 videos.' : '');
+    say(note);
+    if (current && !preview && !loading) void openPreview(note + ' ');
   }
 
   async function discard(id) {
@@ -138,16 +164,44 @@
     }
   }
 
+  function discardClip() {
+    const id = clip?.id;
+    clip = null;
+    byId('video-clip-area').hidden = true;
+    byId('video-clip').removeAttribute('src');
+    byId('video-clip').load();
+    if (id) void discard(id);
+  }
+
   function discardPreview() {
     const id = preview?.id;
     preview = null;
-    for (const video of panes) {
-      video.removeAttribute('src');
-      video.load();
-      video.hidden = true;
-    }
+    source.removeAttribute('src');
+    source.load();
+    picture.hidden = true;
     byId('video-preview-notes').textContent = '';
+    discardClip();
     if (id) void discard(id);
+  }
+
+  // Shows the settings that an export of this video uses.
+  function draw() {
+    if (!preview || !drawPicture) return;
+    drawPicture(source, values(current), splits[view]);
+    picture.hidden = source.readyState < 2;
+    if (!source.seeking) byId('video-time').value = source.currentTime;
+  }
+
+  function drawWhilePlaying() {
+    if (source.paused) return;
+    draw();
+    requestAnimationFrame(drawWhilePlaying);
+  }
+
+  function show(next) {
+    view = next;
+    for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+    draw();
   }
 
   function updateSettings(preset) {
@@ -158,21 +212,25 @@
       say('Your change applies only to ' + current.file.name + '. The other videos stay automatic.');
     }
     const automatic = preset?.startsWith('auto-') ? preset.slice(5) : null;
-    const next = automatic ? { preset, automatic } : preset ? { preset, ...presets[preset] } : {
+    const clip = scope.value === 'clip' && current;
+    const next = automatic ? { preset, automatic } : preset === 'Custom' ? (clip ? current.custom : sharedCustom) : preset ? { preset, ...presets[preset] } : {
       preset: 'Custom',
       ...Object.fromEntries(keys.map((key) => [key, Number(byId('video-' + key).value)])),
     };
-    if (scope.value === 'clip' && current) current.override = next;
+    if (clip) current.override = next;
     else shared = next;
+    if (next.preset === 'Custom') {
+      if (clip) current.custom = next;
+      else sharedCustom = next;
+    }
     showSettings();
-    if (preview) byId('video-preview-notes').textContent = 'Settings changed. Preview again to compare them.';
     renderList();
     renderControls();
   }
 
   async function requestVideo(action, item, correction, signal) {
     const target = item.inJob ? '?' + new URLSearchParams({ job: jobId, item: item.inJob.id }) : '';
-    const response = await fetch('/api/' + action + target, {
+    const send = () => fetch('/api/' + action + target, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/octet-stream',
@@ -182,6 +240,12 @@
       body: item.inJob ? null : item.file,
       signal,
     });
+    let response = await send();
+    // The launcher needs a moment to stop a preview that the user left.
+    for (let i = 0; response.status === 409 && i < 25; i += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+      response = await send();
+    }
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Video processing failed.');
     results.add(result.id);
@@ -249,8 +313,8 @@
     return saved.path;
   }
 
-  function exportChecked() {
-    const chosen = videos.filter((video) => video.checked).map((video) => ({
+  function exportVideos(selected) {
+    const chosen = selected.map((video) => ({
       video, settings: { ...values(video) }, mode: (video.override || shared).automatic,
     }));
     if (!chosen.length) return;
@@ -320,7 +384,9 @@
       }
       current ||= videos[0];
       render();
-      say(videos.length ? 'Check the videos that need a correction. The originals do not change.' : 'This job has no videos.');
+      const note = videos.length ? 'Check the videos that need a correction. The originals do not change.' : 'This job has no videos.';
+      say(note);
+      if (current) void openPreview(note + ' ');
     } catch (error) {
       byId('video-job-name').textContent = error.message;
     }
@@ -333,8 +399,8 @@
   window.addEventListener('dragover', (event) => {
     if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = active ? 'none' : 'copy';
-    document.documentElement.classList.toggle('dragging-photos', !active);
+    event.dataTransfer.dropEffect = active && !loading ? 'none' : 'copy';
+    document.documentElement.classList.toggle('dragging-photos', !active || loading);
   });
   window.addEventListener('dragleave', (event) => {
     if (!event.relatedTarget) document.documentElement.classList.remove('dragging-photos');
@@ -364,35 +430,95 @@
     say('Videos cleared.');
   });
   window.addEventListener('beforeunload', (event) => {
-    if (active) event.preventDefault();
+    if (active && !loading) event.preventDefault();
   });
   byId('video-cancel').onclick = () => active?.abort();
   byId('video-scope').onchange = showSettings;
-  byId('video-preset').onchange = (event) => updateSettings(event.target.value);
+  for (const button of presetButtons) button.onclick = () => updateSettings(button.dataset.preset);
   byId('video-reset').onclick = () => {
     if (current) current.override = null;
-    if (preview) byId('video-preview-notes').textContent = 'Settings changed. Preview again to compare them.';
     render();
   };
   for (const key of keys) byId('video-' + key).oninput = () => updateSettings();
-  byId('video-preview').onclick = () => operation(async (signal) => {
-    discardPreview();
-    say('Preparing previews.');
-    preview = await requestVideo('preview', current, { ...values(current), start: Number(byId('video-start').value) }, signal);
-    for (const [index, key] of ['original', 'corrected'].entries()) {
-      panes[index].src = preview[key];
-      panes[index].hidden = false;
+  // Selecting a video loads its live preview. A new selection stops the one that loads.
+  async function openPreview(note = '') {
+    const mine = turn += 1;
+    if (active) {
+      if (!loading) return;
+      active.abort();
+      await running;
+      if (mine !== turn || active) return;
     }
-    byId('video-preview-notes').textContent = 'From ' + preview.start.toFixed(1) + ' seconds. ' + preview.notes.color;
-    say('Preview ready.');
+    loading = true;
+    running = operation((signal) => loadPreview(note, signal)).finally(() => { loading = false; });
+  }
+
+  async function loadPreview(note, signal) {
+    discardPreview();
+    if (!drawPicture) throw new Error('The preview needs WebGL. Switch on graphics acceleration in the browser settings. Exports still work.');
+    say(note + 'Preparing the live preview.');
+    // The first preview also measures the video, so all automatic presets show without a wait.
+    const found = await requestVideo('preview', current, {
+      start: Number(byId('video-start').value), ...(current.automatic ? {} : { automatic: 'Natural' }),
+    }, signal);
+    signal.throwIfAborted();
+    preview = found;
+    byId('video-start').value = String(found.start);
+    byId('video-start').max = String(Math.floor(found.duration * 10) / 10);
+    source.src = found.original;
+    await new Promise((resolve, reject) => {
+      source.onloadeddata = resolve;
+      source.onerror = () => reject(new Error('The browser cannot play the preview.'));
+    });
+    byId('video-time').max = source.duration;
+    byId('video-preview-notes').textContent = 'From ' + preview.start.toFixed(1) + ' seconds. ' + preview.notes.color
+      + ' Changes show immediately. Press C to switch between original and corrected.';
+    say(note + 'Live preview ready.');
+  }
+
+  byId('video-preview').onclick = () => { void openPreview(); };
+  byId('video-start').onchange = () => { if (current) void openPreview(); };
+  byId('video-make-clip').onclick = () => operation(async (signal) => {
+    say('Making the 8-second clip.');
+    const settings = { ...values(current) };
+    const { start } = preview;
+    const made = await requestVideo('clip', current, { ...settings, start }, signal);
+    source.pause();
+    discardClip();
+    clip = { id: made.id, settings: JSON.stringify(settings) };
+    byId('video-clip').src = made.corrected;
+    byId('video-clip-area').hidden = false;
+    say('The 8-second clip is ready below the live preview. It is not saved.');
   });
-  byId('video-play').onclick = async () => {
-    if (!preview) return;
-    for (const video of panes) video.currentTime = 0;
-    const playback = await Promise.allSettled(panes.map((video) => video.play()));
-    if (playback.some((result) => result.status === 'rejected')) say('Use the video controls to start playback.');
+  byId('video-play').onclick = () => {
+    if (source.paused) source.play().catch(() => say('The browser did not start the preview. Click Play again.'));
+    else source.pause();
   };
-  byId('video-export').onclick = exportChecked;
+  source.onplay = () => {
+    byId('video-play').textContent = 'Pause';
+    drawWhilePlaying();
+  };
+  source.onpause = () => {
+    byId('video-play').textContent = 'Play';
+    draw();
+  };
+  source.onseeked = draw;
+  byId('video-time').oninput = (event) => { source.currentTime = Number(event.target.value); };
+  for (const button of viewButtons) button.onclick = () => show(button.dataset.view);
+  // Drag on the picture to move the line between the two halves.
+  picture.onpointermove = picture.onpointerdown = (event) => {
+    if (view !== 'split' || !event.buttons) return;
+    const { left, width } = picture.getBoundingClientRect();
+    splits.split = Math.min(0.98, Math.max(0.02, (event.clientX - left) / width));
+    draw();
+  };
+  window.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() !== 'c' || event.ctrlKey || event.altKey || event.metaKey || !preview || event.target.matches('select, [type=number]')) return;
+    show(view === 'corrected' ? 'original' : 'corrected');
+  });
+  byId('video-export').onclick = () => exportVideos(videos.filter((video) => video.checked));
+  byId('video-export-one').onclick = () => exportVideos([current]);
+  show(view);
   render();
   if (jobId) void openJob();
 })();

@@ -3,6 +3,14 @@
 code { font-family: var(--font-mono); }
 .preview-controls { align-items: end; }
 .preview-controls input { width: 8rem; }
+#video-picture { display: block; width: auto; max-width: 100%; max-height: 65vh; margin: 0 auto; touch-action: pan-y; }
+#video-picture[hidden], #video-player[hidden], #video-apply[hidden], #video-clip-area[hidden] { display: none; }
+.workspace #video-time { flex: 1 1 10rem; min-width: 0; background: transparent; }
+.workspace button[aria-pressed=true] { color: var(--media-bg-inset); background: var(--media-text); }
+.workspace #video-export-one:enabled { color: var(--ui-on-primary); background: var(--ui-primary); border-color: transparent; }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-1); }
+.presets button { min-width: 0; padding-inline: var(--space-2); }
+.presets button[aria-pressed=true] { color: var(--ui-selected-text); background: var(--ui-selected-bg); border-color: var(--ui-primary); }
 .workspace input { color: var(--media-text); background: var(--media-bg-inset); border-color: var(--media-control-border); }
 .workspace input:disabled { color: var(--media-disabled-text); }
 #video-destination { max-width: 20rem; }

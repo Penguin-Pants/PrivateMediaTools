@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="video.css">
   <script defer src="src/launcher.js"></script>
+  <script defer src="video/live.js"></script>
   <script defer src="video/app.js"></script>
 </head>
 <body>
@@ -44,25 +45,45 @@
       </aside>
       <section class="workspace panel" aria-labelledby="video-title">
         <h2 id="video-title">No video selected</h2>
-        <div class="comparison">
-          <figure><figcaption>Original color</figcaption><video id="video-original" controls muted playsinline preload="metadata" hidden></video></figure>
-          <figure><figcaption>Corrected</figcaption><video id="video-corrected" controls muted playsinline preload="metadata" hidden></video></figure>
-        </div>
         <div class="actions preview-controls">
           <label>Start (seconds)<input id="video-start" type="number" min="0" max="86400" step=".1" value="0"></label>
-          <button id="video-preview" type="button">Preview 8 seconds</button>
-          <button id="video-play" type="button" disabled>Play both</button>
+          <button id="video-preview" type="button">Load live preview</button>
         </div>
+        <figure>
+          <canvas id="video-picture" role="img" aria-label="Video preview" hidden></canvas>
+          <video id="video-source" muted loop playsinline preload="auto" hidden></video>
+        </figure>
+        <div id="video-player" class="actions" hidden>
+          <button id="video-play" type="button">Play</button>
+          <input id="video-time" type="range" min="0" step="any" value="0" aria-label="Position in the preview">
+          <div class="actions" role="group" aria-label="Compare">
+            <button type="button" data-view="original">Original</button>
+            <button type="button" data-view="split">Split</button>
+            <button type="button" data-view="corrected">Corrected</button>
+          </div>
+        </div>
+        <div id="video-apply" class="actions" role="group" aria-label="Apply the settings" hidden>
+          <button id="video-make-clip" type="button">Apply to an 8-second clip</button>
+          <button id="video-export-one" type="button">Apply to the entire video</button>
+        </div>
+        <figure id="video-clip-area" hidden>
+          <figcaption id="video-clip-note"></figcaption>
+          <video id="video-clip" controls playsinline preload="metadata"></video>
+        </figure>
         <p id="video-preview-notes"></p>
       </section>
       <aside class="adjustments panel">
         <h2>Correction</h2>
         <fieldset id="video-settings">
           <label>Apply to<select id="video-scope"><option value="shared">Shared preset</option><option value="clip">This video</option></select></label>
-          <label>Preset<select id="video-preset">
-            <optgroup label="Automatic for each video"><option value="auto-Natural">Automatic natural</option><option value="auto-Balanced">Automatic balanced</option><option value="auto-Aggressive">Automatic aggressive</option></optgroup>
-            <optgroup label="Same values for all videos"><option>Natural</option><option>Balanced</option><option>Aggressive</option><option disabled>Custom</option></optgroup>
-          </select></label>
+          <div role="group" aria-labelledby="video-presets-automatic">
+            <p id="video-presets-automatic">Automatic for each video</p>
+            <div class="presets"><button type="button" data-preset="auto-Natural" aria-label="Automatic natural">Natural</button><button type="button" data-preset="auto-Balanced" aria-label="Automatic balanced">Balanced</button><button type="button" data-preset="auto-Aggressive" aria-label="Automatic aggressive">Aggressive</button></div>
+          </div>
+          <div role="group" aria-labelledby="video-presets-fixed">
+            <p id="video-presets-fixed">Same values for all videos</p>
+            <div class="presets"><button type="button" data-preset="Natural">Natural</button><button type="button" data-preset="Balanced">Balanced</button><button type="button" data-preset="Aggressive">Aggressive</button><button type="button" data-preset="Custom">Custom</button></div>
+          </div>
           <p id="video-automatic"></p>
           <label>Red <output for="video-red"></output><input id="video-red" type="range" min="-.5" max=".5" step=".01"></label>
           <label>Green <output for="video-green"></output><input id="video-green" type="range" min="-.5" max=".5" step=".01"></label>

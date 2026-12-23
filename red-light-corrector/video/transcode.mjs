@@ -103,9 +103,16 @@ export function filterGraph(info, correction, preview) {
       ['rm', red], ['gm', green], ['bm', blue], ['rh', red * 0.7], ['gh', green * 0.7], ['bh', blue * 0.7]];
     filters.push('colorbalance=' + balance.map(([key, value]) => key + '=' + value.toFixed(4)).join(':') + ':pl=1');
   }
-  if (saturation !== 1) filters.push('eq=saturation=' + saturation);
-  if (preview) filters.push("scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709");
-  else filters.push('scale=iw:ih:out_color_matrix=bt709', 'pad=ceil(iw/2)*2:ceil(ih/2)*2');
+  if (saturation !== 1) {
+    const shares = { r: 0.2126, g: 0.7152, b: 0.0722 };
+    const mix = Object.keys(shares).flatMap((to) => Object.entries(shares).map(([from, share]) => to + from + '='
+      + (share * (1 - saturation) + (from === to ? saturation : 0)).toFixed(5)));
+    filters.push('format=gbrp', 'colorchannelmixer=' + mix.join(':'));
+  }
+  // The explicit format makes the scale filter do the color conversion. A later automatic conversion can use other values.
+  const color = ':out_color_matrix=bt709:out_range=tv';
+  if (preview) filters.push("scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" + color, 'format=yuv420p');
+  else filters.push('scale=iw:ih' + color, 'format=yuv420p', 'pad=ceil(iw/2)*2:ceil(ih/2)*2');
   return filters.join(',');
 }
 
@@ -117,12 +124,14 @@ export async function readFrame(command, input, info, time, side, signal) {
   signal, 'Color analysis', { output: true });
 }
 
-export async function encode(command, input, output, info, correction, signal, { preview = false, start = 0, timescale = 0 } = {}) {
+export async function encode(command, input, output, info, correction, signal, { preview = false, clip = false, start = 0, timescale = 0 } = {}) {
   const args = ['-hide_banner', '-v', 'error', '-nostdin', '-n', '-filter_threads', '2'];
-  if (preview) args.push('-ss', String(start));
+  // A clip has the quality of an export. A preview is small and has no sound.
+  const part = preview || clip;
+  if (part) args.push('-ss', String(start));
   args.push(...inputOptions, '-threads', '2', '-i', input, '-map', '0:' + info.video.index);
-  if (preview) args.push('-t', '8');
-  else for (const stream of info.audio) args.push('-map', '0:' + stream.index);
+  if (part) args.push('-t', '8');
+  if (!preview) for (const stream of info.audio) args.push('-map', '0:' + stream.index);
   args.push('-vf', filterGraph(info, correction, preview), '-fps_mode', 'passthrough',
     '-c:v', 'libx264', '-threads:v', '4', '-preset', preview ? 'veryfast' : 'medium', '-crf', preview ? '22' : '18',
     '-pix_fmt', 'yuv420p', '-x264-params', 'colorprim=bt709:transfer=bt709:colormatrix=bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv');
@@ -133,7 +142,7 @@ export async function encode(command, input, output, info, correction, signal, {
     });
   }
   args.push('-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1');
-  if (!preview) {
+  if (!part) {
     // restoreMetadata copies all other metadata and moves the movie header to the start.
     [info.video, ...info.audio].forEach((stream, index) => {
       for (const key of ['language', 'handler_name']) {
@@ -142,7 +151,7 @@ export async function encode(command, input, output, info, correction, signal, {
     });
     if (timescale >= 600) args.push('-movie_timescale', String(timescale));
   }
-  args.push('-movflags', preview ? '+faststart+write_colr' : '+write_colr', output);
+  args.push('-movflags', part ? '+faststart+write_colr' : '+write_colr', output);
   await run(command, args, signal, preview ? 'Preview encoding' : 'Export encoding');
 }
 

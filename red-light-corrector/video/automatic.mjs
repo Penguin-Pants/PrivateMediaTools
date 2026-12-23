@@ -7,7 +7,7 @@ const side = 64;
 const neutral = { red: 0, green: 0, blue: 0, saturation: 1 };
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-// The colorbalance filter of FFmpeg with pl=1, and then the eq filter. Input and output are 0 to 1.
+// The colorbalance filter of FFmpeg with pl=1, and then the saturation. Input and output are 0 to 1.
 // Source: libavfilter/vf_colorbalance.c. filterGraph in transcode.mjs sets the same shadow and highlight shares.
 function hue(n, h, s, l) {
   const k = (n + h / 30) % 12;
