@@ -79,7 +79,8 @@ async function main() {
 
   const browser = await chromium.launch({ env: { ...process.env, LC_ALL: "C.UTF-8" } });   // for "é" in a file name
   const test = async (name, options, run) => {
-    if (process.argv[2] && !name.includes(process.argv[2])) return;   // node app.cjs "part of a test name"
+    const parts = process.argv.slice(2);   // node app.cjs "part of a test name" "part of another name"
+    if (parts.length && !parts.some((part) => name.includes(part))) return;
     const context = await browser.newContext();
     const page = await context.newPage();
     const requests = [], errors = [];
@@ -208,6 +209,163 @@ async function main() {
       await page.waitForFunction(() => /^Saved \d+ frames/.test(document.querySelector("#status").textContent));
       assert.equal(await page.evaluate(() => window.opened), 3, "the folder is remembered for the same movie");
       assert.equal(await page.evaluate(() => window.holder.dirs.get("frameextractor").files.size), saved.length * 2);
+    });
+
+    // --- the best-frame picker ---
+    const ready = (page) => page.waitForFunction(() => !document.querySelector("#addFrameBtn").disabled, null, { timeout: 30000 });
+    const openPicker = async (page) => {
+      await page.click("#picker summary");
+      await ready(page);
+      await atFrame(page, 1);
+    };
+    const atFrame = (page, number) => page.waitForFunction((n) => document.querySelector("#frameInfo").textContent.startsWith(`Frame ${n} of `),
+      number, { timeout: 20000 });
+    const previewed = (page) => page.evaluate(() => {
+      const image = document.querySelector("#previewCanvas"), data = image.getContext("2d");
+      return Array.from({ length: 10 }, (_, bit) => data.getImageData((bit + 0.5) * image.width / 16, image.height / 2, 1, 1).data[0] > 128 ? 1 << bit : 0)
+        .reduce((a, b) => a + b);
+    });
+    const finished = (page) => page.waitForFunction(() => /^(Done|Error|Added|This frame)/.test(document.querySelector("#status").textContent) &&
+      document.querySelector("#extractBtn").textContent === "Extract frames" && !document.querySelector("#extractBtn").disabled, null, { timeout: 60000 });
+
+    // Frames with irregular times: every 7th is missing, as in a phone video.
+    const uneven = path.join(tmp, "uneven.mp4");
+    ffmpeg("-i", small, "-vf", "select='not(eq(mod(n,7),3))'", "-fps_mode", "vfr", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", uneven);
+    exiftool("-q", "-q", "-overwrite_original", "-Keys:CreationDate=2024:05:01 12:34:56+02:00", "-Keys:Make=Apple", uneven);
+
+    for (const [name, file, numbers] of [
+      ["an MP4 with irregular times", uneven, Array.from({ length: 60 }, (_, i) => i).filter((i) => i % 7 !== 3)],
+      ["a WebM", small, Array.from({ length: 60 }, (_, i) => i)]
+    ]) await test(`the picker goes to each frame of ${name}`, {}, async (page) => {
+      await load(page, file);
+      await openPicker(page);
+      assert.match(await page.textContent("#frameInfo"), new RegExp(`^Frame 1 of ${numbers.length} `));
+      const seen = [await previewed(page)];
+      await page.focus("#frameSlider");
+      for (let i = 1; i < numbers.length; i++) {
+        if (i % 2) await page.keyboard.press("ArrowRight"); else await page.click("#nextFrameBtn");
+        await page.focus("#frameSlider");
+        await atFrame(page, i + 1);
+        seen.push(await previewed(page));
+        const seconds = Number(/· ([\d.]+) s/.exec(await page.textContent("#frameInfo"))[1]);
+        assert.ok(Math.abs(seconds - numbers[i] / 60) < 0.002, `time of frame ${i}: ${seconds}`);
+      }
+      assert.deepEqual(seen, numbers);
+      await page.click("#nextFrameBtn");   // the last frame is the end
+      await page.click("#backFrameBtn");
+      await atFrame(page, numbers.length - 1);
+      await page.click("#backSecondBtn");
+      await atFrame(page, 1);
+    });
+
+    await test("a picked frame has the metadata and the exact date, and stays when other frames are extracted", {}, async (page) => {
+      await load(page, uneven);
+      await openPicker(page);
+      for (let i = 2; i <= 6; i++) { await page.click("#nextFrameBtn"); await atFrame(page, i); }   // picture 6, at 0.100 s
+      await page.click("#addFrameBtn");
+      await finished(page);
+      assert.deepEqual(await savedFrames(page), [6]);
+      assert.equal(await page.locator("#grid .cap span").textContent(), "uneven_frame_06_0.100s.jpg");
+      await page.click("#addFrameBtn");   // the same frame again
+      await page.waitForFunction(() => /^This frame is in the list/.test(document.querySelector("#status").textContent));
+      assert.equal(await page.locator("#grid img").count(), 1);
+      await page.fill("#interval", "0.505");
+      await page.click("#extractBtn");
+      await finished(page);
+      assert.deepEqual(await savedFrames(page), [0, 6, 30], "in the order of the video");
+      const download = page.waitForEvent("download");
+      await page.click("#downloadZipBtn");
+      const folder = fs.mkdtempSync(path.join(tmp, "out-"));
+      await (await download).saveAs(path.join(folder, "frames.zip"));
+      unzip(folder, "frames.zip");
+      const [tag] = JSON.parse(exiftool("-j", "-n", "-q", "-G1", "-s", "-a", "-All", path.join(folder, "uneven_frame_06_0.100s.jpg")));
+      assert.deepEqual(["ExifIFD:DateTimeOriginal", "ExifIFD:SubSecTimeOriginal", "ExifIFD:OffsetTimeOriginal", "IFD0:Make", "XMP-movie:FrameTime"].map((n) => tag[n]),
+        ["2024:05:01 12:34:56", 100, "+02:00", "Apple", 0.1]);
+    });
+
+    await test("the sharpest frames come first, and nothing is selected for the user", {}, async (page) => {
+      const file = path.join(tmp, "focus.webm");   // sharp at 1.0 s, more blur before and after it
+      const parts = [6, 4, 2, 0, 2, 4, 6].map((blur, i) => `[0:v]trim=start_frame=${i * 5}:end_frame=${i * 5 + 5},setpts=PTS-STARTPTS${blur ? `,gblur=${blur}` : ""}[p${i}]`);
+      ffmpeg("-f", "lavfi", "-i", "color=gray:s=640x360:r=15:d=2.4,noise=alls=60:allf=p,drawgrid=w=40:h=40:t=2:c=white",
+        "-filter_complex", `${parts.join(";")};${parts.map((_, i) => `[p${i}]`).join("")}concat=n=7`, "-c:v", "libvpx", "-b:v", "8M", "-deadline", "realtime", file);
+      await load(page, file);
+      await openPicker(page);
+      await page.click("#addFrameBtn");   // the first frame, which is not sharp
+      await finished(page);
+      await page.selectOption("#findRange", { label: "the whole video" });
+      await page.click("#findBtn");
+      await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 60000 });
+      assert.match(await page.textContent("#status"), /^Done\. Checked 35 of 35 frames\. The 24 sharpest/);
+      const cards = await page.locator("#grid .card").evaluateAll((all) => all.map((card) => ({
+        frame: Number(/_frame_(\d+)_/.exec(card.querySelector("img").alt)[1]) - 1, checked: card.querySelector("input").checked,
+        sharpness: Number(/sharpness (\d+)%/.exec(card.textContent)[1])
+      })));
+      assert.equal(cards.length, 25);
+      assert.deepEqual(cards.slice(0, 5).map((c) => c.frame).sort((a, b) => a - b), [15, 16, 17, 18, 19]);
+      assert.equal(cards[0].sharpness, 100);
+      assert.deepEqual(cards.map((c) => c.sharpness), cards.map((c) => c.sharpness).sort((a, b) => b - a));
+      assert.deepEqual(cards.filter((c) => c.checked).map((c) => c.frame), [0], "only the frame that the user added is selected");
+      assert.ok(await page.locator("#results").isVisible());
+
+      await page.locator("#grid .card").first().getByRole("button", { name: "View large" }).click();
+      await atFrame(page, cards[0].frame + 1);
+      await page.selectOption("#sort", "time");
+      const times = await page.locator("#grid .card p").evaluateAll((all) => all.map((p) => parseFloat(p.textContent)));
+      assert.deepEqual(times, [...times].sort((a, b) => a - b));
+
+      // Around one frame only. The frame that is not selected goes away, the selected one stays.
+      await page.selectOption("#findRange", "1");
+      await page.click("#findBtn");
+      await page.waitForFunction(() => /^Done\. Checked 1[56] of 1[56] frames/.test(document.querySelector("#status").textContent), null, { timeout: 60000 });
+      assert.equal(await page.locator("#grid .card.selected").count(), 1);
+    });
+
+    await test("Cancel stops the search and keeps the selected frames", {}, async (page) => {
+      await load(page, slow);
+      await openPicker(page);
+      await page.click("#addFrameBtn");
+      await finished(page);
+      await page.selectOption("#findRange", "Infinity");
+      await page.click("#findBtn");
+      await page.waitForFunction(() => /^Checked [2-9]/.test(document.querySelector("#status").textContent), null, { timeout: 30000 });
+      await page.click("#findBtn");
+      await page.waitForFunction(() => /^Cancelled at/.test(document.querySelector("#status").textContent) &&
+        document.querySelector("#findBtn").textContent === "Find the sharpest frames");
+      assert.equal(await page.locator("#grid img").count(), 1);
+      assert.ok(await page.locator("#downloadSelBtn").isVisible());
+      await load(page, small);   // another video: the open picker follows it
+      await page.waitForFunction(() => /^Frame 1 of 60 /.test(document.querySelector("#frameInfo").textContent), null, { timeout: 30000 });
+      assert.equal(await page.locator("#grid img").count(), 0);
+    });
+
+    await test("the times of H.264 frames are the times that FFmpeg gives", {}, async (page) => {
+      const source = path.join(tmp, "b-frames.mp4"), make = (name, ...args) => {
+        const file = path.join(tmp, name);
+        ffmpeg(...args, file);
+        return file;
+      };
+      ffmpeg("-i", small, "-vf", "select='not(eq(mod(n,7),3))'", "-fps_mode", "vfr", "-c:v", "libx264", "-bf", "3", "-g", "20", source);
+      const even = make("even.mp4", "-i", small, "-c:v", "libx264", "-bf", "3", "-g", "60");
+      const files = [source, make("start.mp4", "-itsoffset", "0.5", "-i", source, "-c", "copy"), make("trim.mov", "-ss", "0.52", "-i", source, "-c", "copy"),
+        make("cut.mov", "-ss", "0.52", "-i", even, "-c", "copy")];   // the cut is between two frames
+      for (const file of files) {
+        const rows = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", file]).toString();
+        const expected = rows.trim().split(/\s+/).map((row) => row.split(",")).filter(([, flags]) => !flags.includes("D")).map(([t]) => Number(t)).sort((a, b) => a - b);
+        await page.setInputFiles("#fileInput", file);
+        const times = await page.evaluate(() => FrameMetadata.frameTimes(document.querySelector("#fileInput").files[0]));
+        assert.equal(times.length, expected.length, path.basename(file));
+        times.forEach((t, i) => assert.ok(Math.abs(t - expected[i]) < 0.002, `${path.basename(file)} ${i}: ${t} ${expected[i]}`));
+      }
+    });
+
+    await test("a fragmented movie also has exact frames", {}, async (page) => {
+      const file = path.join(tmp, "parts.mp4");
+      ffmpeg("-i", uneven, "-c", "copy", "-movflags", "frag_keyframe+empty_moov", file);
+      await load(page, file);
+      await openPicker(page);
+      await page.click("#nextSecondBtn");
+      await atFrame(page, 51);
+      assert.equal(await previewed(page), 58);
     });
 
     await test("Cancel stops during a slow seek and saves no wrong frame", {}, async (page) => {
