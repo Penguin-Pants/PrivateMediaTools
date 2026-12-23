@@ -464,7 +464,6 @@ class ToolTests(unittest.TestCase):
     def test_a_tool_that_does_not_open_its_page_is_shown(self):
         (self.repo / "batch-watermark").mkdir()
         stop = self.repo / "batch-watermark/stop"
-        self.addCleanup(time.sleep, 0.3)  # Windows cannot delete the folder of a program that still runs
         self.addCleanup(stop.touch)
         with mock.patch.object(tools, "SLOW", 0.1):
             report = self.start_script("import pathlib, time\nwhile not pathlib.Path('stop').exists(): time.sleep(0.02)\n"
@@ -473,6 +472,7 @@ class ToolTests(unittest.TestCase):
             self.assertIn("Batch Watermark has not opened its page yet.", report["message"])
             stop.touch()
             self.wait_for(report, "open")
+        self.wait_for(report, "closed")  # Windows cannot delete the folder of a program that still runs
 
     def test_a_program_with_its_own_window_points_to_that_window(self):
         for code, state in ((0, "stopped"), (None, "open")):
