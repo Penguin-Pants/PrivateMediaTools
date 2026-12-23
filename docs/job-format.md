@@ -86,6 +86,7 @@ UTF-8 JSON. Paths are relative to the job folder and use `/`. Times are UTC in I
 | `watermarked` | Optional. The copy with a logo in `watermarked/`. Batch Watermark makes it from `covered`, or from `current` if there is no covered copy. Only that tool changes this field and folder. The copy does not change if a tool changes `current` or `covered` later, so make it last. |
 | `selected` | `false` means that the user rejected the file. Tools skip it. |
 | `status` | See below |
+| `check` | Only after the final check: its result. See below. |
 | `boxes` | Face boxes of a photo. `null` means that no tool saved boxes. `[]` means that the user removed all boxes. |
 
 ### Status
@@ -95,13 +96,20 @@ UTF-8 JSON. Paths are relative to the job folder and use `/`. Times are UTC in I
 | `new` | The faces are not checked yet | New job, or a tool that changes `current` |
 | `covered` | `covered` names a copy with hidden faces | Pixelators |
 | `clear` | The user checked the file. No face needs a cover. | Pixelators |
-| `approved` | The finished file passed the final check | Final check (later) |
+| `approved` | The user approved the finished file in the final check. The finished file is `covered`, or `current` if `covered` is `null`. | Final Check |
 
 ### Boxes
 
 The format is that of Bulk Speed Pixelator: `{"x", "y", "w", "h", "n", "shape"}`. Units are pixels of the upright photo in `current`. `n` is the number of blocks across the longest side, from 3 to 64. `shape` is `rect` or `ellipse`.
 
 Video face tracks have a box for each frame. They do not go in `job.json`. Local Video Pixelator keeps them in its own saved edits.
+
+### Final check
+
+`check` holds the result for one finished file: `{"file", "stamp", "width", "height", "pictures", "every", "faces", "more"}`. Only Final Check reads it. It ignores a result with a different `stamp` than the file.
+
+- `faces` has a `box` for each face: `[x, y, w, h]` as parts of the picture, from 0 to 1. `covered: true` means that the box shows a mosaic. In a video, `from`, `to` and `time` are seconds. `time` is the picture of the `box`.
+- `"sent": true` means that the user sent the file back. `faces` then holds only the finds that the user did not mark as wrong.
 
 ## What each kind of tool changes
 
@@ -111,6 +119,8 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 | Makes a new file (frame, cutout) | Write to `edited/`. Add an item with a new `id`, `original: null`, `made_from`, `current` and `status: "new"`. |
 | Covers faces | Write to `covered/`. Set `covered` and `status: "covered"`. |
 | Finds nothing to cover | Set `covered` to `null` and `status: "clear"`. Delete the item's old file in `covered/` if no other item names it. |
+| Approves a finished file | Set `status: "approved"`. |
+| Sends a finished file back | Set `status: "new"` and `check.sent`. Keep `covered`. If `boxes` of a photo is a list, add a box for each visible face. |
 | Adds a logo | Write to `watermarked/`. Set `watermarked`. Do not change `current`, `covered`, `status` or `boxes`. |
 | Saves boxes | Set `boxes`. If the item has a copy or was clear, also set `status: "new"`, because the copy does not have these boxes. Keep `covered`, so that the next copy replaces the same file. |
 
@@ -132,7 +142,7 @@ The user selects a job in the launcher and opens a tool. The launcher gives the 
 
 | Tool | How it gets the job |
 | --- | --- |
-| Local Video Pixelator, Bulk Speed Pixelator, BGremover, Batch Watermark | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
+| Local Video Pixelator, Bulk Speed Pixelator, BGremover, Final Check, Batch Watermark | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
 | Red Light Corrector, and BGremover if it already runs | The launcher sends `{"folder": "<full path>"}` to `POST /api/job` of the tool. The answer is `{"job": "<id>"}`. The page opens with `?job=<id>`. |
 | Frame Extractor | It has no program of its own. The launcher serves the page and its videos, and saves the frames. |
 

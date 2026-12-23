@@ -29,6 +29,7 @@ TOOLS = [
     {"id": "red-video", "kind": "video", "name": "Red Light Corrector: videos", "about": "Correct videos taken in red light"},
     {"id": "frames", "kind": "video", "name": "Frame Extractor", "about": "Save frames from a video"},
     {"id": "background", "kind": "photo", "name": "BGremover", "about": "Remove the background from an image"},
+    {"id": "check", "kind": None, "name": "Final Check", "about": "Look for visible faces in the finished files"},
     {"id": "watermark", "kind": "photo", "name": "Batch Watermark", "about": "Add your logo to a folder of photos"},
 ]
 
@@ -115,6 +116,10 @@ def start_photo(repo, program, job, page):
     spawn([sys.executable, "bulk-speed-pixelator.pyw"], repo / "bulk-speed-pixelator", job)
 
 
+def start_check(repo, program, job, page):
+    spawn([sys.executable, "final-check.pyw"], repo / "final-check", job)
+
+
 def start_watermark(repo, program, job, page):
     spawn([sys.executable, "batch-watermark.pyw"], repo / "batch-watermark", job)
 
@@ -187,6 +192,7 @@ STARTERS = {
     "photo": start_photo,
     "frames": start_frames,
     "background": start_background,
+    "check": start_check,
     "watermark": start_watermark,
     "red-photo": lambda repo, program, job, page: start_red_light(repo, "index.html", job),
     "red-video": lambda repo, program, job, page: start_red_light(repo, "video.html", job),
@@ -199,7 +205,7 @@ def start(tool, program=None, repo=REPO, job=None, page=""):
     if not found:
         raise JobError("This tool is unknown.")
     if job and not jobfile.items(jobfile.open_ready(job), found["kind"]):
-        raise JobError(f"This job has no {found['kind']}s for {found['name']}. Choose a different job.")
+        raise JobError(f"This job has no {found['kind'] or 'file'}s for {found['name']}. Choose a different job.")
     try:
         STARTERS[tool](repo, program, job, page)
     except OSError as err:

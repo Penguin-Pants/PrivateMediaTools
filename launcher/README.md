@@ -35,6 +35,7 @@ Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a
 | Bulk Speed Pixelator | Its [Python packages](../bulk-speed-pixelator/README.md) |
 | Red Light Corrector | Node.js 22 or later. The first start builds the app and needs a network connection. It builds again after an update. Videos also need [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
 | Frame Extractor | Nothing. For a job, keep the launcher open. |
+| Final Check | Its [Python packages](../final-check/README.md) |
 | BGremover | Node.js 20 or later. The first start downloads the model (about 340 MB). On macOS and Linux, run `npm ci` and `npm run setup` in its folder first. |
 | Batch Watermark | Its [Python packages](../batch-watermark/README.md) |
 
@@ -45,9 +46,10 @@ Under **Files for the tools**, select the job. A new job is selected for you. Th
 1. **Red Light Corrector**, if the light was red. Check only the files that need it.
 2. **Frame Extractor**, to make photos from a video. **BGremover**, to make cutouts.
 3. **Bulk Speed Pixelator** for the photos and **Local Video Pixelator** for the videos.
-4. **Batch Watermark**, to add your logo. It uses the covered copy of a photo if there is one.
+4. **Final Check**, to look for faces that are still visible. Approve each file or send it back to step 3.
+5. **Batch Watermark**, to add your logo. Do this last. It uses the covered copy of a photo if there is one.
 
-Each tool opens the newest version of each file. Corrected files, frames and cutouts go in the `edited` folder of the job. Files with covered faces go in `covered`. Copies with a logo go in `watermarked`. The files in `originals` never change. The job list shows how many files are checked for faces.
+Each tool opens the newest version of each file. Corrected files, frames and cutouts go in the `edited` folder of the job. Files with covered faces go in `covered`. Copies with a logo go in `watermarked`. The files in `originals` never change. The job list shows how many files are checked for faces and how many you approved.
 
 If you correct a file again, its covered copy is deleted, because it shows the old picture. Cover it again.
 

@@ -271,7 +271,8 @@ class ToolTests(unittest.TestCase):
         self.assertEqual({t["id"] for t in tools.TOOLS}, set(tools.STARTERS))
         for path in ("local-video-pixelator/app.py", "bulk-speed-pixelator/bulk-speed-pixelator.pyw", "batch-watermark/batch-watermark.pyw",
                      "frame-extractor/index.html", "bgremover/Start BGremover.cmd", "bgremover/scripts/serve.mjs",
-                     "red-light-corrector/launch.mjs", "red-light-corrector/packaging/build.mjs"):
+                     "red-light-corrector/launch.mjs", "red-light-corrector/packaging/build.mjs",
+                     "final-check/final-check.pyw"):
             self.assertTrue((tools.REPO / path).is_file(), path)
 
     def test_page_markers_match_the_tools(self):
@@ -361,6 +362,15 @@ class ToolTests(unittest.TestCase):
             self.assertNotIn(jobfile.VARIABLE, run.call_args.kwargs["env"])
             with self.assertRaisesRegex(jobs.JobError, "no videos for Local Video Pixelator"):
                 tools.start("video", "app.exe", self.repo, job=job)
+
+    def test_the_final_check_opens_photos_and_videos(self):
+        job = self.make_job("video")
+        with mock.patch.object(tools.subprocess, "Popen") as run:
+            tools.start("check", None, self.repo, job=job)
+            self.assertEqual(run.call_args.kwargs["env"][jobfile.VARIABLE], str(job))
+            jobfile.write_json(job / "job.json", {"format": jobfile.FORMAT, "version": 1, "state": "ready", "items": []})
+            with self.assertRaisesRegex(jobs.JobError, "no files for Final Check"):
+                tools.start("check", None, self.repo, job=job)
 
     def test_frames_of_a_job_open_in_the_launcher(self):
         with mock.patch.object(tools, "open_page") as page:
