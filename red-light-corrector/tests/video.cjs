@@ -182,12 +182,11 @@ async function test() {
     assert.equal(audioSignatures[0], audioSignatures[1]);
     const converted = await prepare(pcm, 'export', {});
     assert.equal(converted.notes.convertedAudio, 1);
-    const toneMapped = await prepare(hdr, 'export', {});
-    assert.match(toneMapped.notes.color, /converted to SDR/);
-    const hdrOutput = await download(toneMapped, 'hdr-sdr.mp4');
-    const { stdout: transfer } = await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
-      '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0', hdrOutput]);
-    assert.equal(transfer.trim(), 'bt709');
+    const kept10 = await prepare(hdr, 'export', { red: -0.2 });
+    assert.match(kept10.notes.color, /HDR kept/);
+    const [hdrStream] = (await streams(await download(kept10, 'hdr-kept.mp4'))).streams;
+    assert.partialDeepStrictEqual(hdrStream, { codec_name: 'hevc', codec_tag_string: 'hvc1', pix_fmt: 'yuv420p10le', color_range: 'tv',
+      color_primaries: 'bt2020', color_transfer: 'arib-std-b67', color_space: 'bt2020nc' });
 
     const described = await describedClip(root, source);
     const kept = await prepare(described, 'export', {});

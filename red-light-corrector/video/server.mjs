@@ -161,13 +161,14 @@ export async function startVideoServer({
         correction = automatic.settings[correction.automatic];
       }
       let omitted = [];
+      let card = false;
       // The page draws the correction on the preview, so a preview holds only the original picture. A clip is a part of the export.
       if (preview) await encode(ffmpeg, input, output, info, null, signal, { preview, start });
-      else if (action === 'clip') await encode(ffmpeg, input, output, info, correction, signal, { clip: true, start });
+      else if (action === 'clip') card = await encode(ffmpeg, input, output, info, correction, signal, { clip: true, start });
       else {
         const encoded = join(directory, 'encoded.mp4');
         const metadata = await readMetadata(input);
-        await encode(ffmpeg, input, encoded, info, correction, signal, { timescale: metadata.timescale });
+        card = await encode(ffmpeg, input, encoded, info, correction, signal, { timescale: metadata.timescale });
         const ids = [info.video, ...info.audio].map((stream) => Number(stream.id));
         ({ omitted } = await restoreMetadata(metadata, encoded, output, ids, signal));
         await rm(encoded);
@@ -188,7 +189,7 @@ export async function startVideoServer({
       status = 200;
       response = {
         id, original: preview ? base + 'original' : null, corrected: preview ? null : base + 'corrected',
-        download: action === 'export' ? base + 'download' : null, start, duration: info.duration, automatic, notes: outputNotes(info, omitted),
+        download: action === 'export' ? base + 'download' : null, start, duration: info.duration, automatic, notes: outputNotes(info, omitted, { preview, card }),
       };
     } catch (error) {
       if (!res.destroyed) {
