@@ -151,6 +151,10 @@ The user selects a job in the launcher and opens a tool. The launcher gives the 
 
 A page never gets or sends the path to open. The local program checks the `Origin` of each request, so another website cannot open a job.
 
+## Errors at the start
+
+A Python tool prints the address of its page (`http://127.0.0.1:<port>/…`) just before it opens the page. If it cannot start, it writes the reason as the last line of its output and ends with an exit code that is not 0. The launcher reads this output and shows the error.
+
 ## The way back to the launcher
 
 The environment variable `PRIVATE_MEDIA_LAUNCHER` holds `<port>.<token>` of the launcher. A local program adds it to the address of its page as `?launcher=<port>.<token>`. The launcher adds it itself when it opens a page. The page then shows its links with the class `back`. Without a valid value, the links stay hidden. The page builds the address `http://127.0.0.1:<port>/#<token>` itself, so the value cannot lead to another website.

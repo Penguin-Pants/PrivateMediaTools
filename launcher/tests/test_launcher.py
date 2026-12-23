@@ -215,6 +215,18 @@ class ServerTests(unittest.TestCase):
             self.assertIn("not found", self.call("start", 409, tool="video", job=name)["error"])
         self.assertEqual(len(self.started), 1)
 
+    def test_the_page_gets_the_result_of_a_start(self):
+        report = {"state": "stopped", "message": "Gone.", "details": ""}
+        self.srv.launcher.start_tool = lambda *args, **more: report
+        self.assertEqual(self.call("start", tool="photo")["starts"], {"photo": report})
+        self.assertEqual(self.call("ping")["starts"], {"photo": report})
+
+        def fail(*args, **more):
+            raise jobs.JobError("Choose the program.")
+        self.srv.launcher.start_tool = fail
+        self.call("start", 409, tool="photo")
+        self.assertEqual(self.call("ping")["starts"], {}, "the old result is gone")
+
     def test_frame_extractor_reads_a_movie_and_saves_frames(self):
         folder, item = self.make_job()
         response, page = self.request("GET", "/frame-extractor/index.html?job=Party")
@@ -297,7 +309,7 @@ class ToolTests(unittest.TestCase):
             tools.start("sort", None, self.repo, folder)
             with self.assertRaisesRegex(jobs.JobError, "no photos"):
                 tools.start("photo", None, self.repo, folder)
-        spawn.assert_called_once_with([sys.executable, "media-sorter.pyw"], self.repo / "sorter", folder)
+        spawn.assert_called_once_with([sys.executable, "media-sorter.pyw"], self.repo / "sorter", folder, mock.ANY)
 
     def test_problems_have_clear_messages(self):
         with self.assertRaisesRegex(jobs.JobError, "Choose the program"):
@@ -348,7 +360,8 @@ class ToolTests(unittest.TestCase):
 
     def start_red_light(self, running, **options):
         opened, calls = threading.Event(), []
-        console = mock.Mock(side_effect=lambda args, cwd: calls.append((args[1], cwd)) or mock.Mock(poll=lambda: None))
+        console = mock.Mock(side_effect=lambda args, cwd: calls.append((args[1], cwd)) or mock.Mock(
+            poll=lambda: 0 if "build" in args[1] else None))
         with mock.patch.object(tools.shutil, "which", return_value="node"), mock.patch.object(tools, "console", console), \
                 mock.patch.object(tools, "serves", side_effect=lambda url, title: running or any(c[0] == "launch.mjs" for c in calls)), \
                 mock.patch.object(tools, "open_running", side_effect=lambda *args: opened.set()) as page:
@@ -388,8 +401,97 @@ class ToolTests(unittest.TestCase):
         job = self.make_job()
         with mock.patch.object(tools.subprocess, "Popen") as run:
             tools.start("watermark", None, self.repo, job=job)
-            self.assertEqual(run.call_args.kwargs["stdout"], tools.subprocess.DEVNULL)
-            self.assertEqual(run.call_args.kwargs["stderr"], tools.subprocess.DEVNULL)
+            self.assertIsNotNone(run.call_args.kwargs["stdout"])
+            self.assertEqual(run.call_args.kwargs["stderr"], tools.subprocess.STDOUT)
+
+    def start_script(self, code, tool="watermark", **options):
+        """Start a tool that is only this Python code."""
+        folder = self.repo / "batch-watermark"
+        folder.mkdir(exist_ok=True)
+        (folder / "batch-watermark.pyw").write_text(code, encoding="utf-8")
+        return tools.start(tool, None, self.repo, **options)
+
+    def wait_for(self, report, state):
+        deadline = time.monotonic() + 20
+        while report["state"] != state and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(report["state"], state, report)
+
+    def test_a_crash_at_the_start_shows_the_error(self):
+        report = self.start_script("def main():\n    raise ValueError('no logo é')\nmain()\n", job=self.make_job())
+        self.assertIn("Batch Watermark is starting with the job a job & more.", report["message"])
+        self.wait_for(report, "stopped")
+        self.assertEqual(report["message"], "Batch Watermark stopped before its page opened. ValueError: no logo é")
+        self.assertTrue(report["details"].startswith("Traceback"), report)
+        self.assertIn("line 2, in main", report["details"])
+
+    def test_a_stop_without_an_error_text_shows_the_exit_code(self):
+        report = self.start_script("raise SystemExit(7)")
+        self.wait_for(report, "stopped")
+        self.assertIn("It gave no error text (exit code 7).", report["message"])
+        self.assertEqual(report["details"], "")
+
+    def test_a_crash_just_after_the_page_address(self):
+        report = self.start_script("print('http://127.0.0.1:1/', flush=True)\nraise ValueError('late')")
+        self.wait_for(report, "stopped")
+        self.assertEqual(report["message"], "Batch Watermark stopped with an error. ValueError: late")
+
+    def test_a_long_output_is_cut_at_the_start(self):
+        report = self.start_script("print('x' * 100_000)\nraise SystemExit('the end')")
+        self.wait_for(report, "stopped")
+        self.assertTrue(report["message"].endswith(" the end"), report["message"][-80:])
+        self.assertLess(len(report["details"]), 10_000)
+
+    def test_an_open_tool_shows_only_a_later_crash(self):
+        (self.repo / "batch-watermark").mkdir()
+        stop = self.repo / "batch-watermark/stop"
+        code = ("import pathlib, time\nprint('Tool: http://127.0.0.1:1234/#token', flush=True)\n"
+                "while not pathlib.Path('stop').exists(): time.sleep(0.02)\n")
+        report = self.start_script(code)
+        self.wait_for(report, "open")
+        self.assertEqual(report["message"], "")
+        stop.touch()
+        self.wait_for(report, "closed")
+        self.assertEqual(report["message"], "")
+        stop.unlink()
+        report = self.start_script(code + "raise RuntimeError('disk')")
+        self.wait_for(report, "open")
+        stop.touch()
+        self.wait_for(report, "stopped")
+        self.assertEqual(report["message"], "Batch Watermark stopped with an error. RuntimeError: disk")
+        self.assertNotIn("#token", report["details"])
+
+    def test_a_tool_that_does_not_open_its_page_is_shown(self):
+        (self.repo / "batch-watermark").mkdir()
+        stop = self.repo / "batch-watermark/stop"
+        self.addCleanup(time.sleep, 0.3)  # Windows cannot delete the folder of a program that still runs
+        self.addCleanup(stop.touch)
+        with mock.patch.object(tools, "SLOW", 0.1):
+            report = self.start_script("import pathlib, time\nwhile not pathlib.Path('stop').exists(): time.sleep(0.02)\n"
+                                       "print('http://127.0.0.1:1/', flush=True)\ntime.sleep(0.8)")
+            self.wait_for(report, "slow")
+            self.assertIn("Batch Watermark has not opened its page yet.", report["message"])
+            stop.touch()
+            self.wait_for(report, "open")
+
+    def test_a_program_with_its_own_window_points_to_that_window(self):
+        for code, state in ((0, "stopped"), (None, "open")):
+            with mock.patch.object(tools, "WINDOWS", True), mock.patch.object(tools, "serves", side_effect=[False, code is None, True]), \
+                    mock.patch.object(tools, "console", return_value=mock.Mock(poll=lambda: code)):  # noqa: B023
+                report = tools.start("background", None, self.repo)
+                self.wait_for(report, state)
+        with mock.patch.object(tools, "console", return_value=mock.Mock(poll=lambda: 0)), \
+                mock.patch.object(tools, "serves", return_value=False), mock.patch.object(tools.shutil, "which", return_value="node"):
+            (self.repo / "red-light-corrector").mkdir()
+            report = tools.start("red-video", None, self.repo)
+            self.wait_for(report, "stopped")
+        self.assertIn("Red Light Corrector: videos stopped before its page opened. Its window showed the error.", report["message"])
+
+    def test_the_video_program_does_not_report_its_page(self):
+        with mock.patch.object(tools, "spawn", return_value=mock.Mock(poll=lambda: 0)):
+            self.wait_for(tools.start("video", sys.executable, self.repo), "closed")
+        with mock.patch.object(tools, "spawn", return_value=mock.Mock(poll=lambda: 1)):
+            self.wait_for(tools.start("video", sys.executable, self.repo), "stopped")
 
     def test_the_final_check_opens_photos_and_videos(self):
         job = self.make_job("video")

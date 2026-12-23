@@ -73,6 +73,7 @@ class Launcher:
         self.cancel = threading.Event()
         self.sources, self.files, self.problems = [], [], []
         self.task = None
+        self.starts = {}  # the report of the last start of each tool. Threads in tools.py change it.
         self.opened_tool = False
         self.address = ""  # of the page, with the token
         try:
@@ -98,7 +99,7 @@ class Launcher:
     def state(self):
         return {
             "root": str(self.root), "synced": is_synced(self.root), "jobs": jobs.list_jobs(self.root),
-            "tools": tools.TOOLS, "program": self.settings.get("program"), "task": self.task,
+            "tools": tools.TOOLS, "program": self.settings.get("program"), "task": self.task, "starts": self.starts,
             "draft": {
                 "sources": [str(s) for s in self.sources],
                 "photos": sum(f["kind"] == "photo" for f in self.files),
@@ -239,7 +240,10 @@ class Launcher:
             self.open_job(str(body.get("folder") or ""))
         elif action == "start":
             job = body.get("job")
-            self.start_tool(body.get("tool"), self.settings.get("program"), job=self.job(job) if job else None, page=self.address)
+            tool = body.get("tool")
+            self.starts = {k: v for k, v in self.starts.items() if k != tool}
+            report = self.start_tool(tool, self.settings.get("program"), job=self.job(job) if job else None, page=self.address)
+            self.starts = {**self.starts, tool: report}
             self.opened_tool = True
         elif action == "movies":
             return self.movies(body.get("job"))
@@ -379,7 +383,7 @@ class Handler(BaseHTTPRequestHandler):
         action = self.path.removeprefix("/api/")
         try:
             if action == "ping":  # small and frequent: it does not read the jobs
-                result = {"task": srv.launcher.task}
+                result = {"task": srv.launcher.task, "starts": srv.launcher.starts}
             else:
                 result = srv.launcher.act(action, body)
         except JobError as err:

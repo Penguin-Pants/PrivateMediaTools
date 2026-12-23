@@ -11,11 +11,17 @@ const { chromium } = require("playwright");
 
 const SERVER = `
 import json, sys, threading
-import jobs, launcher_server
+import jobs, launcher_server, tools
 answers = json.loads(sys.argv[1])
 def start(tool, program, job=None, page=""):
     if tool == "video": raise jobs.JobError("Choose the program Local Video Pixelator.exe first.")
+    report = tools.new_report(tool, job)
+    if tool == "watermark":
+        report.update(message="Batch Watermark stopped before its page opened. ValueError: <b>bad</b>", details="Traceback\\n  ValueError: <b>bad</b>")
+        threading.Timer(1, report.update, [{"state": "stopped"}]).start()
+    if tool == "photo": threading.Timer(1, report.update, [{"state": "open", "message": ""}]).start()
     with open(answers["started"], "a", newline="") as file: file.write(f"{tool} {job.name if job else '-'}\\n")
+    return report
 srv = launcher_server.make_server(answers["settings"], lambda kind: answers.get(kind, []), open_folder=lambda path: None, start=start)
 print(f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}", flush=True)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -123,6 +129,19 @@ async function main() {
     assert.equal(fs.readFileSync(answers.started, "utf8"), "frames Garden party\nbackground -\n", "the tool gets the chosen job");
     assert.equal(await page.getByRole("alert").isVisible(), false);
     await shot("jobs-and-tools.png");
+
+    // A tool that stops shows its error next to its button. The page finds this without a click.
+    const row = (name) => page.locator("#tools > li", { has: page.getByRole("heading", { name, exact: true }) });
+    await button("Open Bulk Speed Pixelator").click();
+    await row("Bulk Speed Pixelator").getByText("Bulk Speed Pixelator is starting").waitFor();
+    await button("Open Batch Watermark").click();
+    await row("Batch Watermark").getByText("Error: Batch Watermark stopped before its page opened. ValueError: <b>bad</b>").waitFor();
+    await row("Bulk Speed Pixelator").getByText("is starting").waitFor({ state: "hidden" });
+    await page.getByText("Show the full error").click();
+    assert.equal(await page.locator("#tools pre").innerText(), "Traceback\n  ValueError: <b>bad</b>");
+    await page.waitForTimeout(1500);
+    assert(await page.locator("#tools pre").isVisible(), "the open error stays open");
+    await shot("tool-error.png");
     for (const width of [320, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}`);
