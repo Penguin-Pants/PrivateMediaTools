@@ -109,12 +109,12 @@ async function main() {
     check(await page.getByLabel("Not a face").isChecked(), "a mark stays while the page updates");
     await page.locator("#back").click();
     await file("IMG_1.jpg").getByText("Sent back").waitFor();
-    check(saved("one").boxes.length === 1, "a find that is not a face adds no box");
+    check(!saved("one").check.faces.some((f) => !f.covered), "a find that is not a face is not sent");
     await page.locator("#undo").click();
     await file("IMG_1.jpg").getByText("1 visible face").waitFor();
     await page.locator("#back").click();
     await file("IMG_1.jpg").getByText("Sent back").waitFor();
-    check(saved("one").boxes.length === 2, "a visible face gets a box for the photo tool");
+    check(saved("one").boxes.length === 1 && saved("one").check.faces.some((f) => !f.covered), "a visible face is sent, and no box is added");
     await file("IMG_1.jpg").click();
     await shown();
     await shot("4-sent-back.png");

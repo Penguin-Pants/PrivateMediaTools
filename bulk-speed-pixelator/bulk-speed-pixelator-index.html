@@ -175,9 +175,11 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "bas
 const current = () => S.files[S.index];
 const boxes = () => S.boxesById.get(current().id) || [];
 const inside = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+const middle = (f) => ({ x: f.x + f.w / 2, y: f.y + f.h / 2 });
+const toFace = ([x, y, w, h]) => ({ x, y, w, h });
 // The found faces that no box covers. A face comes back here when its box goes away.
 const openFaces = (list = boxes()) => (S.found.get(current().id) || [])
-  .filter((f) => !list.some((b) => inside({ x: f.x + f.w / 2, y: f.y + f.h / 2 }, b)));
+  .filter((f) => !list.some((b) => inside(middle(f), b)));
 
 /* ---------- Screens ---------- */
 
@@ -373,8 +375,12 @@ async function show(i) {
   }
   if (token !== S.token) return;
   const faces = S.cache.get(i).faces;
-  if (faces !== undefined && !S.found.has(current().id))
-    S.found.set(current().id, faces && faces.map(([x, y, w, h]) => ({ x, y, w, h })));
+  const sent = (current().faces || []).map(toFace);   // Final Check sent the photo back with these faces
+  if (!S.found.has(current().id) && (faces !== undefined || sent.length)) {
+    const list = (faces || []).map(toFace);
+    const same = (a, b) => inside(middle(a), b) && inside(middle(b), a);
+    S.found.set(current().id, faces || sent.length ? [...list, ...sent.filter((f) => !list.some((g) => same(f, g)))] : null);
+  }
   setBitmap(bmp);
   S.loading = false;
   if (storeError) showError(storeError);

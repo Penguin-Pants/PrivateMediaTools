@@ -5,6 +5,7 @@ the photos, because a photo folder can be shared or synced (D-025).
 """
 import hashlib
 import json
+import math
 import os
 import secrets
 import threading
@@ -102,6 +103,29 @@ def job_of(folder):
     return None
 
 
+def sent_faces(item):
+    """Return the visible faces of a photo that Final Check sent back, as [x, y, w, h] in pixels.
+
+    They get some extra room for the forehead and the chin. The page outlines them. It covers nothing by itself.
+    """
+    check = item.get("check")
+    try:
+        if not check["sent"] or item.get("status", "new") != "new" or check["file"] not in (item.get("covered"), item.get("current")):
+            return []  # not sent back, or the photo changed after that
+        width, height, faces = check["width"], check["height"], []
+        for face in check["faces"]:
+            if face["covered"]:
+                continue
+            x, y, w, h = face["box"]
+            left, top = max(0, math.floor((x - 0.15 * w) * width)), max(0, math.floor((y - 0.25 * h) * height))
+            right, bottom = min(width, math.ceil((x + 1.15 * w) * width)), min(height, math.ceil((y + 1.25 * h) * height))
+            if right > left and bottom > top:
+                faces.append([left, top, right - left, bottom - top])
+        return faces
+    except (KeyError, TypeError, ValueError, OverflowError):  # no result, or not a result that this tool knows
+        return []
+
+
 class JobPhotos:
     """The photos of a job. Boxes and status go to job.json. See docs/job-format.md."""
 
@@ -121,7 +145,7 @@ class JobPhotos:
                 boxes = None
             saved = bool(item.get("covered")) and jobfile.resolve(self.folder, item["covered"]).is_file()
             status = item.get("status", "new")
-            files.append({"id": key, "name": self.paths[key].name, "saved": saved, "boxes": boxes,
+            files.append({"id": key, "name": self.paths[key].name, "saved": saved, "boxes": boxes, "faces": sent_faces(item),
                           # A deleted copy must be made again.
                           "done": status != "new" and (saved or not item.get("covered"))})
         return files

@@ -202,6 +202,20 @@ async function main() {
     check(JSON.stringify(fs.readdirSync(path.join(job, "originals")).sort()) === JSON.stringify(names), "nothing is added to originals");
     await page.context().close();
 
+    // Final Check sends photo 1 back: its finds are outlines, and the boxes do not change.
+    const data = JSON.parse(fs.readFileSync(path.join(job, "job.json"), "utf8"));
+    data.items[0].boxes = [];
+    data.items[0].check = { file: data.items[0].covered, stamp: "x", width: 320, height: 260, sent: true,
+      faces: [{ box: [0.4, 0.35, 0.2, 0.3], covered: false }, { box: [0.02, 0.75, 0.1, 0.15], covered: false }] };
+    fs.writeFileSync(path.join(job, "job.json"), JSON.stringify(data));
+    page = await open(["--pick", folder], job);
+    await ready(page, "1 / 3");
+    check((await list(page)).length === 0 && await page.evaluate(() => openFaces().length) === 2,
+      "a photo that was sent back has outlines for both finds, one for each face, and no box");
+    await drag(page, 22, 214, 22, 214);
+    check((await list(page)).length === 1, "a click covers a face that only Final Check found");
+    await page.context().close();
+
     // 7. A job that cannot open says why.
     page = await open(["--pick", folder], path.join(work, "missing"));
     await page.waitForFunction(() => document.getElementById("startMsg").textContent);

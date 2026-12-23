@@ -108,7 +108,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 
 ### Final check
 
-`check` holds the result for one finished file: `{"file", "stamp", "width", "height", "pictures", "every", "faces", "more"}`. Only Final Check reads it. It ignores a result with a different `stamp` than the file.
+`check` holds the result for one finished file: `{"file", "stamp", "width", "height", "pictures", "every", "faces", "more"}`. Final Check reads it. Bulk Speed Pixelator reads only the faces of a photo that was sent back. Final Check ignores a result with a different `stamp` than the file.
 
 - `faces` has a `box` for each face: `[x, y, w, h]` as parts of the picture, from 0 to 1. `covered: true` means that the box shows a mosaic. In a video, `from`, `to` and `time` are seconds. `time` is the picture of the `box`.
 - `"sent": true` means that the user sent the file back. `faces` then holds only the finds that the user did not mark as wrong.
@@ -123,7 +123,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 | Covers faces | Write to `covered/`. Set `covered` and `status: "covered"`. |
 | Finds nothing to cover | Set `covered` to `null` and `status: "clear"`. Delete the item's old file in `covered/` if no other item names it. |
 | Approves a finished file | Set `status: "approved"`. |
-| Sends a finished file back | Set `status: "new"` and `check.sent`. Keep `covered`. If `boxes` of a photo is a list, add a box for each visible face. |
+| Sends a finished file back | Set `status: "new"` and `check.sent`. Keep `covered` and `boxes`. Bulk Speed Pixelator outlines the visible faces of `check.faces`. The user picks the ones to cover. |
 | Adds a logo | Write to `watermarked/`. Set `watermarked`. Do not change `current`, `covered`, `status` or `boxes`. |
 | Saves boxes | Set `boxes`. If the item has a copy or was clear, also set `status: "new"`, because the copy does not have these boxes. Keep `covered`, so that the next copy replaces the same file. |
 

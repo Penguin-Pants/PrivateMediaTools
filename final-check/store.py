@@ -1,6 +1,5 @@
 """The files to check: from a job or from a plain folder. Results of a job go to `check` in job.json."""
 import copy
-import math
 import os
 import threading
 from pathlib import Path
@@ -11,8 +10,6 @@ from jobfile import JobError
 
 FIELDS = ("status", "boxes", "check")
 SAME = (*FIELDS, "current", "covered")  # undo needs all of these unchanged
-BLOCKS = 12  # the default of the photo tool
-MAX_BOXES = 200  # the limit of the photo tool
 GONE = "This file changed. Look at the new result first."
 
 
@@ -41,19 +38,6 @@ def valid(item, path):
         return check if check.get("stamp") == stamp(path) else None
     except OSError:
         return None
-
-
-def new_boxes(check, faces, boxes):
-    """Return boxes for the photo tool: the faces with some extra room for the forehead and the chin."""
-    width, height = check["width"], check["height"]
-    blocks = boxes[-1].get("n", BLOCKS) if boxes else BLOCKS
-    added = []
-    for face in faces:
-        x, y, w, h = face["box"]
-        left, top = max(0, math.floor((x - 0.15 * w) * width)), max(0, math.floor((y - 0.25 * h) * height))
-        right, bottom = min(width, math.ceil((x + 1.15 * w) * width)), min(height, math.ceil((y + 1.25 * h) * height))
-        added.append({"x": left, "y": top, "w": right - left, "h": bottom - top, "n": blocks, "shape": "rect"})
-    return (boxes + added)[:MAX_BOXES]
 
 
 def sent_back(item):
@@ -290,10 +274,7 @@ class Checker:
         def change(item, check):
             check = check or {"file": finished(item), "stamp": seen, "faces": []}
             faces = [f for n, f in enumerate(check["faces"]) if n not in wrong]
-            visible, boxes = [f for f in faces if not f["covered"]], item.get("boxes")
-            # Without saved boxes, the photo tool suggests boxes itself. One new box would stop that.
-            if item.get("kind") == "photo" and visible and isinstance(boxes, list):
-                item["boxes"] = new_boxes(check, visible, boxes)
+            # The boxes stay. The photo tool outlines these faces, and the user picks the ones to cover.
             item.update(status="new", check={**check, "faces": faces, "sent": True})
         self.decide(item_id, seen, change)
 

@@ -56,6 +56,7 @@ Start the tool from a job in the launcher (`../launcher`). It opens the photos o
 - Right Arrow without boxes: the photo is **clear**. You checked it and no face needs a cover.
 - You change the boxes after a save: the photo is **new** until you press Right Arrow again.
 - The copy could not be made: the photo stays **new**, and the last screen names it.
+- Final Check sent the photo back: your boxes stay, and the visible faces that it found have an outline too. Click the ones to cover.
 
 If you choose a job folder with **Open folder**, the tool opens it as a job too.
 
