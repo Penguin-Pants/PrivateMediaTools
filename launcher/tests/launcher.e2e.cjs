@@ -97,6 +97,11 @@ async function main() {
     await button("Open folder of Garden party").click();
     assert.equal(fs.readdirSync(path.join(answers.jobs[0], "Garden party", "originals")).length, photos + 1);
 
+    const files = page.getByLabel("Files for the tools");
+    const chosen = () => files.evaluate((list) => list.selectedOptions[0].text);
+    const noJob = "No job. I choose files in the tool.";
+    assert.equal(await chosen(), noJob, "a new job is not chosen");
+    await files.selectOption("Garden party");
     await button("Open Local Video Pixelator").click();
     await page.getByRole("alert").getByText("Choose the program").waitFor();
     // Show the rejected files, also if no other file is left.
@@ -104,13 +109,14 @@ async function main() {
     fs.writeFileSync(jobPath, jobText.replaceAll('"selected": true', '"selected": false'));
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await page.getByText(`${photos + 1} rejected`).waitFor();
-    assert.equal(await page.getByLabel("Files for the tools").inputValue(), "Garden party");
+    assert.equal(await files.inputValue(), "Garden party", "the choice stays while the page is open");
     fs.writeFileSync(jobPath, jobText);
     await button("Open Frame Extractor").click();
     await page.getByText("Frame Extractor is starting with the job Garden party.").waitFor();
-    const files = page.getByLabel("Files for the tools");
-    assert.equal(await files.inputValue(), "Garden party", "a new job is chosen");
-    await files.selectOption({ label: "No job. I choose files in the tool." });
+    await page.goto("about:blank");
+    await page.goto(url);
+    await page.getByText("Garden party", { exact: true }).waitFor();
+    assert.equal(await chosen(), noJob, "the job of the last tool is not chosen");
     await button("Open BGremover").click();
     await page.getByText("BGremover is starting. The first").waitFor();
     await files.selectOption("Garden party");

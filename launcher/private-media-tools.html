@@ -94,7 +94,7 @@
 const TOKEN = location.hash.slice(1);
 const $ = (id) => document.getElementById(id);
 let state = null, waiting = false, gone = false;
-let chosenJob = null; // null: the job of the last tool, or else the newest job
+let chosenJob = null; // null: no job
 
 function make(tag, text, props = {}) {
   const node = Object.assign(document.createElement(tag), props);
@@ -239,9 +239,8 @@ function renderJobs() {
 function renderTools() {
   const ready = state.jobs.filter((j) => j.state === "ready" && j.photos + j.videos + j.rejected).map((j) => j.folder);
   if (chosenJob && !ready.includes(chosenJob)) chosenJob = null;
-  $("job").replaceChildren(...ready.map((name) => new Option(`Job: ${name}`, name)), new Option("No job. I choose files in the tool.", ""));
-  const last = state.last_job === "" || ready.includes(state.last_job) ? state.last_job : null;
-  $("job").value = chosenJob ?? last ?? ready[0] ?? "";
+  $("job").replaceChildren(new Option("No job. I choose files in the tool.", ""), ...ready.map((name) => new Option(`Job: ${name}`, name)));
+  $("job").value = chosenJob ?? "";
 
   $("tools").replaceChildren(...state.tools.map((tool) => {
     const item = make("li", undefined, { className: "row" }), text = make("div", undefined, { className: "grow" }), row = make("div", undefined, { className: "row" });
@@ -301,11 +300,7 @@ async function tick() {
       state.task = task;
       if (before === "running" && task?.state !== "running") {
         await act("state");
-        if (task.state === "done") {
-          $("name").value = "";
-          chosenJob = task.folder;
-          renderTools();
-        }
+        if (task.state === "done") $("name").value = "";
         buttons();
       } else renderTask(task);
     }
