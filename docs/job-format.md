@@ -12,6 +12,7 @@ job-name/
   originals/    verified copies, never changed
   edited/       red light, trim, frames, cutouts
   covered/      output of the two pixelators
+  watermarked/  copies with a logo (made by Batch Watermark when necessary)
   share/        approved copies (reserved, no tool uses it yet)
 ```
 
@@ -82,6 +83,7 @@ UTF-8 JSON. Paths are relative to the job folder and use `/`. Times are UTC in I
 | `current` | The file that the next tool opens. It starts as the original. |
 | `covered` | The pixelated copy in `covered/`, or `null` |
 | `corrected` | Only for a red light correction: `{"from", "to"}`. While `to` equals `current`, a new correction starts from `from` and replaces `to`. This way the picture is not corrected twice. `"resized": true` means that `to` has a different size than `from`, so boxes on `to` do not fit the next correction. |
+| `watermarked` | Optional. The copy with a logo in `watermarked/`. Batch Watermark makes it from `covered`, or from `current` if there is no covered copy. Only that tool changes this field and folder. The copy does not change if a tool changes `current` or `covered` later, so make it last. |
 | `selected` | `false` means that the user rejected the file. Tools skip it. |
 | `status` | See below |
 | `check` | Only after the final check: its result. See below. |
@@ -119,6 +121,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 | Finds nothing to cover | Set `covered` to `null` and `status: "clear"`. Delete the item's old file in `covered/` if no other item names it. |
 | Approves a finished file | Set `status: "approved"`. |
 | Sends a finished file back | Set `status: "new"` and `check.sent`. Keep `covered`. If `boxes` of a photo is a list, add a box for each visible face. |
+| Adds a logo | Write to `watermarked/`. Set `watermarked`. Do not change `current`, `covered`, `status` or `boxes`. |
 | Saves boxes | Set `boxes`. If the item has a copy or was clear, also set `status: "new"`, because the copy does not have these boxes. Keep `covered`, so that the next copy replaces the same file. |
 
 ## Change job.json safely
@@ -139,7 +142,7 @@ The user selects a job in the launcher and opens a tool. The launcher gives the 
 
 | Tool | How it gets the job |
 | --- | --- |
-| Local Video Pixelator, Bulk Speed Pixelator, BGremover, Final Check | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
+| Local Video Pixelator, Bulk Speed Pixelator, BGremover, Final Check, Batch Watermark | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
 | Red Light Corrector, and BGremover if it already runs | The launcher sends `{"folder": "<full path>"}` to `POST /api/job` of the tool. The answer is `{"job": "<id>"}`. The page opens with `?job=<id>`. |
 | Frame Extractor | It has no program of its own. The launcher serves the page and its videos, and saves the frames. |
 

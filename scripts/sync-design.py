@@ -18,6 +18,7 @@ FOLDERS = [
     "local-video-pixelator/design",
     "bulk-speed-pixelator/design",
     "final-check/design",
+    "batch-watermark/design",
     "bgremover/web/design",
     "red-light-corrector/design",
 ]
@@ -31,6 +32,7 @@ FILES = {
     "local-video-pixelator/jobfile.py": "job-format/jobfile.py",
     "bulk-speed-pixelator/jobfile.py": "job-format/jobfile.py",
     "final-check/jobfile.py": "job-format/jobfile.py",
+    "batch-watermark/jobfile.py": "job-format/jobfile.py",
     "bgremover/lib/jobfile.mjs": "job-format/jobfile.mjs",
     "red-light-corrector/video/jobfile.mjs": "job-format/jobfile.mjs",
 }

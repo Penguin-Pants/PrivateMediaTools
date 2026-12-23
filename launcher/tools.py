@@ -30,6 +30,7 @@ TOOLS = [
     {"id": "frames", "kind": "video", "name": "Frame Extractor", "about": "Save frames from a video"},
     {"id": "background", "kind": "photo", "name": "BGremover", "about": "Remove the background from an image"},
     {"id": "check", "kind": None, "name": "Final Check", "about": "Look for visible faces in the finished files"},
+    {"id": "watermark", "kind": "photo", "name": "Batch Watermark", "about": "Add your logo to a folder of photos"},
 ]
 
 
@@ -119,6 +120,10 @@ def start_check(repo, program, job, page):
     spawn([sys.executable, "final-check.pyw"], repo / "final-check", job)
 
 
+def start_watermark(repo, program, job, page):
+    spawn([sys.executable, "batch-watermark.pyw"], repo / "batch-watermark", job)
+
+
 def start_frames(repo, program, job, page):
     """The tool is one page and has no local program. For a job, the launcher reads and saves its files."""
     if job:
@@ -188,6 +193,7 @@ STARTERS = {
     "frames": start_frames,
     "background": start_background,
     "check": start_check,
+    "watermark": start_watermark,
     "red-photo": lambda repo, program, job, page: start_red_light(repo, "index.html", job),
     "red-video": lambda repo, program, job, page: start_red_light(repo, "video.html", job),
 }

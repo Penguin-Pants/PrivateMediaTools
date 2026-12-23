@@ -1,0 +1,4 @@
+Pillow==13.0.0
+pillow-heif==1.9.0
+jpeglib==1.0.2
+numpy

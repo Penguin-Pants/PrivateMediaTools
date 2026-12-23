@@ -269,7 +269,7 @@ class ToolTests(unittest.TestCase):
 
     def test_every_listed_tool_starts_a_file_that_exists(self):
         self.assertEqual({t["id"] for t in tools.TOOLS}, set(tools.STARTERS))
-        for path in ("local-video-pixelator/app.py", "bulk-speed-pixelator/bulk-speed-pixelator.pyw",
+        for path in ("local-video-pixelator/app.py", "bulk-speed-pixelator/bulk-speed-pixelator.pyw", "batch-watermark/batch-watermark.pyw",
                      "frame-extractor/index.html", "bgremover/Start BGremover.cmd", "bgremover/scripts/serve.mjs",
                      "red-light-corrector/launch.mjs", "red-light-corrector/packaging/build.mjs",
                      "final-check/final-check.pyw"):
@@ -355,8 +355,9 @@ class ToolTests(unittest.TestCase):
     def test_a_tool_gets_the_job_in_its_environment(self):
         job = self.make_job()
         with mock.patch.dict(os.environ, {jobfile.VARIABLE: "old"}), mock.patch.object(tools.subprocess, "Popen") as run:
-            tools.start("photo", None, self.repo, job=job)
-            self.assertEqual(run.call_args.kwargs["env"][jobfile.VARIABLE], str(job))
+            for tool in ("watermark", "photo"):
+                tools.start(tool, None, self.repo, job=job)
+                self.assertEqual(run.call_args.kwargs["env"][jobfile.VARIABLE], str(job))
             tools.start("photo", None, self.repo)
             self.assertNotIn(jobfile.VARIABLE, run.call_args.kwargs["env"])
             with self.assertRaisesRegex(jobs.JobError, "no videos for Local Video Pixelator"):
