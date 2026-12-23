@@ -29,12 +29,12 @@ jobs:
           python3 -m venv .build
           .build/bin/python -m pip install ziglang==0.13.0
           .build/bin/python packaging/windows/build.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      # The build goes to the next jobs through the cache. Artifacts fill the storage of a private repository.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: windows-x64
           path: local-video-pixelator/dist/Local-Video-Pixelator-Windows-x64.*
-          if-no-files-found: error
-          compression-level: 0
+          key: windows-x64-${{ github.run_id }}
+          enableCrossOsArchive: true
 
   verify:
     needs: package
@@ -47,10 +47,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: windows-x64
-          path: local-video-pixelator/dist
+          path: local-video-pixelator/dist/Local-Video-Pixelator-Windows-x64.*
+          key: windows-x64-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Test extracted application on Windows
         shell: pwsh
         run: |
@@ -70,12 +72,14 @@ jobs:
       contents: write
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: windows-x64
-          path: dist
+          path: local-video-pixelator/dist/Local-Video-Pixelator-Windows-x64.*
+          key: windows-x64-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Attach verified ZIP and checksum
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" local-video-pixelator/dist/* --repo "$GITHUB_REPOSITORY"

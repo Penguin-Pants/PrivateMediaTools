@@ -10,7 +10,7 @@ A local FastAPI application for reviewing and pixelating faces in MP4 and MOV fi
 
 Requires 64-bit Windows 10 or 11 on Intel or AMD and Chrome or Edge. The ZIP includes Python, its libraries, FFmpeg, FFprobe, ExifTool and the detector. It needs no installer, admin rights, internet or update service. The executable is unsigned. Verify the SHA-256 against the release checksum and follow your Windows security policy. To remove the app, wait for idle shutdown and delete the extracted folder.
 
-The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs and published releases with a tag that starts with `local-video-pixelator-`. For a test build, download the **windows-x64** artifact from a successful [Local Video Pixelator for Windows run](https://github.com/Penguin-Pants/PrivateMediaTools/actions/workflows/local-video-pixelator.yml), unpack the artifact, then extract the ZIP inside. Release assets are attached after Windows verification.
+The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs and published releases with a tag that starts with `local-video-pixelator-`. The runs do not keep the ZIP, because stored builds fill the GitHub storage of a private repository. For a test build, use the build commands below. Release assets are attached after Windows verification.
 
 ### Update an existing portable installation
 
