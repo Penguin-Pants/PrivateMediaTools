@@ -34,6 +34,13 @@
   #stageMsg { position: absolute; color: var(--ui-text-muted); pointer-events: none; }
   #legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding: var(--space-2) var(--space-4);
     font-size: 0.875rem; color: var(--ui-text-muted); background: var(--ui-surface); border-top: 1px solid var(--ui-border); }
+  #people { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-4);
+    font-size: 0.875rem; background: var(--ui-surface); border-bottom: 1px solid var(--ui-border); }
+  #people .fine { margin: 0; }
+  #people .person { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-sm);
+    color: var(--ui-info); background: var(--ui-info-bg); font-weight: 600; }
+  #people .person button { min-height: 0; padding: 0 var(--space-1); }
+  #people #peopleDelete { margin-left: auto; min-height: 0; padding: var(--space-1) var(--space-3); }
   kbd { padding: 2px 6px; font: 600 0.8125rem/1 var(--font-mono); color: var(--ui-text); background: var(--ui-surface-raised);
     border: 1px solid var(--ui-control-border); border-radius: 4px; }
 </style>
@@ -46,6 +53,7 @@
   <p>Review each photo for missed faces. Adjust the boxes, then press Right Arrow to save and advance.</p>
   <label><input id="autoFaces" type="checkbox" checked> Suggest face boxes locally</label>
   <p class="fine">Detection may miss faces or suggest extra boxes. Only the next photo is prepared in advance.</p>
+  <p class="fine">Every face stays covered until you press K over it. The tool then suggests the same person in other photos, and you approve each face.</p>
   <button id="openBtn" class="primary" type="button">Open folder</button>
   <p id="startMsg" role="alert"></p>
   <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies go in the pixelated subfolder and retain GPS data. HEIC compression can affect nearby pixels.<br>HDR and depth data and hidden previews are not copied, because they show faces.<br>Your boxes are saved as you work, so you can stop and continue later. They stay on this computer<span id="boxesDir"></span>.</p>
@@ -63,6 +71,13 @@
   </header>
   <div id="resumed" class="banner note" role="status" hidden></div>
   <div id="warn" class="banner note warning" role="status" hidden></div>
+  <div id="hint" class="banner note" role="status" hidden></div>
+  <div id="people" hidden>
+    <strong>Visible people</strong>
+    <span id="peopleList"></span>
+    <span id="peopleWhere" class="fine"></span>
+    <button id="peopleDelete" type="button">Delete face data</button>
+  </div>
   <div id="error" class="banner note danger" role="alert" hidden>
     <span id="errorText"></span>
     <button id="errorClose" type="button">Dismiss</button>
@@ -78,6 +93,8 @@
     <span><kbd>↑</kbd> <kbd>]</kbd> bigger blocks</span>
     <span><kbd>↓</kbd> <kbd>[</kbd> smaller blocks</span>
     <span><kbd>E</kbd> ellipse or rectangle</span>
+    <span id="keyShow"><kbd>K</kbd> show the face under the pointer (the first time it marks a visible person)</span>
+    <span id="keyPerson"><kbd>1</kbd> to <kbd>9</kbd> show it as that person</span>
     <span><kbd>→</kbd> save copy and next (skip if no boxes)</span>
     <span><kbd>←</kbd> previous</span>
   </footer>
@@ -146,6 +163,12 @@ const S = {
   failed: new Set(),         // ids whose copy could not be made: never report them as checked
   pending: new Map(),        // id -> boxes that the server does not have yet
   cache: new Map(),          // index -> { promise, bitmap, dead }
+  people: [],                // { id, name, examples } of the visible people. The face data stays on the server.
+  recognition: false,        // true if the server can compare faces
+  match: new WeakMap(),      // box -> person id that the server suggests. A suggestion shows nothing.
+  shown: new Map(),          // photo id -> [{ x, y, w, h, person }] faces that the user showed in this tab
+  hover: null,               // the box or shown face under the pointer
+  marking: false,            // true while a face is marked
 };
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -207,11 +230,13 @@ function openPhotos(res) {
   Object.assign(S, {
     files, index: 0, bitmap: null, draft: null, busy: false, loading: false,
     job: res.job, folder: res.folder, out: res.out, session: res.session, detection: new Map(), failed: new Set(), pending: new Map(),
+    people: res.people || [], recognition: res.recognition === true, match: new WeakMap(), shown: new Map(), hover: null,
     boxesById: new Map(files.filter((f) => f.boxes).map((f) => [f.id, f.boxes])),
     saved: new Set(files.filter((f) => f.saved).map((f) => f.id)),
     done: new Set(files.filter((f) => f.done).map((f) => f.id)),
   });
   hideError();
+  renderPeople();
   storeError = res.warning || "";
   // Continue at the first photo that is not finished.
   const first = Math.max(0, files.findIndex((f) => !f.done));
@@ -235,6 +260,7 @@ function edited() {
   S.pending.set(id, boxes().map((b) => ({ ...b })));
   clearTimeout(flushTimer);
   flushTimer = setTimeout(flush, 300);
+  scheduleMatches();
   updateStatus();
   scheduleRender();
 }
@@ -317,6 +343,8 @@ async function show(i) {
   const token = ++S.token;
   setView("viewer");
   $("resumed").hidden = true;
+  $("hint").hidden = true;
+  S.hover = null;
   S.index = i;
   S.draft = null;
   S.loading = true;
@@ -357,6 +385,7 @@ async function show(i) {
   $("stageMsg").textContent = "";
   layout();
   updateStatus();
+  refreshMatches();
   if (i + 1 < S.files.length) load(i + 1);   // preload the next photo
 }
 
@@ -457,6 +486,7 @@ function render() {
         ctx.fillRect(x - r, y - r, 2*r, 2*r);
       }
   });
+  drawTags(all);
 }
 
 function updateStatus() {
@@ -549,9 +579,12 @@ canvas.addEventListener("pointerdown", (e) => {
   scheduleRender();
 });
 
+canvas.addEventListener("pointerleave", () => { S.hover = null; });
+
 canvas.addEventListener("pointermove", (e) => {
   if (!S.draft) {
     const hit = S.bitmap && !S.loading && hitBox(toImage(e));
+    S.hover = S.bitmap && !S.loading ? (hit ? hit.original : hitShown(toImage(e))) : null;
     canvas.style.cursor = !hit ? "crosshair" : hit.offset ? "move" :
       (hit.ax === hit.x) === (hit.ay === hit.y) ? "nwse-resize" : "nesw-resize";
     return;
@@ -581,6 +614,184 @@ canvas.addEventListener("pointerup", (e) => {
 });
 
 canvas.addEventListener("pointercancel", () => { S.draft = null; scheduleRender(); });
+
+/* ---------- Visible people ---------- */
+// Every face stays covered until the user shows it. The server only suggests: a suggestion is a label, never a change.
+
+const TAG = { text: token("--ui-info"), shown: token("--ui-success") };
+const personName = (id) => (S.people.find((p) => p.id === id) || {}).name || "a visible person";
+let hintTimer = 0, matchTimer = 0, matchToken = 0, deleteTimer = 0;
+
+function hint(msg) {
+  $("hint").textContent = msg;
+  $("hint").hidden = false;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => { $("hint").hidden = true; }, 6000);
+}
+
+function renderPeople() {
+  $("people").hidden = !S.people.length;
+  const list = $("peopleList");
+  list.replaceChildren(...S.people.map((p, n) => {
+    const chip = document.createElement("span");
+    chip.className = "person";
+    chip.append(`${n + 1}: ${p.name} (${p.examples} ${p.examples === 1 ? "example" : "examples"})`);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "quiet";
+    remove.textContent = "×";
+    remove.title = `Remove ${p.name} and the face data of this person`;
+    remove.setAttribute("aria-label", remove.title);
+    remove.addEventListener("click", () => changePeople("/api/people/remove", { person: p.id }));
+    chip.append(remove);
+    return chip;
+  }));
+  $("peopleWhere").textContent = S.job ? "Face data is in the job folder. It is deleted with the job."
+    : "Face data stays in memory only. It is gone when you close this program or open another folder.";
+  $("peopleDelete").textContent = "Delete face data";
+  $("keyPerson").hidden = !S.people.length;
+}
+
+async function changePeople(path, value) {
+  try {
+    const reply = await (await api(`${path}?session=${encodeURIComponent(S.session)}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) })).json();
+    S.people = reply.people;
+    S.match = new WeakMap();
+    renderPeople();
+    refreshMatches();
+    scheduleRender();
+    return true;
+  } catch (err) {
+    showError(`Could not change the face data: ${err.message}`);
+    return false;
+  }
+}
+
+$("peopleDelete").addEventListener("click", () => {
+  // Two clicks, so that one slip does not delete the marks. A browser dialog would stop the page.
+  if (!deleteTimer) {
+    $("peopleDelete").textContent = "Click again to delete all face data";
+    deleteTimer = setTimeout(() => { deleteTimer = 0; renderPeople(); }, 5000);
+    return;
+  }
+  clearTimeout(deleteTimer);
+  deleteTimer = 0;
+  changePeople("/api/people/delete", {}).then((done) => {
+    if (!done) return;
+    S.shown = new Map();
+    scheduleRender();
+    hint("The face data is deleted. Faces that you showed stay shown in the photos that you saved.");
+  });
+});
+
+function scheduleMatches() {
+  clearTimeout(matchTimer);
+  if (S.people.length) matchTimer = setTimeout(refreshMatches, 700);
+}
+
+// Ask the server which boxes of this photo look like a visible person. A photo that is finished gets no suggestions.
+async function refreshMatches() {
+  if (!S.people.length || !S.recognition || !S.bitmap || S.loading) return;
+  const id = current().id, list = [...boxes()], mine = ++matchToken;
+  if (!list.length || S.done.has(id)) return;
+  try {
+    const reply = await (await postJson("/api/people/matches", id,
+      { boxes: list.map(({ x, y, w, h }) => ({ x, y, w, h })) })).json();
+    if (mine !== matchToken || id !== current().id || boxes().length !== list.length || list.some((b, n) => boxes()[n] !== b)) return;
+    list.forEach((box, n) => reply.matches[n] ? S.match.set(box, reply.matches[n]) : S.match.delete(box));
+    scheduleRender();
+  } catch (err) {
+    if (err.message !== "Failed to fetch") hint(`Suggestions are not available: ${err.message}`);
+  }
+}
+
+function hitShown(p) {
+  for (const f of S.shown.get(current().id) || [])
+    if (p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h) return f;
+  return null;
+}
+
+// K or 1 to 9 over a box shows that face. Over a shown face, K covers it again.
+async function showFace(number) {
+  if (S.busy || S.draft || S.loading || S.marking || !S.bitmap) return;
+  const id = current().id, target = S.hover;
+  if (!target) { hint("Point at a face box first. Then press K."); return; }
+  const shown = S.shown.get(id) || [];
+  if (shown.includes(target)) {
+    if (number !== null) return;
+    shown.splice(shown.indexOf(target), 1);
+    const box = { x: target.x, y: target.y, w: target.w, h: target.h, n: S.blocks, shape: "rect" };
+    boxes().push(box);
+    S.match.set(box, target.person);   // it is the same person, so K shows it again without a new mark
+    S.hover = null;
+    edited();
+    return;
+  }
+  if (!boxes().includes(target)) return;
+  let person = null;
+  if (number !== null) {
+    if (!S.people[number]) { hint(S.people.length ? `There is no person ${number + 1}.` : "Press K over a face first to mark a visible person."); return; }
+    person = S.people[number].id;
+  } else {
+    person = S.match.get(target) || null;   // an approved suggestion adds no example: only a deliberate mark does
+  }
+  if (!S.recognition && (number !== null || !person)) { hint("Face matching is not available. Install the packages in requirements.txt."); return; }
+  const mark = number !== null || !person;
+  let name;
+  if (mark) {
+    S.marking = true;
+    try {
+      const reply = await (await postJson("/api/people/mark", id, { box: { x: target.x, y: target.y, w: target.w, h: target.h }, person })).json();
+      if (current().id !== id || !boxes().includes(target)) return;
+      S.people = reply.people;
+      person = reply.person;
+      renderPeople();
+    } catch (err) {
+      showError(`${err.message}`);
+      return;
+    } finally {
+      S.marking = false;
+    }
+  }
+  name = personName(person);
+  const list = boxes();
+  list.splice(list.indexOf(target), 1);
+  const face = { x: target.x, y: target.y, w: target.w, h: target.h, person };
+  S.shown.set(id, [...shown, face]);
+  S.match.delete(target);
+  S.hover = null;
+  hideError();
+  hint(`${name} is shown in this photo. Press K over the dashed outline to cover it again.`);
+  edited();
+  if (mark) refreshMatches();
+}
+
+function drawTags(all) {
+  const font = `600 ${13 / scale}px ${token("--font-body")}`;
+  const tags = [];
+  for (const box of all) if (S.match.has(box)) tags.push([box, `${personName(S.match.get(box))}? Press K to show`, TAG.text, false]);
+  for (const face of S.shown.get(current().id) || []) tags.push([face, `Shown: ${personName(face.person)}`, TAG.shown, true]);
+  ctx.save();
+  ctx.font = font;
+  ctx.textBaseline = "middle";
+  for (const [box, text, color, dashed] of tags) {
+    if (dashed) {
+      ctx.setLineDash([6 / scale, 4 / scale]);
+      ctx.lineWidth = 2 / scale;
+      ctx.strokeStyle = color;
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+    }
+    const pad = 4 / scale, height = 20 / scale, width = ctx.measureText(text).width + 2 * pad;
+    const x = Math.max(0, Math.min(box.x, S.bitmap.width - width));
+    const y = box.y - height - 2 / scale >= 0 ? box.y - height - 2 / scale : box.y + 2 / scale;
+    ctx.fillStyle = LINE.edge;
+    ctx.fillRect(x, y, width, height);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x + pad, y + height / 2);
+  }
+  ctx.restore();
+}
 
 /* ---------- Keyboard ---------- */
 
@@ -687,6 +898,11 @@ window.addEventListener("keydown", (e) => {
       S.shape = S.shape === "rect" ? "ellipse" : "rect";
       updateStatus();
       break;
+    case "k": case "K":
+      if (!e.repeat) showFace(null);
+      break;
+    default:
+      if (/^[1-9]$/.test(e.key) && !e.repeat) showFace(Number(e.key) - 1);
   }
 });
 

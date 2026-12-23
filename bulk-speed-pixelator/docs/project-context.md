@@ -3,18 +3,19 @@
 - Name: Bulk Speed Pixelator
 - Purpose and users: One person pixelates faces in a folder of photos, one photo at a time, with the keyboard and mouse. Edited copies are saved to a `pixelated` subfolder with the same file names and format. Originals are never written.
 - Tier and rationale: Unassigned (owner to confirm). Risk: low; originals are read only and copies go to a subfolder.
-- Status and current focus: Saved boxes (D-025) and work on job folders (D-026).
-- Scope / non-goals: Local face suggestions and manual editing. No upload, no network calls beyond 127.0.0.1, no subfolder input, no overwrite of originals.
-- Stack and runtime versions: Python 3.11 to 3.14 with Pillow 13.0.0, pillow-heif 1.9.0, piexif 1.1.3, jpeglib 1.0.2, numpy and ai-edge-litert 2.4.1 (`requirements.txt`). The UI is one HTML page with inline CSS and JavaScript, served by the Python server.
+- Status and current focus: Visible people that the user approves (D-027). Saved boxes (D-025) and job folders (D-026) are done.
+- Scope / non-goals: Local face suggestions, manual editing and a list of visible people that the user approves face by face (D-027). The tool never shows a face by itself. No upload, no network calls beyond 127.0.0.1, no subfolder input, no overwrite of originals.
+- Stack and runtime versions: Python 3.11 to 3.14 with Pillow 13.0.0, pillow-heif 1.9.0, piexif 1.1.3, jpeglib 1.0.2, numpy, ai-edge-litert 2.4.1 and opencv-python-headless 5.1.0.95 (`requirements.txt`). The UI is one HTML page with inline CSS and JavaScript, served by the Python server.
 - Install, run, test, lint, typecheck, build commands:
   - Install: `python -m pip install -r requirements.txt`.
   - Run: double-click `bulk-speed-pixelator.pyw`, or `python pixelator_server.py` (`--no-browser`, `--port`, `--pick PATH`, `--idle-exit SECONDS`).
-  - Test: `python -m unittest tests.test_pixelator_server`.
+  - Test: `python -m unittest tests.test_pixelator_server tests.test_people`.
   - Test: `node tests/pixelator.e2e.cjs [screenshot.png]` (needs Node and Playwright with Chromium; uses `.venv/bin/python` or `PYTHON`).
   - Test: `node tests/resume.e2e.cjs [screenshot folder]` (closed browser, job folder; same setup).
+  - Test: `node tests/people.e2e.cjs [screenshot folder]` (visible people in a job; same setup).
   - GitHub runs all tests on Windows and Linux: `../.github/workflows/bulk-speed-pixelator.yml`. The start test needs a desktop, so it runs on Windows only.
   - Lint, typecheck, build: none.
-- Key paths and source precedence: `bulk-speed-pixelator.pyw` (start point), `pixelator_server.py` (server, pixelation, file writing), `photos.py` (open photos and their saved boxes, for a folder or a job), `jobfile.py` (copy of `../job-format/jobfile.py`, change the source only), `face_detection.py` (offline inference using the bundled model in `models/`), `bulk-speed-pixelator-index.html` (UI), `requirements.txt`, `tests/make_fixtures.py` (synthetic photos), `tests/inspect_output.py` (e2e helper), `tests/test_pixelator_server.py`, `tests/pixelator.e2e.cjs`, `tests/resume.e2e.cjs`. Decisions: `docs/decision-log.md`. Plan: `docs/plans/11-python-launcher.md`.
+- Key paths and source precedence: `bulk-speed-pixelator.pyw` (start point), `pixelator_server.py` (server, pixelation, file writing), `photos.py` (open photos and their saved boxes, for a folder or a job), `jobfile.py` (copy of `../job-format/jobfile.py`, change the source only), `face_detection.py` (offline inference using the bundled model in `models/`), `people.py` (visible people: face vectors, matching, `people.json`), `bulk-speed-pixelator-index.html` (UI), `requirements.txt`, `tests/make_fixtures.py` (synthetic photos), `tests/inspect_output.py` (e2e helper), `tests/test_pixelator_server.py`, `tests/test_people.py`, `tests/people.e2e.cjs`, `tests/pixelator.e2e.cjs`, `tests/resume.e2e.cjs`. Decisions: `docs/decision-log.md`. Plan: `docs/plans/11-python-launcher.md`.
 - Environment variable names (never values): `PRIVATE_MEDIA_JOB` (job folder, set by the launcher), `PYTHON` (tests only).
 - Reference implementations and known gotchas:
   - `face_detection.py` runs the 192 x 192 model on the whole photo and on overlapping tiles at finer scales (D-023). One tile covers 768 photo pixels at the finest scale. A 12 MP photo needs 50 model runs.
@@ -24,5 +25,6 @@
   - jpeglib `write_spatial` has no `samp_factor` argument: set `o.samp_factor` before writing, and pass the original `qt`.
   - jpeglib `write_dct` adds a JFIF APP0 and writes baseline, so the server rebuilds the JPEG header from the original segments.
   - A photo with no boxes is never written. A saved photo with unchanged boxes is not written again.
+  - Visible people (D-027): `people.py` finds one face in a box with YuNet (box scaled to 200 px, a face under 48 px is refused), then SFace makes a vector of 128 numbers. The server never sends vectors to the page. `/api/people/matches` only suggests. A suggestion that the user approves adds no example, so a wrong approval cannot change the template of a person. The cartoon test faces cannot stand for two different people (SFace scores two cartoons above 0.55), so tests of the limit use made-up vectors.
   - The page sends boxes to `/api/boxes` 0.3 s after a change. `done` means that the copy has the boxes on screen, or that the user checked a photo without faces.
-- Privacy, security, accessibility and platform constraints: Local server on 127.0.0.1 with a random token. Copies keep GPS and all metadata (D-007, D-012). A Content Security Policy allows requests to the local server only. Keyboard driven; pointer needed to draw boxes.
+- Privacy, security, accessibility and platform constraints: Local server on 127.0.0.1 with a random token. Face data (vectors of marked people) is biometric data. It stays in the job folder, or in memory for a plain folder, and is never sent anywhere. Copies keep GPS and all metadata (D-007, D-012). A Content Security Policy allows requests to the local server only. Keyboard driven; pointer needed to draw boxes.

@@ -54,6 +54,19 @@ Start the tool from a job in the launcher (`../launcher`). It opens the photos o
 
 If you choose a job folder with **Open folder**, the tool opens it as a job too.
 
+## Visible people
+Every face stays covered. You can show the people that you choose, for example the family in a party photo. The tool only suggests. You show each face.
+
+1. Point at a face box and press **K**. The face is shown and the tool marks it as a visible person (**Person 1**).
+2. In the next photos, a box that looks like Person 1 gets the label **Person 1? Press K to show**. The box stays a mosaic until you press **K** over it.
+3. Press **1** to **9** over a box to show it as that person. This also adds an example, up to 5. Use it when the tool did not suggest the face.
+4. Press **K** over the dashed green outline of a shown face to cover it again.
+5. Use **×** next to a person to remove the person. Use **Delete face data** to remove everyone.
+
+The tool gives no suggestion for a face under 48 pixels wide, for a box with no clear face and for a box with two faces. In poor light, with blur or with a partly covered face, it often finds nothing. Different people who look alike get a wrong suggestion now and then. Look at each face before you press K.
+
+Face data is a list of 128 numbers for each example, not a picture. In a job it is the file `people.json` in the job folder and goes with the job. For a plain folder it stays in memory and is gone when you close the program or open another folder. A copy of a photo shows a face if you pressed K over it. That choice is for this photo only.
+
 ## Rules
 - Going back preserves edits, including cleared suggestions. If a copy without saved boxes already exists when you open the folder, the app skips suggestions for that photo to avoid overwriting the earlier copy.
 - If the detector is unavailable, you can still draw boxes manually.
@@ -68,16 +81,17 @@ If you choose a job folder with **Open folder**, the tool opens it as a job too.
 - Palette or 16-bit PNG, animated PNG, CMYK JPEG and HEIC over 8 bits are refused with a message. No copy is written.
 
 ## Licenses
-The bundled MediaPipe full-range face detection model ships with its [license](models/LICENSE). See [model details](models/README.md).
+The bundled MediaPipe full-range face detection model ships with its [license](models/LICENSE). The visible people use YuNet ([MIT](models/YuNet-LICENSE)) and SFace ([Apache 2.0](models/SFace-LICENSE)). See [model details](models/README.md).
 
 pillow-heif bundles the x265 HEVC encoder (GPL). jpeglib is MPL-2.0. This tool is for personal use.
 
 ## Test
 ```bash
-python -m unittest tests.test_pixelator_server
+python -m unittest tests.test_pixelator_server tests.test_people
 ```
 ```bash
 node tests/pixelator.e2e.cjs
 node tests/resume.e2e.cjs
+node tests/people.e2e.cjs
 ```
 The end-to-end tests need Node and Playwright with Chromium. They use `.venv/bin/python`; set `PYTHON` to use another Python with the packages installed.
