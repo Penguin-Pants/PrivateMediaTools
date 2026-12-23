@@ -1,4 +1,4 @@
-"""Tests for the visible people of a job (D-027).
+"""Tests for the marked people of a job (D-027, D-028).
 
 Run: python -m unittest tests.test_people
 The face tests use synthetic cartoon portraits and the real models. Rules about scores use made-up vectors, because

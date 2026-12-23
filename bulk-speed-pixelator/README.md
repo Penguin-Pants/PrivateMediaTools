@@ -15,16 +15,21 @@ If you installed an earlier version, rerun the install command to add LiteRT. Th
 ## Start
 Double-click `bulk-speed-pixelator.pyw`. Your browser opens the tool. Click **Open folder** and choose a photo folder.
 
-**Suggest face boxes locally** is on by default. Uncheck it before opening the folder to draw every box yourself. The app checks the current photo and prepares just the next one in the background. Photos and suggestions stay on your computer.
+**No face is covered at the start.** The tool finds the faces and draws a thin green outline around each one. Click a face to cover it. Right-click it to uncover it.
 
-**Check every photo.** The app also looks for small and distant faces. Detection can still miss faces, especially very small, covered or side-facing ones. It can also suggest extra boxes. Draw missing boxes and remove any mistakes. Press **Right Arrow** to accept the boxes on screen, save a copy and go to the next photo. A photo with no boxes is skipped. The program stops by itself 5 minutes after you close the browser tab.
+**Find faces on this computer and outline them** is on by default. Uncheck it before opening the folder to draw every box yourself. The app checks the current photo and prepares just the next one in the background. Photos and face positions stay on your computer.
+
+**Check every photo.** The app also looks for small and distant faces. Detection can still miss faces, especially very small, covered or side-facing ones. Drag over a missed face to cover it. Press **Right Arrow** to save a copy with the boxes on screen and go to the next photo. A photo with no boxes is skipped, also if it has outlined faces. The program stops by itself 5 minutes after you close the browser tab.
 
 | Key | Action |
 | --- | --- |
-| Drag on empty space | Add a box |
+| Click an outlined face | Cover it |
+| Drag | Add a box |
 | Drag inside a box | Move it |
 | Drag a corner | Resize the box |
-| Right-click a box | Remove it |
+| Right-click a box | Remove it. The outline of the face comes back. |
+| K over a face | Cover it and remember the person |
+| 1 to 9 over a face | Cover it as that person |
 | Ctrl+Z | Undo the last box |
 | Esc | Clear all boxes on this photo |
 | Up or `]` / Down or `[` | Bigger / smaller blocks (last box and new boxes) |
@@ -54,21 +59,22 @@ Start the tool from a job in the launcher (`../launcher`). It opens the photos o
 
 If you choose a job folder with **Open folder**, the tool opens it as a job too.
 
-## Visible people
-Every face stays covered. You can show the people that you choose, for example the family in a party photo. The tool only suggests. You show each face.
+## People to cover
+The tool can point out the same person in the next photos. It never covers a face by itself.
 
-1. Point at a face box and press **K**. The face is shown and the tool marks it as a visible person (**Person 1**).
-2. In the next photos, a box that looks like Person 1 gets the label **Person 1? Press K to show**. The box stays a mosaic until you press **K** over it.
-3. Press **1** to **9** over a box to show it as that person. This also adds an example, up to 5. Use it when the tool did not suggest the face.
-4. Press **K** over the dashed green outline of a shown face to cover it again.
-5. Use **×** next to a person to remove the person. Use **Delete face data** to remove everyone.
+1. Point at a face and press **K**. The face is covered and the tool remembers the person (**Person 1**).
+2. In the next photos, an outlined face that looks like Person 1 gets the label **Person 1? Click to cover**. Click it or press **K** over it.
+3. Press **1** to **9** over a face to cover it as that person. This also adds an example, up to 5. Use it when the tool did not give the face a label.
+4. Use **×** next to a person to remove the person. Use **Delete face data** to remove everyone. Your boxes stay.
 
-The tool gives no suggestion for a face under 48 pixels wide, for a box with no clear face and for a box with two faces. In poor light, with blur or with a partly covered face, it often finds nothing. Different people who look alike get a wrong suggestion now and then. Look at each face before you press K.
+A click covers a face and stores no face data. Only **K** and **1** to **9** do.
 
-Face data is a list of 128 numbers for each example, not a picture. In a job it is the file `people.json` in the job folder and goes with the job. For a plain folder it stays in memory and is gone when you close the program or open another folder. A copy of a photo shows a face if you pressed K over it. That choice is for this photo only.
+The tool gives no label to a face under 48 pixels wide and to a face that it cannot see clearly. In poor light, with blur or with a partly covered face, it often finds nothing. Different people who look alike get a wrong label now and then. So a face without a label can still be a person that you want to cover. Look at each photo.
+
+Face data is a list of 128 numbers for each example, not a picture. In a job it is the file `people.json` in the job folder and goes with the job. For a plain folder it stays in memory and is gone when you close the program or open another folder.
 
 ## Rules
-- Going back preserves edits, including cleared suggestions. If a copy without saved boxes already exists when you open the folder, the app skips suggestions for that photo to avoid overwriting the earlier copy.
+- Going back preserves your boxes. The tool never adds or removes a box by itself. Boxes from an earlier version stay as you saved them.
 - If the detector is unavailable, you can still draw boxes manually.
 - The tool lists `.jpg`, `.jpeg`, `.png`, `.heic` and `.heif` files in the folder. Subfolders are ignored.
 - Edited photos go to a `pixelated` subfolder (`covered` in a job) with the same file name and format. Originals are never changed. Skipped photos are not copied.
@@ -81,7 +87,7 @@ Face data is a list of 128 numbers for each example, not a picture. In a job it 
 - Palette or 16-bit PNG, animated PNG, CMYK JPEG and HEIC over 8 bits are refused with a message. No copy is written.
 
 ## Licenses
-The bundled MediaPipe full-range face detection model ships with its [license](models/LICENSE). The visible people use YuNet ([MIT](models/YuNet-LICENSE)) and SFace ([Apache 2.0](models/SFace-LICENSE)). See [model details](models/README.md).
+The bundled MediaPipe full-range face detection model ships with its [license](models/LICENSE). The people to cover use YuNet ([MIT](models/YuNet-LICENSE)) and SFace ([Apache 2.0](models/SFace-LICENSE)). See [model details](models/README.md).
 
 pillow-heif bundles the x265 HEVC encoder (GPL). jpeglib is MPL-2.0. This tool is for personal use.
 

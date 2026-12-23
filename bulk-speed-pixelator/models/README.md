@@ -6,7 +6,7 @@ The model SHA-256 is `2c3728e6da56f21e21a320433396fb06d40d9088f2247c05e5635a688d
 
 The app loads these weights from disk with LiteRT on the CPU. The 192 × 192 input and output decoding in `face_detection.py` are specific to this model. It proposes face locations without identifying people or storing face profiles.
 
-# Face matching for visible people
+# Face matching for people to cover
 
 | File | Source | License | SHA-256 |
 | --- | --- | --- | --- |

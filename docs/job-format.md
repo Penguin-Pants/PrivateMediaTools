@@ -155,16 +155,16 @@ A page never gets or sends the path to open. The local program checks the `Origi
 
 The environment variable `PRIVATE_MEDIA_LAUNCHER` holds `<port>.<token>` of the launcher. A local program adds it to the address of its page as `?launcher=<port>.<token>`. The launcher adds it itself when it opens a page. The page then shows its links with the class `back`. Without a valid value, the links stay hidden. The page builds the address `http://127.0.0.1:<port>/#<token>` itself, so the value cannot lead to another website.
 
-## Face data of visible people
+## Face data of marked people
 
-`people.json` is optional. It sits in the job folder next to `job.json`. Only Bulk Speed Pixelator writes it (decision D-027 of that tool). Other tools ignore it and keep it.
+`people.json` is optional. It sits in the job folder next to `job.json`. Only Bulk Speed Pixelator writes it (decisions D-027 and D-028 of that tool). Other tools ignore it and keep it.
 
 ```json
 {"format": "private-media-tools-people", "version": 1, "next": 3,
  "people": [{"id": "p1", "examples": [[0.01, "…128 numbers…"]]}]}
 ```
 
-The numbers are SFace vectors of faces that the user marked as visible people. They are biometric data, not pictures. Rules:
+The numbers are SFace vectors of faces of people that the user marked, to find and cover them in other photos. They are biometric data, not pictures. Rules:
 
 1. A tool that deletes a job (Close job) deletes `people.json` too.
 2. Never copy `people.json` to `share/`, to a repository or to another computer.

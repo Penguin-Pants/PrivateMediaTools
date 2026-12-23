@@ -852,7 +852,7 @@ class Handler(BaseHTTPRequestHandler):
                         try:
                             found[i] = marked.match(people.embed(image, box))
                         except people.NoFace:
-                            pass  # no suggestion: the face stays covered
+                            pass  # no suggestion
                 self.send_json(200, {"matches": found, "people": marked.summary()})
                 return
             else:

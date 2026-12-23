@@ -274,34 +274,61 @@ async function main() {
     const previews = () => requests.slice(start).filter(u => u.includes("/api/image?"));
     check(previews().length === 2 && previews().every(u => u.includes("faces=1")),
       "only the current and next photos request local detection");
-    check((await text("#info")).startsWith("1 box") && !fs.existsSync(out("face1.png")) &&
-      !fs.existsSync(out("face2.png")), "suggestions appear without writing either photo");
+    check((await text("#info")).startsWith("0 boxes") && (await text("#info")).includes("1 face found, 1 not covered") &&
+      !fs.existsSync(out("face1.png")) && !fs.existsSync(out("face2.png")), "a found face is outlined but not covered, and no photo is written");
+    const face = () => page.evaluate(() => openFaces()[0]);
+    const clean = await page.evaluate(() => { const f = openFaces()[0], k = canvas.width / S.bitmap.width, m = 8 / scale;
+      const area = [(f.x + m) * k, (f.y + m) * k, (f.w - 2 * m) * k, (f.h - 2 * m) * k].map(Math.round);
+      const shown = ctx.getImageData(...area).data, c = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
+      c.imageSmoothingQuality = "high"; c.setTransform(k, 0, 0, k, 0, 0); c.drawImage(S.bitmap, 0, 0);
+      const real = c.getImageData(...area).data; return shown.every((v, i) => Math.abs(v - real[i]) < 3); });
+    check(clean, "the picture inside the outline is sharp");
+    // A click covers the face, also if the hand moves a little.
+    const click = async (jitter = 0, button = "left") => {
+      const p = await page.evaluate(() => { const f = openFaces()[0] || boxes()[0], r = canvas.getBoundingClientRect();
+        return { x: r.x + (f.x + f.w / 2) * scale, y: r.y + (f.y + f.h / 2) * scale }; });
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down({ button });
+      await page.mouse.move(p.x + jitter, p.y + jitter);
+      await page.mouse.up({ button });
+    };
+    const found = await face();
+    await click(3);
+    const covers = await page.evaluate(() => boxes());
+    check(covers.length === 1 && ["x", "y", "w", "h"].every((k) => covers[0][k] === found[k]) && !(await face()), "a click covers exactly the outlined face");
+    await click(0, "right");
+    check((await page.evaluate(() => boxes().length)) === 0 && !!(await face()), "a right-click uncovers it and the outline comes back");
+    await click();
+    await page.keyboard.press("Control+z");
+    check(!!(await face()), "Ctrl+Z also brings the outline back");
+    await click();
     await page.keyboard.press("ArrowRight");
     await ready("2 / 8");
     check(fs.existsSync(out("face1.png")) && sha(out("face1.png")) !== sha(src("face1.png")),
-      "Right Arrow accepts a suggestion without a manual drawing");
+      "Right Arrow saves the covered face");
     check(previews().filter(u => u.includes("face2.png")).length === 1 &&
-      (await text("#info")).startsWith("1 box"), "next suggestion reused from prefetch");
+      (await text("#info")).includes("1 not covered"), "the faces of the next photo come from the prefetch");
+    await click();
     const box = () => page.evaluate(() => boxes()[0]);
     const initial = await box();
     await drag(320, 260, 160, 130, 170, 130);
     const moved = await box();
-    check(moved.x > initial.x && moved.w === initial.w, "drag inside moves a suggestion");
+    check(moved.x > initial.x && moved.w === initial.w, "drag inside moves the box");
     await drag(320, 260, moved.x, moved.y, moved.x + 25, moved.y + 25);
-    check((await box()).w < moved.w, "drag a corner resizes the suggestion");
+    check((await box()).w < moved.w, "drag a corner resizes the box");
     await page.keyboard.press("Escape");
     await page.keyboard.press("ArrowRight");
     await ready("3 / 8");
     await page.keyboard.press("ArrowLeft");
     await ready("2 / 8");
-    check(!fs.existsSync(out("face2.png")) && !(await box()), "rejected suggestions stay cleared on return");
+    check(!fs.existsSync(out("face2.png")) && !(await box()), "cleared boxes stay cleared on return");
     await page.reload();
     await page.uncheck("#autoFaces");
     await page.click("#openBtn");
     await ready("1 / 8");
     await page.keyboard.press("ArrowRight");
     await ready("2 / 8");
-    check(!(await box()), "manual mode skips face suggestions");
+    check(!(await box()) && !(await face()), "manual mode finds no faces");
 
     // 10. Privacy and errors.
     const foreign = requests.filter((u) => !u.startsWith(origin));

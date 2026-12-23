@@ -50,10 +50,10 @@
 <main id="start" class="screen">
   <a class="back" hidden>← Back to launcher</a>
   <h1>Bulk Speed Pixelator</h1>
-  <p>Review each photo for missed faces. Adjust the boxes, then press Right Arrow to save and advance.</p>
-  <label><input id="autoFaces" type="checkbox" checked> Suggest face boxes locally</label>
-  <p class="fine">Detection may miss faces or suggest extra boxes. Only the next photo is prepared in advance.</p>
-  <p class="fine">Every face stays covered until you press K over it. The tool then suggests the same person in other photos, and you approve each face.</p>
+  <p>No face is covered at the start. Click each face that you want to pixelate, then press Right Arrow to save and advance.</p>
+  <label><input id="autoFaces" type="checkbox" checked> Find faces on this computer and outline them</label>
+  <p class="fine">The tool can miss a face. Drag over a face to cover it yourself. Only the next photo is prepared in advance.</p>
+  <p class="fine">Press K over a face to cover it and remember the person. The tool then points out the same person in other photos. It covers nothing by itself.</p>
   <button id="openBtn" class="primary" type="button">Open folder</button>
   <p id="startMsg" role="alert"></p>
   <p class="fine">Runs on this computer only. Nothing is uploaded. Originals are never changed.<br>Copies go in the pixelated subfolder and retain GPS data. HEIC compression can affect nearby pixels.<br>HDR and depth data and hidden previews are not copied, because they show faces.<br>Your boxes are saved as you work, so you can stop and continue later. They stay on this computer<span id="boxesDir"></span>.</p>
@@ -73,7 +73,7 @@
   <div id="warn" class="banner note warning" role="status" hidden></div>
   <div id="hint" class="banner note" role="status" hidden></div>
   <div id="people" hidden>
-    <strong>Visible people</strong>
+    <strong>People to cover</strong>
     <span id="peopleList"></span>
     <span id="peopleWhere" class="fine"></span>
     <button id="peopleDelete" type="button">Delete face data</button>
@@ -83,18 +83,18 @@
     <button id="errorClose" type="button">Dismiss</button>
   </div>
   <div id="stage" data-state="loading">
-    <canvas id="canvas" aria-label="Photo. Drag to add a pixelation box."></canvas>
+    <canvas id="canvas" aria-label="Photo. Click an outlined face to pixelate it, or drag to add a pixelation box."></canvas>
     <div id="stageMsg" aria-live="polite"></div>
   </div>
   <footer id="legend">
-    <span>Drag to add or move · Drag a corner to resize · Right-click to remove</span>
+    <span>Click an outlined face to cover it · Drag to add or move · Drag a corner to resize · Right-click to uncover</span>
     <span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo box</span>
     <span><kbd>Esc</kbd> clear boxes</span>
     <span><kbd>↑</kbd> <kbd>]</kbd> bigger blocks</span>
     <span><kbd>↓</kbd> <kbd>[</kbd> smaller blocks</span>
     <span><kbd>E</kbd> ellipse or rectangle</span>
-    <span id="keyShow"><kbd>K</kbd> show the face under the pointer (the first time it marks a visible person)</span>
-    <span id="keyPerson"><kbd>1</kbd> to <kbd>9</kbd> show it as that person</span>
+    <span id="keyShow"><kbd>K</kbd> cover the face under the pointer and remember the person</span>
+    <span id="keyPerson"><kbd>1</kbd> to <kbd>9</kbd> cover it as that person</span>
     <span><kbd>→</kbd> save copy and next (skip if no boxes)</span>
     <span><kbd>←</kbd> previous</span>
   </footer>
@@ -116,6 +116,7 @@
 const DEFAULT_BLOCKS = 12;          // blocks across the longest box side
 const MIN_BLOCKS = 3, MAX_BLOCKS = 64;
 const MIN_BOX_PX = 4;               // smaller boxes (image pixels) count as a click
+const CLICK_PX = 6;                 // a shorter move on an outlined face (screen pixels) is a click
 const IMAGE_EXT = /\.(jpe?g|png|heic|heif)$/i;
 
 const TOKEN = new URLSearchParams(location.hash.slice(1)).get("t");
@@ -153,7 +154,7 @@ const S = {
   loading: false,
   busy: false,               // true while a write is in progress
   token: 0,                  // guards against stale async loads
-  detection: new Map(),
+  found: new Map(),          // id -> [{ x, y, w, h }] faces that the detector found, or null if it is not available. Nothing is covered by itself.
   boxesById: new Map(),      // id -> [{ x, y, w, h, n, shape }] in image pixels
   draft: null,
   blocks: DEFAULT_BLOCKS,
@@ -163,17 +164,20 @@ const S = {
   failed: new Set(),         // ids whose copy could not be made: never report them as checked
   pending: new Map(),        // id -> boxes that the server does not have yet
   cache: new Map(),          // index -> { promise, bitmap, dead }
-  people: [],                // { id, name, examples } of the visible people. The face data stays on the server.
+  people: [],                // { id, name, examples } of the people to cover. The face data stays on the server.
   recognition: false,        // true if the server can compare faces
-  match: new WeakMap(),      // box -> person id that the server suggests. A suggestion shows nothing.
-  shown: new Map(),          // photo id -> [{ x, y, w, h, person }] faces that the user showed in this tab
-  hover: null,               // the box or shown face under the pointer
+  match: new WeakMap(),      // found face -> person id that the server suggests. A suggestion covers nothing.
+  hover: null,               // the box or outlined face under the pointer
   marking: false,            // true while a face is marked
 };
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const current = () => S.files[S.index];
 const boxes = () => S.boxesById.get(current().id) || [];
+const inside = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+// The found faces that no box covers. A face comes back here when its box goes away.
+const openFaces = (list = boxes()) => (S.found.get(current().id) || [])
+  .filter((f) => !list.some((b) => inside({ x: f.x + f.w / 2, y: f.y + f.h / 2 }, b)));
 
 /* ---------- Screens ---------- */
 
@@ -229,8 +233,8 @@ function openPhotos(res) {
   if (S.bitmap) S.bitmap.close();
   Object.assign(S, {
     files, index: 0, bitmap: null, draft: null, busy: false, loading: false,
-    job: res.job, folder: res.folder, out: res.out, session: res.session, detection: new Map(), failed: new Set(), pending: new Map(),
-    people: res.people || [], recognition: res.recognition === true, match: new WeakMap(), shown: new Map(), hover: null,
+    job: res.job, folder: res.folder, out: res.out, session: res.session, found: new Map(), failed: new Set(), pending: new Map(),
+    people: res.people || [], recognition: res.recognition === true, match: new WeakMap(), hover: null,
     boxesById: new Map(files.filter((f) => f.boxes).map((f) => [f.id, f.boxes])),
     saved: new Set(files.filter((f) => f.saved).map((f) => f.id)),
     done: new Set(files.filter((f) => f.done).map((f) => f.id)),
@@ -304,7 +308,7 @@ function load(i) {
   let entry = S.cache.get(i);
   if (!entry) {
     const id = S.files[i].id;
-    const detect = $("autoFaces").checked && !S.done.has(id) && !S.boxesById.has(id);
+    const detect = $("autoFaces").checked && !S.found.has(id);
     entry = { bitmap: null, dead: false, controller: new AbortController() };
     entry.promise = api(photoUrl("/api/image", id) + (detect ? "&faces=1" : ""), { signal: entry.controller.signal })
       .then((r) => {
@@ -368,15 +372,9 @@ async function show(i) {
     return;
   }
   if (token !== S.token) return;
-  // Only install suggestions when the photo becomes current. A cleared
-  // list is a user decision, including after going back and reloading.
-  const id = current().id;
   const faces = S.cache.get(i).faces;
-  if (!S.boxesById.has(id) && faces !== undefined) {
-    S.boxesById.set(id, (faces || []).map(([x, y, w, h]) => ({ x, y, w, h, n: S.blocks, shape: "rect" })));
-    S.detection.set(id, faces === null ? "Detector unavailable. Draw manually." :
-      faces.length ? "Review suggested boxes" : "No faces detected. Check for misses.");
-  }
+  if (faces !== undefined && !S.found.has(current().id))
+    S.found.set(current().id, faces && faces.map(([x, y, w, h]) => ({ x, y, w, h })));
   setBitmap(bmp);
   S.loading = false;
   if (storeError) showError(storeError);
@@ -428,7 +426,7 @@ function pixelate(c, bmp, box) {
 /* ---------- Screen rendering ---------- */
 
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const LINE = { edge: token("--ui-surface-inset"), current: token("--ui-selected-text"), other: token("--ui-text") };
+const LINE = { edge: token("--ui-surface-inset"), current: token("--ui-selected-text"), other: token("--ui-text"), face: token("--ui-success"), person: token("--ui-info") };
 
 let scale = 1;   // CSS pixels per image pixel
 let frame = 0;
@@ -465,6 +463,15 @@ function render() {
   const list = boxes();
   const all = S.draft ? [...list.filter(b => b !== S.draft.original), S.draft] : list;
   for (const box of all) pixelate(ctx, bmp, box);
+  for (const face of openFaces(all)) {
+    ctx.setLineDash([]);
+    ctx.lineWidth = 5 / scale;
+    ctx.strokeStyle = LINE.edge;
+    ctx.strokeRect(face.x, face.y, face.w, face.h);
+    ctx.lineWidth = 2 / scale;
+    ctx.strokeStyle = S.match.has(face) ? LINE.person : LINE.face;
+    ctx.strokeRect(face.x, face.y, face.w, face.h);
+  }
   // Outlines are for the screen only. They are not saved.
   // The wide dark line behind each light line keeps a box visible on every photo.
   all.forEach((box, n) => {
@@ -504,8 +511,12 @@ function updateStatus() {
   const shape = S.shape === "ellipse" ? "Ellipse" : "Rectangle";
   $("info").textContent =
     `${list.length} ${list.length === 1 ? "box" : "boxes"} · Next shape: ${shape} · Block: side ÷ ${S.blocks} (${px})`;
-  if (!S.loading && !S.done.has(f.id) && S.detection.has(f.id))
-    $("info").textContent += " · " + S.detection.get(f.id);
+  if (!S.loading && S.found.has(f.id)) {
+    const faces = S.found.get(f.id), open = openFaces().length;
+    $("info").textContent += " · " + (!faces ? "Face finder not available. Draw boxes yourself." :
+      !faces.length ? "No faces found. Check for missed faces." :
+      `${faces.length} ${faces.length === 1 ? "face" : "faces"} found, ${open} not covered`);
+  }
   const warn = $("warn");
   warn.hidden = !S.saved.has(f.id);
   warn.textContent = !S.done.has(f.id)
@@ -548,6 +559,17 @@ function hitBox(p) {
   }
 }
 
+function hitFace(p) {
+  return openFaces().reverse().find((f) => inside(p, f)) || null;
+}
+
+function coverFace(face) {
+  const box = { x: face.x, y: face.y, w: face.w, h: face.h, n: S.blocks, shape: S.shape };
+  S.boxesById.set(current().id, [...boxes(), box]);
+  S.hover = box;
+  edited();
+}
+
 canvas.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (!S.bitmap || S.busy || S.loading || S.draft) return;
@@ -555,6 +577,7 @@ canvas.addEventListener("contextmenu", (e) => {
   if (hit) {
     const list = boxes();
     list.splice(list.indexOf(hit.original), 1);
+    S.hover = hitFace(toImage(e));   // so K works at once, without a mouse move
     edited();
   }
 });
@@ -575,7 +598,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || S.draft || !S.bitmap || S.loading || S.busy) return;
   canvas.setPointerCapture(e.pointerId);
   const p = toImage(e);
-  S.draft = hitBox(p) || { ax: p.x, ay: p.y, x: Math.round(p.x), y: Math.round(p.y), w: 1, h: 1, n: S.blocks, shape: S.shape };
+  S.draft = hitBox(p) || { face: hitFace(p), px: e.clientX, py: e.clientY, ax: p.x, ay: p.y, x: Math.round(p.x), y: Math.round(p.y), w: 1, h: 1, n: S.blocks, shape: S.shape };
   scheduleRender();
 });
 
@@ -584,8 +607,8 @@ canvas.addEventListener("pointerleave", () => { S.hover = null; });
 canvas.addEventListener("pointermove", (e) => {
   if (!S.draft) {
     const hit = S.bitmap && !S.loading && hitBox(toImage(e));
-    S.hover = S.bitmap && !S.loading ? (hit ? hit.original : hitShown(toImage(e))) : null;
-    canvas.style.cursor = !hit ? "crosshair" : hit.offset ? "move" :
+    S.hover = S.bitmap && !S.loading ? (hit ? hit.original : hitFace(toImage(e))) : null;
+    canvas.style.cursor = !hit ? (S.hover ? "pointer" : "crosshair") : hit.offset ? "move" :
       (hit.ax === hit.x) === (hit.ay === hit.y) ? "nwse-resize" : "nesw-resize";
     return;
   }
@@ -598,7 +621,9 @@ canvas.addEventListener("pointerup", (e) => {
   if (!d) return;
   updateDraft(toImage(e));
   S.draft = null;
-  if (d.w >= MIN_BOX_PX && d.h >= MIN_BOX_PX) {
+  // A click on an outlined face covers it. The hand can move a little during a click.
+  if (d.face && Math.hypot(e.clientX - d.px, e.clientY - d.py) < CLICK_PX) coverFace(d.face);
+  else if (d.w >= MIN_BOX_PX && d.h >= MIN_BOX_PX) {
     const id = current().id;
     const list = S.boxesById.get(id) || [];
     const old = d.original;
@@ -615,11 +640,10 @@ canvas.addEventListener("pointerup", (e) => {
 
 canvas.addEventListener("pointercancel", () => { S.draft = null; scheduleRender(); });
 
-/* ---------- Visible people ---------- */
-// Every face stays covered until the user shows it. The server only suggests: a suggestion is a label, never a change.
+/* ---------- People to cover ---------- */
+// The server only suggests: a suggestion is a label on an outlined face. It never covers a face.
 
-const TAG = { text: token("--ui-info"), shown: token("--ui-success") };
-const personName = (id) => (S.people.find((p) => p.id === id) || {}).name || "a visible person";
+const personName = (id) => (S.people.find((p) => p.id === id) || {}).name || "a marked person";
 let hintTimer = 0, matchTimer = 0, matchToken = 0, deleteTimer = 0;
 
 function hint(msg) {
@@ -679,9 +703,7 @@ $("peopleDelete").addEventListener("click", () => {
   deleteTimer = 0;
   changePeople("/api/people/delete", {}).then((done) => {
     if (!done) return;
-    S.shown = new Map();
-    scheduleRender();
-    hint("The face data is deleted. Faces that you showed stay shown in the photos that you saved.");
+    hint("The face data is deleted. Your boxes and saved photos did not change.");
   });
 });
 
@@ -690,104 +712,74 @@ function scheduleMatches() {
   if (S.people.length) matchTimer = setTimeout(refreshMatches, 700);
 }
 
-// Ask the server which boxes of this photo look like a visible person. A photo that is finished gets no suggestions.
+const plain = ({ x, y, w, h }) => ({ x, y, w, h });
+const askMatches = async (id, list) => (await (await postJson("/api/people/matches", id, { boxes: list.map(plain) })).json()).matches;
+
+// Ask the server which open faces of this photo look like a marked person. A photo that is finished gets no suggestions.
 async function refreshMatches() {
   if (!S.people.length || !S.recognition || !S.bitmap || S.loading) return;
-  const id = current().id, list = [...boxes()], mine = ++matchToken;
+  const id = current().id, list = openFaces(), mine = ++matchToken;
   if (!list.length || S.done.has(id)) return;
   try {
-    const reply = await (await postJson("/api/people/matches", id,
-      { boxes: list.map(({ x, y, w, h }) => ({ x, y, w, h })) })).json();
-    if (mine !== matchToken || id !== current().id || boxes().length !== list.length || list.some((b, n) => boxes()[n] !== b)) return;
-    list.forEach((box, n) => reply.matches[n] ? S.match.set(box, reply.matches[n]) : S.match.delete(box));
+    const matches = await askMatches(id, list);
+    if (mine !== matchToken || id !== current().id) return;
+    list.forEach((face, n) => matches[n] ? S.match.set(face, matches[n]) : S.match.delete(face));
     scheduleRender();
   } catch (err) {
     if (err.message !== "Failed to fetch") hint(`Suggestions are not available: ${err.message}`);
   }
 }
 
-function hitShown(p) {
-  for (const f of S.shown.get(current().id) || [])
-    if (p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h) return f;
-  return null;
-}
-
-// K or 1 to 9 over a box shows that face. Over a shown face, K covers it again.
-async function showFace(number) {
+// K or 1 to 9 over a face covers it and remembers the person. On a box that is there already, only the person is new.
+async function markFace(number) {
   if (S.busy || S.draft || S.loading || S.marking || !S.bitmap) return;
   const id = current().id, target = S.hover;
-  if (!target) { hint("Point at a face box first. Then press K."); return; }
-  const shown = S.shown.get(id) || [];
-  if (shown.includes(target)) {
-    if (number !== null) return;
-    shown.splice(shown.indexOf(target), 1);
-    const box = { x: target.x, y: target.y, w: target.w, h: target.h, n: S.blocks, shape: "rect" };
-    boxes().push(box);
-    S.match.set(box, target.person);   // it is the same person, so K shows it again without a new mark
-    S.hover = null;
-    edited();
+  const covered = boxes().includes(target);
+  if (!covered && !openFaces().includes(target)) { hint("Point at a face first. Then press K."); return; }
+  if (number !== null && !S.people[number]) {
+    hint(S.people.length ? `There is no person ${number + 1}.` : "Press K over a face first to remember a person.");
     return;
   }
-  if (!boxes().includes(target)) return;
-  let person = null;
-  if (number !== null) {
-    if (!S.people[number]) { hint(S.people.length ? `There is no person ${number + 1}.` : "Press K over a face first to mark a visible person."); return; }
-    person = S.people[number].id;
-  } else {
-    person = S.match.get(target) || null;   // an approved suggestion adds no example: only a deliberate mark does
-  }
-  if (!S.recognition && (number !== null || !person)) { hint("Face matching is not available. Install the packages in requirements.txt."); return; }
-  const mark = number !== null || !person;
-  let name;
-  if (mark) {
-    S.marking = true;
-    try {
-      const reply = await (await postJson("/api/people/mark", id, { box: { x: target.x, y: target.y, w: target.w, h: target.h }, person })).json();
-      if (current().id !== id || !boxes().includes(target)) return;
-      S.people = reply.people;
-      person = reply.person;
-      renderPeople();
-    } catch (err) {
-      showError(`${err.message}`);
-      return;
-    } finally {
-      S.marking = false;
+  // Cover first. A face that cannot be recognized is covered too.
+  let person = number !== null ? S.people[number].id : S.match.get(target) || null;
+  const suggested = number === null && person;   // an approved suggestion adds no example: only a deliberate mark does
+  if (!covered) coverFace(target);
+  const verb = covered ? "The face stays covered" : "The face is covered";
+  if (suggested) { hint(`${personName(person)} is covered in this photo. Right-click to uncover.`); return; }
+  if (!S.recognition) { hint(`${verb}, but face matching is not available. Install the packages in requirements.txt.`); return; }
+  S.marking = true;
+  try {
+    // The suggestion for this face can be late. Do not make a second person of somebody who is marked.
+    if (!person && S.people.length) {
+      const [known] = await askMatches(id, [target]);
+      if (known) { hint(`${verb}. It looks like ${personName(known)}, so no new person is made.`); return; }
     }
+    const reply = await (await postJson("/api/people/mark", id, { box: plain(target), person })).json();
+    S.people = reply.people;
+    person = reply.person;
+    renderPeople();
+    hint(`${verb}. The tool points out ${personName(person)} in the next photos.`);
+    refreshMatches();
+  } catch (err) {
+    hint(`${verb}, but the person is not remembered: ${err.message}`);
+  } finally {
+    S.marking = false;
   }
-  name = personName(person);
-  const list = boxes();
-  list.splice(list.indexOf(target), 1);
-  const face = { x: target.x, y: target.y, w: target.w, h: target.h, person };
-  S.shown.set(id, [...shown, face]);
-  S.match.delete(target);
-  S.hover = null;
-  hideError();
-  hint(`${name} is shown in this photo. Press K over the dashed outline to cover it again.`);
-  edited();
-  if (mark) refreshMatches();
 }
 
 function drawTags(all) {
-  const font = `600 ${13 / scale}px ${token("--font-body")}`;
-  const tags = [];
-  for (const box of all) if (S.match.has(box)) tags.push([box, `${personName(S.match.get(box))}? Press K to show`, TAG.text, false]);
-  for (const face of S.shown.get(current().id) || []) tags.push([face, `Shown: ${personName(face.person)}`, TAG.shown, true]);
   ctx.save();
-  ctx.font = font;
+  ctx.font = `600 ${13 / scale}px ${token("--font-body")}`;
   ctx.textBaseline = "middle";
-  for (const [box, text, color, dashed] of tags) {
-    if (dashed) {
-      ctx.setLineDash([6 / scale, 4 / scale]);
-      ctx.lineWidth = 2 / scale;
-      ctx.strokeStyle = color;
-      ctx.strokeRect(box.x, box.y, box.w, box.h);
-    }
+  for (const face of openFaces(all)) {
+    if (!S.match.has(face)) continue;
+    const text = `${personName(S.match.get(face))}? Click to cover`;
     const pad = 4 / scale, height = 20 / scale, width = ctx.measureText(text).width + 2 * pad;
-    const x = Math.max(0, Math.min(box.x, S.bitmap.width - width));
-    const y = box.y - height - 2 / scale >= 0 ? box.y - height - 2 / scale : box.y + 2 / scale;
+    const x = Math.max(0, Math.min(face.x, S.bitmap.width - width));
+    const y = face.y - height - 2 / scale >= 0 ? face.y - height - 2 / scale : face.y + 2 / scale;
     ctx.fillStyle = LINE.edge;
     ctx.fillRect(x, y, width, height);
-    ctx.fillStyle = color;
+    ctx.fillStyle = LINE.person;
     ctx.fillText(text, x + pad, y + height / 2);
   }
   ctx.restore();
@@ -899,10 +891,10 @@ window.addEventListener("keydown", (e) => {
       updateStatus();
       break;
     case "k": case "K":
-      if (!e.repeat) showFace(null);
+      if (!e.repeat) markFace(null);
       break;
     default:
-      if (/^[1-9]$/.test(e.key) && !e.repeat) showFace(Number(e.key) - 1);
+      if (/^[1-9]$/.test(e.key) && !e.repeat) markFace(Number(e.key) - 1);
   }
 });
 

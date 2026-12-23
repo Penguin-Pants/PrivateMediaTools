@@ -1,7 +1,7 @@
-"""People who stay visible. The tool only suggests them. The user shows each face (D-027).
+"""People that the user wants to cover. The tool only suggests them. The user covers each face (D-027, D-028).
 
 A person is a few vectors of 128 numbers from SFace, made from faces that the user marked. A face is a suggestion
-if its vector is close to the mean of a person. Nothing here shows a face, and nothing here goes off this computer.
+if its vector is close to the mean of a person. Nothing here covers a face, and nothing here goes off this computer.
 The vectors stay in the job folder (people.json) and go with the job. For a plain folder they stay in memory only.
 """
 import json
@@ -109,7 +109,7 @@ class People:
         except FileNotFoundError:
             pass
         except (ValueError, KeyError, TypeError, OSError):
-            self.warning = "The saved face data could not be read. It was ignored. Mark the visible people again."
+            self.warning = "The saved face data could not be read. It was ignored. Mark the people again."
 
     @staticmethod
     def _vector(value):
