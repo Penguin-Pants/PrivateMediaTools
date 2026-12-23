@@ -18,12 +18,8 @@ const jobBox = document.querySelector("#job");
 const jobLabel = document.querySelector("#job-name");
 const jobFile = document.querySelector("#job-file");
 
-const folderRow = document.querySelector("#folder-row");
-const folderLabel = document.querySelector("#folder-label");
-const folderChange = document.querySelector("#folder-change");
-
 const jobFiles = new Map(); // id -> { name, size, lastModified }
-let result = null; // { name, blob, date, item } of the cutout on screen. item: the id of a photo in the job
+let result = null; // { name, blob, date, item, file } of the cutout on screen. item: the id of a photo in the job. file: name, size and date of the image
 
 function baseName(nameOrUrl) {
   const last = nameOrUrl.split("/").pop().split("?")[0].split("#")[0];
@@ -36,7 +32,7 @@ function setStatus(text) {
 }
 
 function setBusy(busy) {
-  fileInput.disabled = jobFile.disabled = folderChange.disabled = busy;
+  fileInput.disabled = jobFile.disabled = busy;
   dropzone.classList.toggle("disabled", busy);
   downloadBtn.disabled = saveBtn.disabled = busy || !result;
 }
@@ -65,7 +61,8 @@ async function process(source, name, item) {
     if (!response.ok) throw new Error(await response.text());
     const blob = await response.blob();
     showCutout(await createImageBitmap(blob), (performance.now() - start) / 1000);
-    result = { name, blob, item, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
+    const file = source instanceof File ? { name: source.name, size: source.size, modified: source.lastModified } : null;
+    result = { name, blob, item, file, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
   } catch (err) {
     setStatus(`failed: ${err.message}`);
   }
@@ -89,46 +86,38 @@ downloadBtn.addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
 });
 
-// The server opens a folder window on this computer. The page never sends a path.
-function showFolder(folder) {
-  folderLabel.textContent = folder ? `Save folder: ${folder}` : "Save folder: not chosen yet. BGremover asks at the first save.";
-}
+// The server saves in the new folder "bgremover" of the folder that holds the image. A web page cannot see that
+// folder, so the server opens a folder window on this computer at the first save. The page never sends a path.
+const fileQuery = (file) => (file ? { from: file.name, size: file.size, modified: file.modified } : {});
 
-async function folderRequest(action) {
-  const response = await fetch(`/api/folder${action}`, { method: "POST" }).catch(() => {
+async function folderRequest(action, file) {
+  const response = await fetch(`/api/folder${action}?${new URLSearchParams(fileQuery(file))}`, { method: "POST" }).catch(() => {
     throw new Error("BGremover is not running. Start it again, then retry");
   });
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 }
 
-// Returns the folder, or null if the user closed the folder window.
-async function chooseFolder() {
-  const { folder } = await folderRequest("/choose");
-  if (folder) showFolder(folder);
-  return folder;
+// Returns true if the folder is known. Otherwise the status line says why not.
+async function ensureFolder(file) {
+  if ((await folderRequest("", file)).folder) return true;
+  const { folder, reason } = await folderRequest("/choose", file);
+  if (folder) return true;
+  setStatus(reason === "wrong"
+    ? `That folder does not hold ${file?.name ?? "the image"}. Choose the folder that holds the image. Nothing was saved.`
+    : "No folder chosen. Nothing was saved.");
+  return false;
 }
 
-folderChange.addEventListener("click", async () => {
-  setBusy(true);
-  try {
-    await chooseFolder();
-  } catch (err) {
-    setStatus(`failed: ${err.message}`);
-  }
-  setBusy(false);
-});
-
 saveBtn.addEventListener("click", async () => {
-  const { name, blob, date, item } = result;
+  const { name, blob, date, item, file } = result;
   setBusy(true);
   try {
-    if (!item && !(await folderRequest("")).folder && !(await chooseFolder())) {
-      setStatus("No folder chosen. Nothing was saved.");
+    if (!item && !(await ensureFolder(file))) {
       setBusy(false);
       return;
     }
-    const response = await fetch(`/save?${new URLSearchParams({ name, date, ...(item && { job: jobId, item }) })}`, { method: "POST", body: blob });
+    const response = await fetch(`/save?${new URLSearchParams({ name, date, ...fileQuery(file), ...(item && { job: jobId, item }) })}`, { method: "POST", body: blob });
     const text = await response.text();
     if (!response.ok) throw new Error(text);
     setStatus(`Saved: ${text}`);
@@ -194,12 +183,11 @@ dropzone.addEventListener("drop", (e) => {
 
 if (jobId) openJob();
 else {
-  // A photo of a job saves in the job. Other images save in the folder that the user chooses.
-  folderRow.hidden = false;
-  folderRequest("").then(({ folder, fixed }) => {
-    showFolder(folder);
-    folderChange.hidden = fixed;
-  }, () => showFolder(null));
+  const note = document.querySelector("#folder-note");
+  note.textContent = "Save puts the cutout in the new folder bgremover, next to the image. BGremover asks for the folder of the image at the first save.";
+  folderRequest("").then(({ fixed }) => {
+    if (fixed) note.textContent = `Save puts the cutout in ${fixed}.`;
+  }, () => {});
 }
 if (srcParam) {
   setStatus("loading image…");

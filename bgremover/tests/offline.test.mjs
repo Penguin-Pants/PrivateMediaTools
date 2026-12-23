@@ -386,7 +386,7 @@ test("the browser app makes a cutout with no network", { timeout: 180_000 }, asy
 });
 
 // The folder window is a fake zenity. It prints the folder in the answer file, or closes with code 1 if the file is empty.
-test("the page asks for the save folder, remembers it and can change it", { timeout: 180_000, skip: process.platform === "win32" }, async () => {
+test("the page saves in a new subfolder of the folder that holds the image", { timeout: 180_000, skip: process.platform === "win32" }, async () => {
   await installModel();
   const bin = path.join(tmp, "fake-bin");
   const answer = path.join(tmp, "answer.txt");
@@ -399,6 +399,10 @@ test("the page asks for the save folder, remembers it and can change it", { time
   await writeFile(answer, "");
   await writeFile(calls, "");
   await writeFile(path.join(bin, "zenity"), `#!/bin/sh\necho "$@" >> '${calls}'\n[ -s '${answer}' ] || exit 1\ncat '${answer}'\n`, { mode: 0o755 });
+  const inA = path.join(folderA, "disc.png");
+  const inB = path.join(folderB, "other.png");
+  await copyFile(photo, inA);
+  await copyFile(photo, inB);
   const port = PORT + 1;
   const env = { ...process.env, PORT: String(port), PATH: `${bin}:${process.env.PATH}`, HOME: path.join(tmp, "home") };
   delete env.BGREMOVER_OUTPUT_DIR;
@@ -414,39 +418,59 @@ test("the page asks for the save folder, remembers it and can change it", { time
     const post = (route, from = origin) => fetch(`${origin}${route}`, { method: "POST", headers: { origin: from }, body: "x" });
     assert.equal((await post("/api/folder/choose", "https://example.com")).status, 403, "other websites must not open the window");
     assert.equal(await windows(), 0);
-    assert.equal((await post("/save?name=x&date=1")).status, 409, "no save before the user chooses a folder");
+    assert.equal((await post("/save?name=x&date=1")).status, 409, "no save before the user chooses the folder of the image");
 
     browser = await chromium.launch();
     const page = await (await browser.newContext()).newPage();
     await page.goto(origin);
-    await page.getByText("Save folder: not chosen yet.").waitFor();
-    await page.setInputFiles("#file-input", photo);
-    await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 170_000 });
+    await page.getByText("Save puts the cutout in the new folder bgremover").waitFor();
+    const saved = async (name) => (await readdir(path.join(path.dirname(name), "bgremover"))).sort();
 
+    await page.setInputFiles("#file-input", inA);
+    await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 170_000 });
     await page.click("#save");
     await page.getByText("No folder chosen. Nothing was saved.").waitFor();
     assert.equal(await windows(), 1);
-    assert.deepEqual(await readdir(folderA), []);
+
+    await writeFile(answer, folderB);
+    await page.click("#save");
+    await page.getByText("That folder does not hold disc.png.").waitFor();
+    assert.equal(await windows(), 2);
+    await assert.rejects(stat(path.join(folderB, "bgremover")), "a wrong folder gets no subfolder");
 
     await writeFile(answer, folderA);
     await page.click("#save");
     await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Saved:"));
-    assert.deepEqual(await readdir(folderA), ["disc-no-bg.png"]);
-    assert.equal(await page.textContent("#folder-label"), `Save folder: ${folderA}`);
-    assert.equal(await windows(), 2);
+    assert.equal(await page.textContent("#status"), `Saved: ${path.join(folderA, "bgremover", "disc-no-bg.png")}`);
+    assert.deepEqual(await saved(inA), ["disc-no-bg.png"]);
+    assert.deepEqual(await readdir(folderA), ["bgremover", "disc.png"], "the original stays and the result is in the subfolder");
+    assert.equal(await windows(), 3);
 
     await page.click("#save");
     await page.waitForFunction(() => document.querySelector("#status").textContent.endsWith("disc-no-bg (2).png"));
-    assert.equal(await windows(), 2, "the folder is remembered");
+    assert.equal(await windows(), 3, "the folder is remembered for the same folder");
 
+    // An image from another folder asks again and saves there.
     await writeFile(answer, folderB);
-    await page.click("#folder-change");
-    await page.getByText(`Save folder: ${folderB}`, { exact: true }).waitFor();
-    assert.equal(await windows(), 3);
-    const saved = JSON.parse(await readFile(path.join(tmp, "home", ".local", "share", "PrivateMediaTools", "save-folder-bgremover.json"), "utf8"));
-    assert.deepEqual(saved, { folder: folderB }, "the choice is kept for the next start");
+    await page.setInputFiles("#file-input", inB);
+    await page.waitForFunction(() => !document.querySelector("#save").disabled, null, { timeout: 170_000 });
+    await page.click("#save");
+    await page.waitForFunction(() => document.querySelector("#status").textContent.endsWith("other-no-bg.png"));
+    assert.deepEqual(await saved(inB), ["other-no-bg.png"]);
+    assert.equal(await windows(), 4);
+    assert.deepEqual(await saved(inA), ["disc-no-bg (2).png", "disc-no-bg.png"], "nothing of the second image went to the first folder");
   } finally {
     await browser?.close();
     server.kill();
   }
+});
+
+test("the CLI saves in a new folder bgremover next to the input by default", { timeout: 180_000 }, async () => {
+  await installModel();
+  const folder = path.join(tmp, "cli-default");
+  await mkdir(folder);
+  await copyFile(photo, path.join(folder, "disc.png"));
+  await runCli(path.join(folder, "disc.png"));
+  await assertCutout(path.join(folder, "bgremover", "disc-no-bg.png"));
+  assert.deepEqual((await readdir(folder)).sort(), ["bgremover", "disc.png"]);
 });

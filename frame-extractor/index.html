@@ -234,6 +234,7 @@ summary:hover { color: var(--ui-link-hover); }
       <div class="row">
         <button id="selectAllBtn" type="button">Select none</button>
         <button id="saveJobBtn" class="primary hidden" type="button">Save selected to job</button>
+        <button id="saveFolderBtn" type="button">Save selected to a folder</button>
         <button id="downloadSelBtn" class="primary" type="button">Download selected</button>
         <button id="downloadZipBtn" type="button">Download all as ZIP</button>
         <span id="resultsInfo" class="meta"></span>
@@ -849,7 +850,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const results = $("results"), selectAllBtn = $("selectAllBtn"), downloadSelBtn = $("downloadSelBtn"),
           downloadZipBtn = $("downloadZipBtn"), resultsInfo = $("resultsInfo");
 
-    const jobMovie = $("jobMovie"), jobLabel = $("jobLabel"), saveJobBtn = $("saveJobBtn");
+    const jobMovie = $("jobMovie"), jobLabel = $("jobLabel"), saveJobBtn = $("saveJobBtn"), saveFolderBtn = $("saveFolderBtn");
 
     const BUILD = "v1.0 · 2026-12-22 · frames keep all metadata of the movie and have their own date";
     if (buildStamp) buildStamp.textContent = "Build: " + BUILD;
@@ -859,6 +860,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     let currentURL = null;
     let currentFile = null;   // the original File, kept for diagnostics / transcoding
+    let folderOut = null;     // { file, dir }: the new folder "frameextractor" for the movie that is open
     let loaded = false;
     let running = false;
     let run = { cancelled: true };   // the current extraction; each one has its own object
@@ -898,6 +900,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (currentURL) URL.revokeObjectURL(currentURL);
       currentURL = URL.createObjectURL(file);   // <-- local only, no upload
       currentFile = file;
+      folderOut = null;
       triedTranscode = false;
       loaded = false;
       clearNotice();
@@ -1214,7 +1217,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     function chooseFile(file) {   // this file is not in the job
       if (!file) return;
       jobLoad++; jobMovie.value = "";
-      saveJobBtn.classList.add("hidden"); downloadSelBtn.classList.add("primary");
+      saveJobBtn.classList.add("hidden"); downloadSelBtn.classList.add("primary"); saveFolderBtn.classList.remove("hidden");
       loadFile(file);
     }
     fileInput.addEventListener("change", (e) => chooseFile(e.target.files[0]));
@@ -1271,7 +1274,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (load !== jobLoad) return;
         jobItem = id;
         loadFile(new File([blob], item.name, { type: /\.mov$/i.test(item.name) ? "video/quicktime" : "video/mp4", lastModified: item.modified }));
-        saveJobBtn.classList.remove("hidden"); downloadSelBtn.classList.remove("primary");
+        saveJobBtn.classList.remove("hidden"); downloadSelBtn.classList.remove("primary"); saveFolderBtn.classList.add("hidden");
       } catch (e) { if (load === jobLoad) notify(e.message, true); }
     });
 
@@ -1292,7 +1295,56 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         notify(e.message, true);
       } finally { savingJob = jobMovie.disabled = false; updateResultsInfo(); }
     });
-    if (jobName) openJob();
+    if (jobName) { saveFolderBtn.classList.add("hidden"); openJob(); }
+
+    // Frames go in the new folder "frameextractor" of the folder that holds the movie. A web page cannot see that
+    // folder, so the user chooses it in the folder window of the browser. The page checks that the folder holds the
+    // movie (name, size and date) before it writes. A browser cannot set file dates: the dates are in the images.
+    async function folderHolds(dir, file) {
+      try {
+        const found = await (await dir.getFileHandle(file.name)).getFile();
+        return found.size === file.size && Math.abs(found.lastModified - file.lastModified) <= 2000;
+      } catch (e) { return false; }
+    }
+
+    async function freeFileName(dir, name) {   // never replaces a file
+      const dot = name.lastIndexOf("."), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : "";
+      for (let n = 1; ; n++) {
+        const candidate = n === 1 ? name : `${stem} (${n})${ext}`;
+        try { await dir.getFileHandle(candidate); } catch (e) { if (e.name === "NotFoundError") return candidate; throw e; }
+      }
+    }
+
+    saveFolderBtn.addEventListener("click", async () => {
+      const file = currentFile, frames = selectedFrames().filter((f) => !f.folder);
+      if (!file || !frames.length) { setStatus(selectedFrames().length ? "All selected frames are in the folder." : "No frames selected."); return; }
+      if (!window.showDirectoryPicker) { notify("This browser cannot save to a folder. Use Download.", true); return; }
+      savingJob = saveFolderBtn.disabled = true;
+      let count = 0;
+      try {
+        if (!folderOut || folderOut.file !== file) {
+          let dir;
+          try { dir = await window.showDirectoryPicker({ mode: "readwrite" }); }
+          catch (e) { setStatus("No folder chosen. Nothing was saved."); return; }
+          if (!(await folderHolds(dir, file))) {
+            notify(`That folder does not hold ${file.name}. Choose the folder that holds the movie. Nothing was saved.`, true);
+            return;
+          }
+          folderOut = { file, dir: await dir.getDirectoryHandle("frameextractor", { create: true }) };
+        }
+        for (const frame of frames) {
+          setStatus(`Saving ${count + 1} / ${frames.length}`);
+          const handle = await folderOut.dir.getFileHandle(await freeFileName(folderOut.dir, frame.name), { create: true });
+          const writer = await handle.createWritable();
+          try { await writer.write(frame.blob); await writer.close(); } catch (e) { await writer.abort().catch(() => {}); throw e; }
+          frame.folder = true; count++;
+        }
+        setStatus(`Saved ${count} frames in the folder frameextractor.`);
+      } catch (e) {
+        setStatus(`Saved ${count} of ${frames.length} frames.`);
+        notify("Could not save in the folder: " + e.message, true);
+      } finally { savingJob = false; updateResultsInfo(); }
+    });
 
     // --- seek-and-capture (correctness-critical) ---
     const canvas = document.createElement("canvas");
@@ -1485,7 +1537,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       resultsInfo.textContent = `${sel} of ${total} selected`;
       selectAllBtn.textContent = sel === total && total > 0 ? "Select none" : "Select all";
       downloadSelBtn.disabled = sel === 0;
-      saveJobBtn.disabled = savingJob || sel === 0;
+      saveJobBtn.disabled = saveFolderBtn.disabled = savingJob || sel === 0;
     }
 
     // --- zip + download (inline JSZip, no FileSaver/CDN) ---

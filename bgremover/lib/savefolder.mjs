@@ -1,9 +1,11 @@
-// The folder where a tool saves files that are not in a job. The user chooses it in a folder window of the
-// operating system. The tool remembers it and shows it. A page cannot send a path: only this window sets it.
+// Where a tool saves files that are not in a job: a new subfolder in the folder that holds the file. A web page
+// cannot see that folder, so the user chooses it once in a folder window of the operating system. The tool checks
+// that the folder holds the file (name, size and date) and remembers it until it meets a file from another folder.
+// A page cannot send a path: only this window sets it.
 
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -79,48 +81,111 @@ async function isFolder(folder) {
   }
 }
 
+const SCAN_DEPTH = 4;
+const SCAN_ENTRIES = 20000;
+
+// Returns true if the folder holds this file, in the folder itself or in a subfolder. Name, size and date must agree,
+// because phones reuse names such as IMG_0001.jpg. file: { name, size, modified (ms) }. skip: a folder name to ignore.
+export async function holds(folder, file, skip = null) {
+  const same = async (target) => {
+    try {
+      const info = await stat(target);
+      return info.isFile() && info.size === file.size && Math.abs(info.mtimeMs - file.modified) <= 2000;
+    } catch {
+      return false;
+    }
+  };
+  if (await same(path.join(folder, file.name))) return true;
+  const wanted = file.name.toLowerCase();
+  let seen = 0;
+  let level = [folder];
+  for (let depth = 0; depth <= SCAN_DEPTH && level.length; depth += 1) {
+    const next = [];
+    for (const directory of level) {
+      let entries;
+      try {
+        entries = await readdir(directory, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if ((seen += 1) > SCAN_ENTRIES) return false;
+        if (entry.isDirectory()) {
+          if (entry.name.toLowerCase() !== skip) next.push(path.join(directory, entry.name));
+        } else if (entry.name.toLowerCase() === wanted && await same(path.join(directory, entry.name))) return true;
+      }
+    }
+    level = next;
+  }
+  return false;
+}
+
+export function validFile(file) {
+  return Boolean(file) && typeof file.name === 'string' && file.name.length > 0 && !/[\\/\0]/.test(file.name)
+    && Number.isSafeInteger(file.size) && Number.isFinite(file.modified);
+}
+
 export class SaveFolder {
-  // fixed: a folder that the user set with an environment variable. Then there is no window.
-  constructor(key, { fixed = null, file = settingsFile(key), window = folderWindow } = {}) {
+  // subfolder: the name of the new folder. fixed: a folder that the user set with an environment variable. It is
+  // used as it is, with no window and no subfolder.
+  constructor(key, { subfolder, fixed = null, file = settingsFile(key), window = folderWindow } = {}) {
+    this.subfolder = subfolder;
     this.fixed = fixed ? path.resolve(fixed) : null;
-    this.file = file;
+    this.file = file; // only the start folder of the window is kept in it
     this.window = window;
+    this.source = null; // the folder that holds the files that the user works on
     this.pending = null;
-    this.memory = null; // the choice of this run, if the file could not be written
   }
 
-  // The folder, or null if the user has not chosen one or the folder is gone.
-  async get() {
+  // The folder for this file, or null if the user must choose the folder that holds it.
+  async outputFor(file) {
     if (this.fixed) return this.fixed;
+    if (!validFile(file) || !this.source) return null;
+    return (await holds(this.source, file, this.subfolder)) ? path.join(this.source, this.subfolder) : null;
+  }
+
+  // The folder of the last choice, for the page to show.
+  current() {
+    return this.fixed || (this.source ? path.join(this.source, this.subfolder) : null);
+  }
+
+  async start() {
     try {
       const { folder } = JSON.parse(await readFile(this.file, 'utf8'));
       if (await isFolder(folder)) return folder;
     } catch {
-      // No saved choice, or a damaged file.
+      // No earlier choice, or a damaged file.
     }
-    return (await isFolder(this.memory)) ? this.memory : null;
+    return this.source;
   }
 
-  // Asks the user. Returns the folder, or null if the user closed the window.
-  choose(title = 'Choose the folder for the saved files') {
-    if (this.fixed) return Promise.resolve(this.fixed);
-    this.pending ||= this.ask(title).finally(() => { this.pending = null; });
+  // Opens the window. The user chooses the folder that holds the file. Returns { folder } or { folder: null, reason }.
+  choose(file) {
+    if (this.fixed) return Promise.resolve({ folder: this.fixed });
+    this.pending ||= this.ask(file).finally(() => { this.pending = null; });
     return this.pending;
   }
 
-  async ask(title) {
-    const picked = await this.window(title, await this.get());
-    if (!picked) return null;
+  async ask(file) {
+    const named = validFile(file) ? ` "${file.name}"` : '';
+    const picked = await this.window(`Choose the folder that holds the file${named}`, await this.start());
+    if (!picked) return { folder: null, reason: 'closed' };
     if (!(await isFolder(picked))) throw new Error('This is not a folder on this computer.');
-    this.memory = picked;
-    await mkdir(path.dirname(this.file), { recursive: true }).catch(() => {});
-    const temp = `${this.file}.${randomBytes(6).toString('hex')}.tmp`;
+    if (validFile(file) && !(await holds(picked, file, this.subfolder))) return { folder: null, reason: 'wrong' };
+    this.source = picked;
     try {
-      await writeFile(temp, JSON.stringify({ folder: picked }), { flag: 'wx' });
-      await rename(temp, this.file);
+      await mkdir(path.dirname(this.file), { recursive: true });
+      const temp = `${this.file}.${randomBytes(6).toString('hex')}.tmp`;
+      try {
+        await writeFile(temp, JSON.stringify({ folder: picked }), { flag: 'wx' });
+        await rename(temp, this.file);
+      } catch (error) {
+        await rm(temp, { force: true });
+        throw error;
+      }
     } catch {
-      await rm(temp, { force: true }); // the choice still applies until the tool stops
+      // The next window then starts in the same folder as this run, not in the folder of an earlier run.
     }
-    return picked;
+    return { folder: path.join(picked, this.subfolder) };
   }
 }

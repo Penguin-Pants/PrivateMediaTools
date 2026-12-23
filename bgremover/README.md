@@ -41,7 +41,7 @@ Opening `web/index.html` directly from disk (a `file://` URL) does not work. The
 1. Start the app.
 2. Drop an image on the page, or click the drop zone to choose a file.
 3. Wait for the status line to show the result size and time.
-4. Click **Save**. BGremover saves `<name>-no-bg.png` with the date of the photo. At the first save, a folder window opens and you choose the folder. BGremover remembers it and shows it under the buttons. **Change folder** opens the window again. It never replaces a file. It saves nothing in a folder that you did not choose. To skip the window, set the `BGREMOVER_OUTPUT_DIR` environment variable. The choice is kept in `%LOCALAPPDATA%\PrivateMediaTools\save-folder-bgremover.json`.
+4. Click **Save**. BGremover saves `<name>-no-bg.png` with the date of the photo in a new folder `bgremover`, next to the image. A web page cannot see the folder of the image, so at the first save a folder window opens and you choose the folder that holds the image. BGremover checks that the folder holds the image (name, size and date). It keeps the choice until you save an image from another folder, and then it asks again. It never replaces a file. It saves nothing in a folder that you did not choose. To use one fixed folder with no window and no subfolder, set the `BGREMOVER_OUTPUT_DIR` environment variable.
 
 **Download PNG** gives the same image, but the browser sets the file date to the time of the download.
 
@@ -73,7 +73,7 @@ node bin/bgremover.mjs photo.jpg
 node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 ```
 
-- `bgremover <image...>` writes `<name>-no-bg.png` next to each input file.
+- `bgremover <image...>` writes `<name>-no-bg.png` in a new folder `bgremover` next to each input file.
 - `--bg <color>` fills the background with a solid colour (name or hex) instead of alpha.
 - `--out <dir>` writes all output files to this folder instead.
 

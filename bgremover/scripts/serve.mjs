@@ -11,13 +11,14 @@ import { fileURLToPath } from "node:url";
 import { OpenJobs, saveNewItem, temporaryFile } from "../lib/jobfile.mjs";
 import { removeBackground, requireModel } from "../lib/remover.mjs";
 import { saveNew, setDates } from "../lib/save.mjs";
-import { SaveFolder } from "../lib/savefolder.mjs";
+import { SaveFolder, validFile } from "../lib/savefolder.mjs";
 import { normalizeColor } from "../web/shared.mjs";
 
 const webDir = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), "web");
 
-// The user chooses this folder in a folder window. BGREMOVER_OUTPUT_DIR sets it with no window.
-const saveFolder = new SaveFolder("bgremover", { fixed: process.env.BGREMOVER_OUTPUT_DIR });
+// Cutouts go in the new subfolder "bgremover" of the folder that holds the image. The user chooses that folder in a
+// folder window. BGREMOVER_OUTPUT_DIR sets one folder with no window and no subfolder.
+const saveFolder = new SaveFolder("bgremover", { subfolder: "bgremover", fixed: process.env.BGREMOVER_OUTPUT_DIR });
 
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_CUTOUT_BYTES = 400 * 1024 * 1024;
@@ -59,9 +60,9 @@ async function save(req, res, query) {
   const name = (query.get("name") ?? "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 150);
   const date = Number(query.get("date"));
   if (!name || !Number.isFinite(date)) throw new Error("the name or the date is not valid");
-  const folder = query.has("job") ? null : await saveFolder.get();
+  const folder = query.has("job") ? null : await saveFolder.outputFor(sourceFile(query));
   if (!query.has("job") && !folder) {
-    res.writeHead(409, { "Content-Type": "text/plain; charset=utf-8", Connection: "close" }).end("Choose a save folder first.");
+    res.writeHead(409, { "Content-Type": "text/plain; charset=utf-8", Connection: "close" }).end("Choose the folder that holds the image first.");
     return;
   }
   const data = await readBody(req, MAX_CUTOUT_BYTES);
@@ -95,14 +96,19 @@ async function listJob(req, res, query) {
   sendJson(res, await jobs.list(query.get("job"), "photo"));
 }
 
-// The page only asks. The folder window opens on this computer, so a page cannot set a path.
-async function showFolder(req, res) {
-  sendJson(res, { folder: await saveFolder.get(), fixed: Boolean(saveFolder.fixed) });
+// The image that the user works on: its name, size and date. The server checks them against the folder.
+function sourceFile(query) {
+  const file = { name: query.get("from"), size: Number(query.get("size")), modified: Number(query.get("modified")) };
+  return validFile(file) ? file : null;
 }
 
-async function chooseFolder(req, res) {
-  const folder = await saveFolder.choose("Choose the folder for the saved cutouts");
-  sendJson(res, { folder, fixed: Boolean(saveFolder.fixed) });
+// The page only asks. The folder window opens on this computer, so a page cannot set a path.
+async function showFolder(req, res, query) {
+  sendJson(res, { folder: await saveFolder.outputFor(sourceFile(query)), fixed: saveFolder.fixed });
+}
+
+async function chooseFolder(req, res, query) {
+  sendJson(res, await saveFolder.choose(sourceFile(query)));
 }
 
 const actions = {

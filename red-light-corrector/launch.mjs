@@ -23,8 +23,8 @@ try {
   });
   console.log('Open ' + app.origin + '/video.html in Chrome. Press Ctrl+C to close.');
   if (!app.videoTools) console.log('Photos only: FFmpeg did not start. Install FFmpeg to correct videos.');
-  const folder = await app.saveFolder.get();
-  console.log(folder ? 'Saved files go to ' + folder : 'The app asks for the save folder at the first save.');
+  console.log(app.saveFolder.fixed ? 'Saved files go to ' + app.saveFolder.fixed
+    : 'The app saves in a new folder redlightcorrector next to the originals. It asks for their folder at the first save.');
   const stop = async () => {
     try {
       await app.stop();

@@ -1,11 +1,12 @@
-// Checks the save folder that the user chooses in a folder window. The window itself is replaced by a function.
+// Checks the output folder: a new subfolder in the folder that holds the file. The user chooses that folder in a
+// folder window. The window itself is replaced by a function.
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { folderWindow, SaveFolder } from "../lib/savefolder.mjs";
+import { folderWindow, holds, SaveFolder, validFile } from "../lib/savefolder.mjs";
 
 let tmp;
 before(async () => {
@@ -15,78 +16,117 @@ after(() => rm(tmp, { recursive: true, force: true }));
 
 const settings = (name) => path.join(tmp, name, "settings.json");
 
-test("there is no folder until the user chooses one", async () => {
-  const store = new SaveFolder("t", { file: settings("a"), window: async () => assert.fail("no window without a request") });
-  assert.equal(await store.get(), null);
+// A photo in a folder, with the size and date that the page sees.
+async function photo(folder, name = "IMG_1.jpg", content = "pixels", seconds = 1_700_000_000) {
+  await mkdir(folder, { recursive: true });
+  const file = path.join(folder, name);
+  await writeFile(file, content);
+  await utimes(file, seconds, seconds);
+  return { name, size: Buffer.byteLength(content), modified: seconds * 1000 };
+}
+
+const store = (name, window, extra = {}) => new SaveFolder("t", { subfolder: "bgremover", file: settings(name), window, ...extra });
+
+test("there is no output folder until the user chooses the folder of the file", async () => {
+  const file = await photo(path.join(tmp, "a"));
+  const saver = store("a", async () => assert.fail("no window without a request"));
+  assert.equal(await saver.outputFor(file), null);
+  assert.equal(saver.current(), null);
 });
 
-test("the choice is kept for the next start and the window shows the earlier folder", async () => {
-  const picked = path.join(tmp, "Cutouts");
-  await mkdir(picked);
+test("the output is a new subfolder in the folder that holds the file", async () => {
+  const folder = path.join(tmp, "Holiday");
+  const file = await photo(folder);
+  const asked = [];
+  const saver = store("b", async (title, start) => (asked.push([title, start]), folder));
+  assert.deepEqual(await saver.choose(file), { folder: path.join(folder, "bgremover") });
+  assert.equal(await saver.outputFor(file), path.join(folder, "bgremover"));
+  assert.equal(saver.current(), path.join(folder, "bgremover"));
+  assert.match(asked[0][0], /IMG_1\.jpg/);
+  assert.equal(path.dirname(settings("b")) !== folder, true);
+  await assert.rejects(stat(path.join(folder, "bgremover")), "the folder is made at the first save, not by the choice");
+});
+
+test("a file from another folder needs a new choice, also when the name is the same", async () => {
+  const one = await photo(path.join(tmp, "One"), "IMG_2.jpg", "aaaa");
+  const two = await photo(path.join(tmp, "Two"), "IMG_2.jpg", "bbbbbbbb");
+  const saver = store("c", async () => path.join(tmp, "One"));
+  await saver.choose(one);
+  assert.equal(await saver.outputFor(one), path.join(tmp, "One", "bgremover"));
+  assert.equal(await saver.outputFor(two), null, "same name, other size");
+  const sameSizeOtherDate = await photo(path.join(tmp, "Three"), "IMG_2.jpg", "cccc", 1_600_000_000);
+  assert.equal(await saver.outputFor(sameSizeOtherDate), null, "same name and size, other date");
+});
+
+test("a window answer that does not hold the file is refused and not kept", async () => {
+  const file = await photo(path.join(tmp, "Real"), "IMG_3.jpg");
+  await mkdir(path.join(tmp, "Empty"));
+  const saver = store("d", async () => path.join(tmp, "Empty"));
+  assert.deepEqual(await saver.choose(file), { folder: null, reason: "wrong" });
+  assert.equal(saver.current(), null);
+  assert.equal(await saver.outputFor(file), null);
+});
+
+test("closing the window chooses nothing and keeps the earlier folder", async () => {
+  const file = await photo(path.join(tmp, "Kept"), "IMG_4.jpg");
+  const saver = store("e", async () => path.join(tmp, "Kept"));
+  await saver.choose(file);
+  saver.window = async () => null;
+  assert.deepEqual(await saver.choose(file), { folder: null, reason: "closed" });
+  assert.equal(await saver.outputFor(file), path.join(tmp, "Kept", "bgremover"));
+});
+
+test("the file can be in a subfolder of the chosen folder, and the output folder is not searched", async () => {
+  const file = await photo(path.join(tmp, "Trip", "Day 1"), "IMG_5.jpg");
+  assert.equal(await holds(path.join(tmp, "Trip"), file), true);
+  assert.equal(await holds(path.join(tmp, "Trip"), file, "day 1"), false, "a skipped folder is not searched");
+  const saver = store("f", async () => path.join(tmp, "Trip"));
+  assert.deepEqual(await saver.choose(file), { folder: path.join(tmp, "Trip", "bgremover") });
+});
+
+test("the next window starts in the folder of the earlier choice, also after a restart", async () => {
+  const file = await photo(path.join(tmp, "Start"), "IMG_6.jpg");
   const starts = [];
-  const window = async (title, start) => (starts.push(start), picked);
-  const first = new SaveFolder("t", { file: settings("b"), window });
-  assert.equal(await first.choose("Title"), picked);
-  assert.equal(await first.get(), picked);
-  const second = new SaveFolder("t", { file: settings("b"), window });
-  assert.equal(await second.get(), picked, "a new start finds the choice");
-  await second.choose();
-  assert.deepEqual(starts, [null, picked]);
+  const window = async (title, start) => (starts.push(start), path.join(tmp, "Start"));
+  await store("g", window).choose(file);
+  await store("g", window).choose(file);
+  assert.deepEqual(starts, [null, path.join(tmp, "Start")]);
 });
 
-test("closing the window chooses nothing and keeps the old folder", async () => {
-  const picked = path.join(tmp, "Kept");
-  await mkdir(picked);
-  const store = new SaveFolder("t", { file: settings("c"), window: async () => picked });
-  await store.choose();
-  store.window = async () => null;
-  assert.equal(await store.choose(), null);
-  assert.equal(await store.get(), picked);
+test("a damaged settings file does not stop the choice", async () => {
+  const file = await photo(path.join(tmp, "Damaged"), "IMG_7.jpg");
+  await mkdir(path.dirname(settings("h")), { recursive: true });
+  await writeFile(settings("h"), "{not json");
+  assert.deepEqual(await store("h", async () => path.join(tmp, "Damaged")).choose(file), { folder: path.join(tmp, "Damaged", "bgremover") });
 });
 
-test("a folder that is gone is not used", async () => {
-  const picked = path.join(tmp, "Gone");
-  await mkdir(picked);
-  const store = new SaveFolder("t", { file: settings("d"), window: async () => picked });
-  await store.choose();
-  await rm(picked, { recursive: true });
-  assert.equal(await new SaveFolder("t", { file: settings("d") }).get(), null);
+test("a window answer that is not a folder is an error", async () => {
+  const file = await photo(path.join(tmp, "Plain"), "IMG_8.jpg");
+  await assert.rejects(store("i", async () => path.join(tmp, "Plain", "IMG_8.jpg")).choose(file), /not a folder/);
 });
 
-test("a damaged settings file means no choice", async () => {
-  await mkdir(path.dirname(settings("e")), { recursive: true });
-  await writeFile(settings("e"), "{not json");
-  assert.equal(await new SaveFolder("t", { file: settings("e") }).get(), null);
-});
-
-test("a window answer that is not a folder is refused and not kept", async () => {
-  const file = path.join(tmp, "file.txt");
-  await writeFile(file, "x");
-  const store = new SaveFolder("t", { file: settings("f"), window: async () => file });
-  await assert.rejects(store.choose(), /not a folder/);
-  assert.equal(await store.get(), null);
-});
-
-test("a fixed folder needs no window", async () => {
-  const store = new SaveFolder("t", { fixed: tmp, file: settings("g"), window: async () => assert.fail("no window") });
-  assert.equal(await store.get(), path.resolve(tmp));
-  assert.equal(await store.choose(), path.resolve(tmp));
+test("a fixed folder needs no window, no subfolder and no check", async () => {
+  const saver = store("j", async () => assert.fail("no window"), { fixed: tmp });
+  assert.equal(await saver.outputFor(null), path.resolve(tmp));
+  assert.deepEqual(await saver.choose(null), { folder: path.resolve(tmp) });
+  assert.equal(saver.current(), path.resolve(tmp));
 });
 
 test("two requests share one window", async () => {
+  const file = await photo(path.join(tmp, "Once"), "IMG_9.jpg");
   let opened = 0;
-  const picked = path.join(tmp, "Once");
-  await mkdir(picked);
-  const store = new SaveFolder("t", { file: settings("h"), window: async () => (opened++, new Promise((r) => setTimeout(() => r(picked), 20))) });
-  assert.deepEqual(await Promise.all([store.choose(), store.choose()]), [picked, picked]);
+  const saver = store("k", async () => (opened++, new Promise((r) => setTimeout(() => r(path.join(tmp, "Once")), 20))));
+  const [a, b] = await Promise.all([saver.choose(file), saver.choose(file)]);
+  assert.equal(a.folder, b.folder);
   assert.equal(opened, 1);
 });
 
-test("the choice is written as JSON with the folder", async () => {
-  const picked = path.join(tmp, "Json");
-  await mkdir(picked);
-  await new SaveFolder("t", { file: settings("i"), window: async () => picked }).choose();
-  assert.deepEqual(JSON.parse(await readFile(settings("i"), "utf8")), { folder: picked });
+test("a request with no valid file is not a match", async () => {
+  const saver = store("l", async () => path.join(tmp, "Once"));
+  for (const bad of [null, {}, { name: "../x.jpg", size: 1, modified: 1 }, { name: "a.jpg", size: "1", modified: 1 }]) {
+    assert.equal(validFile(bad), false);
+    assert.equal(await saver.outputFor(bad), null);
+  }
 });
 
 test("folder window: each system gets its own program and a closed window is null", async () => {

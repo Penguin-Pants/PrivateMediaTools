@@ -164,25 +164,21 @@
     return result;
   }
 
-  // The launcher opens a folder window on this computer. The page never sends a path.
-  async function outputState() {
-    const response = await fetch('/api/output');
-    if (!response.ok) throw new Error('The launcher did not answer.');
-    return response.json();
-  }
-
-  function showOutput({ folder, fixed }) {
-    byId('video-folder').textContent = folder ? 'Save folder: ' + folder : 'Save folder: not chosen yet. The app asks before the first export.';
-    byId('video-folder-change').hidden = fixed;
-  }
-
-  // Returns the folder, or null if the user closed the folder window.
-  async function chooseOutput(signal) {
-    const response = await fetch('/api/output/choose', { method: 'POST', headers: { 'X-RLC-Video': '1' }, signal });
-    if (!response.ok) throw new Error('The folder window did not open.');
-    const state = await response.json();
-    if (state.folder) showOutput(state);
-    return state.folder;
+  // The launcher saves in the new folder "redlightcorrector" of the folder that holds the original. A web page cannot
+  // see that folder, so the launcher opens a folder window on this computer. The page never sends a path.
+  async function ensureOutput(file, signal) {
+    const query = new URLSearchParams({ from: file.name, size: file.size, modified: file.lastModified });
+    const ask = async (action) => {
+      const response = await fetch('/api/output/' + action + '?' + query, { method: 'POST', headers: { 'X-RLC-Video': '1' }, signal });
+      if (!response.ok) throw new Error('The folder window did not open.');
+      return response.json();
+    };
+    if ((await ask('check')).folder) return;
+    const { folder, reason } = await ask('choose');
+    if (folder) return;
+    throw new Error(reason === 'wrong'
+      ? 'That folder does not hold ' + file.name + '. Export again and choose the folder that holds your videos. Nothing was exported.'
+      : 'No folder was chosen. Nothing was exported.');
   }
 
   async function operation(work) {
@@ -217,7 +213,8 @@
 
   // A video of the job goes back to the job. Other videos go to the save folder.
   async function saveOutput(name, result, { file, inJob }, signal) {
-    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current } : {};
+    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current }
+      : { from: file.name, size: file.size, modified: file.lastModified };
     const response = await fetch('/api/media/' + result.id + '/save?' + new URLSearchParams({ name, date: file.lastModified, ...target }), {
       method: 'POST', headers: { 'X-RLC-Video': '1' }, signal,
     });
@@ -235,17 +232,14 @@
     const outputList = byId('video-output');
     return operation(async (signal) => {
       const target = byId('video-destination').value === 'folder';
-      // Ask before the long encode, so a closed window does not waste it.
-      if (target && chosen.some((item) => !item.video.inJob) && !(await outputState()).folder && !(await chooseOutput(signal))) {
-        say('No folder was chosen. Nothing was exported.');
-        return;
-      }
       const used = new Set(Array.from(outputList.querySelectorAll('a[download]'), (link) => link.download.toLowerCase()));
       let done = 0;
       let failed = 0;
       for (const [index, item] of chosen.entries()) {
         signal.throwIfAborted();
         const name = outputName(item.video.file.name, used);
+        // Ask before the long encode, so a closed window does not waste it. A closed window stops the run.
+        if (target && !item.video.inJob) await ensureOutput(item.video.file, signal);
         say('Exporting ' + (index + 1) + ' of ' + chosen.length + '.');
         const row = document.createElement('li');
         outputList.append(row);
@@ -371,10 +365,6 @@
     if (playback.some((result) => result.status === 'rejected')) say('Use the video controls to start playback.');
   };
   byId('video-export').onclick = exportChecked;
-  outputState().then(showOutput, () => {});
-  byId('video-folder-change').onclick = () => operation(async (signal) => {
-    if (await chooseOutput(signal)) say('The save folder changed.');
-  });
   render();
   if (jobId) void openJob();
 })();
