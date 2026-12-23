@@ -23,6 +23,19 @@ Open `index.html`, drop in a video, set the interval/format, click **Extract fra
 - click the thumbnails (or their checkboxes) to select frames, then **Download selected** (one file if you pick one, a `frames_selected.zip` if you pick several),
 - or **Download all as ZIP** (`frames.zip`).
 
+### Pick the best frame
+Open **Pick the best frame** to go to one exact frame.
+1. Move the slider, use the arrow keys on it, or use the buttons for 1 frame and 1 second. **Actual size** shows each pixel.
+2. **Add this frame** puts the frame in the list, selected.
+3. **Find the sharpest frames** checks 1 second or 5 seconds around the frame, or the whole video. It shows the 24 sharpest frames, sharpest first. None is selected, because sharp is not always good. You choose.
+4. **View large** on a frame shows it in the picker.
+
+- A search checks at most 300 frames. In a long part it takes them at equal distances, and the page tells how many it checked. Then search again around a good frame.
+- A new search keeps the frames that you selected. A new extraction keeps the frames that you picked here and selected.
+- **Order: Sharpest first** also works for frames at intervals. The percentage compares a frame with the sharpest one in the list. Compare pictures of the same scene only, because a scene with more detail gets a higher number.
+- Picked frames have the number of the frame and the exact time in the name, for example `Videotest_frame_0124_4.100s.jpg`. The metadata, the dates and the ways to save are the same as for the other frames.
+- WebM, MKV and other types without an MP4 index use the included decoder to read the times of the frames.
+
 Frame files are named after the video, for example `Videotest.mov` gives `Videotest_frame_001_0.00s.jpg`.
 
 Nothing downloads automatically — you choose what to save.
@@ -75,7 +88,7 @@ If your browser can't decode a file, click **Enable universal decoder**. This lo
 Trade-offs: transcoding is slower than native decoding, and the converted video is held in memory.
 
 ## Tests
-`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and ExifTool. `node tests/app.cjs "metadata"` runs only the tests with that text in the name. It fails if the app makes a network request. GitHub runs all tests on Windows for each change of this folder (`../.github/workflows/frame-extractor.yml`).
+`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and ExifTool. `node tests/app.cjs "metadata"` runs only the tests with that text in the name. You can give more than one text. It fails if the app makes a network request. GitHub runs all tests on Windows for each change of this folder (`../.github/workflows/frame-extractor.yml`).
 
 ## Limitations
 - If the browser cannot complete a seek in 30 seconds, extraction stops with an error. The frames before it stay available. The tool never saves a frame from an incomplete seek.

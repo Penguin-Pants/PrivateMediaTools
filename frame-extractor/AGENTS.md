@@ -5,7 +5,7 @@ Conventions version: 1.0
 
 ## Purpose
 
-Browser tool that extracts frames from a video at set intervals. Runs fully offline from `index.html`. The video never leaves the machine.
+Browser tool that extracts frames from a video at set intervals, or one exact frame that the user picks. Runs fully offline from `index.html`. The video never leaves the machine.
 
 ## Stack
 
@@ -43,6 +43,10 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 - The repository is public. Store only a decoder build whose license permits redistribution (no `--enable-nonfree`).
 - Frames must inherit all metadata of the movie (owner requirement, 2026-12-22). Never lose metadata without a message. The README table tells where each type goes.
 - The dates of a frame are the dates of the movie plus the time of the frame (owner requirement, 2026-12-22). Sorting by date must give the order of the movie.
+- There is one `<video>`. Everything that moves it runs through `inOrder()`, one task at a time.
+- `FrameMetadata.frameTimes` must give the times that Chrome gives (`mediaTime`), also for edit lists. The picker seeks to the middle of a frame and labels it with the frame that the browser reports.
+- The Chromium of Playwright cannot play H.264 or HEVC. The tests compare the times of H.264 files with FFmpeg only.
+- Sharpness only sorts the frames. Never select or save a frame for the user because it is sharp.
 - Keep the app in one self-contained `index.html`. Only the decoder is separate.
 - Do not edit the theme block between the `design/theme.css` marker lines. Change `../design/` and run `python3 ../scripts/sync-design.py`.
 
