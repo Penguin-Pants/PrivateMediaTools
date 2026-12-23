@@ -417,10 +417,13 @@ async function test() {
       await view.getByRole('button', { name: 'Save to folder' }).click();
       await view.getByText('No folder was chosen. Nothing was saved.', { exact: false }).waitFor();
       assert.equal(opened, 4);
+      const mayLeave = () => view.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })));
+      assert.equal(await mayLeave(), false, 'a warning, because the photo is not saved');
       reply = folderB;
       await view.getByRole('button', { name: 'Save to folder' }).click();
       await view.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
       assert.equal(opened, 5);
+      assert.equal(await mayLeave(), true, 'no warning after the save');
       assert.deepEqual(await readdir(join(folderB, 'redlightcorrector')), ['IMG_8_natural.jpg']);
     } finally {
       await second.close();

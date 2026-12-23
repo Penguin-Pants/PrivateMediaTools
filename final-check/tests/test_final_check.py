@@ -281,7 +281,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/job.json")[0].status, 404)
         response, page = self.request("GET", "/")
         self.assertIn("default-src 'none'", response.getheader("Content-Security-Policy"))
-        self.assertNotIn(b"http", page.replace(b"http-equiv", b""))
+        # The link back to the launcher stays on this computer.
+        self.assertNotIn(b"http", page.replace(b"http-equiv", b"").replace(b"http://127.0.0.1:${", b""))
 
     def test_a_job_that_is_not_ready(self):
         text = (self.folder / "job.json").read_text(encoding="utf-8").replace('"ready"', '"importing"')

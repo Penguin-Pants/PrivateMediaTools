@@ -241,6 +241,24 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request("POST", save.replace(item["id"], "other") + "x.jpg", b"x")[0].status, 409)
         self.assertEqual(sorted(p.name for p in (folder / "edited").iterdir()), ["b_frame (2).jpg", "b_frame.jpg"])
 
+    def test_the_last_job_stays_chosen(self):
+        self.assertIsNone(self.call("state")["last_job"])
+        self.call("add-folder")
+        self.call("choose-root")
+        self.call("create", name="Party")
+        self.finish()
+        self.assertEqual(self.call("state")["last_job"], "Party")
+        self.assertEqual(self.call("start", tool="photo", job="")["last_job"], "")
+
+    def test_the_launcher_stays_after_it_opened_a_tool(self):
+        self.srv.last_ping = time.monotonic() - 1000
+        self.assertTrue(launcher_server.idle(self.srv, 300))
+        self.call("start", tool="photo", job="")
+        self.srv.last_ping = time.monotonic() - 1000
+        self.assertFalse(launcher_server.idle(self.srv, 300))
+        self.srv.last_ping = time.monotonic() - launcher_server.KEEP - 1
+        self.assertTrue(launcher_server.idle(self.srv, 300))
+
     def test_internal_errors_have_no_details(self):
         with mock.patch.object(self.srv.launcher, "act", side_effect=RuntimeError("secret path")):
             self.assertEqual(self.call("state", 500)["error"], launcher_server.UNEXPECTED)
@@ -386,7 +404,23 @@ class ToolTests(unittest.TestCase):
     def test_frames_of_a_job_open_in_the_launcher(self):
         with mock.patch.object(tools, "open_page") as page:
             tools.start("frames", None, self.repo, job=self.make_job("video"), page="http://127.0.0.1:1/#token")
-        page.assert_called_once_with("http://127.0.0.1:1/frame-extractor/index.html?job=a%20job%20%26%20more#token")
+        page.assert_called_once_with("http://127.0.0.1:1/frame-extractor/index.html?job=a%20job%20%26%20more&launcher=1.token#token")
+
+    def test_frames_without_a_job_open_in_the_launcher_too(self):
+        with mock.patch.object(tools, "open_page") as page:
+            tools.start("frames", None, self.repo, page="http://127.0.0.1:1/#token")
+        page.assert_called_once_with("http://127.0.0.1:1/frame-extractor/index.html?launcher=1.token#token")
+
+    def test_each_tool_gets_the_way_back_to_the_launcher(self):
+        with mock.patch.object(tools.subprocess, "Popen") as run:
+            for tool in ("sort", "photo", "check", "watermark", "video"):
+                tools.start(tool, sys.executable, self.repo, page="http://127.0.0.1:1234/#to-k_en")
+                self.assertEqual(run.call_args.kwargs["env"][jobfile.LAUNCHER], "1234.to-k_en", tool)
+        self.assertEqual(jobfile.launcher_query(), "?launcher=1234.to-k_en")
+        with mock.patch.object(tools, "serves", return_value=True), mock.patch.object(tools, "open_page") as page:
+            for tool, address in (("background", "http://localhost:3000/"), ("red-video", "http://127.0.0.1:18749/video.html")):
+                tools.start(tool, None, self.repo, page="http://127.0.0.1:1234/#to-k_en")
+                page.assert_called_with(address + "?launcher=1234.to-k_en")
 
     def test_a_running_tool_gets_the_job_first(self):
         got = []

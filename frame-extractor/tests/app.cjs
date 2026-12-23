@@ -182,6 +182,7 @@ async function main() {
       await page.evaluate(() => { window.answer = null; });
       await page.click("#saveFolderBtn");
       await page.waitForFunction(() => /No folder chosen/.test(document.querySelector("#status").textContent));
+      assert.equal(await page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))), false, "a warning, because nothing is saved");
 
       await page.evaluate(() => { window.answer = window.stranger; });
       await page.click("#saveFolderBtn");
@@ -191,6 +192,7 @@ async function main() {
       await page.evaluate(() => { window.answer = window.holder; });
       await page.click("#saveFolderBtn");
       await page.waitForFunction(() => /^Saved \d+ frames in the folder frameextractor/.test(document.querySelector("#status").textContent));
+      assert.equal(await page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))), true, "no warning about frames that are in the folder");
       const saved = await page.evaluate(() => [...window.holder.dirs.get("frameextractor").files.keys()]);
       assert.deepEqual(saved.sort(), [...names].sort());
       assert.equal(await page.evaluate(() => window.opened), 3);

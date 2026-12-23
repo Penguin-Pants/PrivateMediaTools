@@ -305,7 +305,7 @@ def main(argv=None):
 
     srv = make_server((lambda: args.pick) if args.pick else pick, jobfile.from_environment(), args.choices_dir)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}"
+    url = f"http://127.0.0.1:{srv.server_address[1]}/{jobfile.launcher_query()}#{srv.token}"
     say(f"Media Sorter: {url}")
     if not args.no_browser:
         webbrowser.open(url)

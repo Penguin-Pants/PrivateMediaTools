@@ -5,6 +5,10 @@ const params = new URLSearchParams(location.search);
 const bgParam = params.get("bg");
 const srcParam = params.get("src");
 
+// The launcher gives its port and token. The link can lead to this computer only.
+const LAUNCHER = /^(\d{1,5})\.([\w-]+)$/.exec(new URLSearchParams(location.search).get("launcher"));
+if (LAUNCHER) for (const link of document.querySelectorAll(".back")) { link.href = `http://127.0.0.1:${LAUNCHER[1]}/#${LAUNCHER[2]}`; link.hidden = false; }
+
 const canvas = document.querySelector("#cv");
 const ctx = canvas.getContext("2d");
 const statusEl = document.querySelector("#status");
@@ -19,7 +23,7 @@ const jobLabel = document.querySelector("#job-name");
 const jobFile = document.querySelector("#job-file");
 
 const jobFiles = new Map(); // id -> { name, size, lastModified }
-let result = null; // { name, blob, date, item, file } of the cutout on screen. item: the id of a photo in the job. file: name, size and date of the image
+let result = null; // { name, blob, date, item, file, kept } of the cutout on screen. item: the id of a photo in the job. file: name, size and date of the image. kept: saved or downloaded
 
 function baseName(nameOrUrl) {
   const last = nameOrUrl.split("/").pop().split("?")[0].split("#")[0];
@@ -83,6 +87,7 @@ downloadBtn.addEventListener("click", () => {
   link.download = `${result.name}-no-bg.png`;
   link.href = URL.createObjectURL(result.blob);
   link.click();
+  result.kept = true;
   setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
 });
 
@@ -120,6 +125,7 @@ saveBtn.addEventListener("click", async () => {
     const response = await fetch(`/save?${new URLSearchParams({ name, date, ...fileQuery(file), ...(item && { job: jobId, item }) })}`, { method: "POST", body: blob });
     const text = await response.text();
     if (!response.ok) throw new Error(text);
+    result.kept = true;
     setStatus(`Saved: ${text}`);
   } catch (err) {
     setStatus(`failed: ${err.message}`);
@@ -168,6 +174,10 @@ async function openJob() {
 jobFile.addEventListener("change", () => {
   const file = jobFiles.get(jobFile.value);
   if (file) process(file, baseName(file.name), jobFile.value);
+});
+
+addEventListener("beforeunload", (e) => {
+  if (result && !result.kept) e.preventDefault();
 });
 
 for (const evt of ["dragover", "dragleave", "drop"]) {

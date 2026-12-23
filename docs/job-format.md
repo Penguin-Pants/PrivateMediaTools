@@ -147,9 +147,13 @@ The user selects a job in the launcher and opens a tool. The launcher gives the 
 | --- | --- |
 | Media Sorter, Local Video Pixelator, Bulk Speed Pixelator, BGremover, Final Check, Batch Watermark | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
 | Red Light Corrector, and BGremover if it already runs | The launcher sends `{"folder": "<full path>"}` to `POST /api/job` of the tool. The answer is `{"job": "<id>"}`. The page opens with `?job=<id>`. |
-| Frame Extractor | It has no program of its own. The launcher serves the page and its videos, and saves the frames. |
+| Frame Extractor | It has no program of its own. The launcher serves the page, also without a job. For a job it serves the videos and saves the frames. |
 
 A page never gets or sends the path to open. The local program checks the `Origin` of each request, so another website cannot open a job.
+
+## The way back to the launcher
+
+The environment variable `PRIVATE_MEDIA_LAUNCHER` holds `<port>.<token>` of the launcher. A local program adds it to the address of its page as `?launcher=<port>.<token>`. The launcher adds it itself when it opens a page. The page then shows its links with the class `back`. Without a valid value, the links stay hidden. The page builds the address `http://127.0.0.1:<port>/#<token>` itself, so the value cannot lead to another website.
 
 ## Privacy
 

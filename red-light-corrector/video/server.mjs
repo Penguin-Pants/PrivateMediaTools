@@ -25,7 +25,7 @@ const assets = new Map([
   ['/video.css', 'video.css'],
   ['/decoder-source.js', 'decoder-source.js'],
   ['/worker-source.js', 'worker-source.js'],
-  ...['app.js', 'metadata.js', 'presets.js', 'zip.js'].map((file) => ['/src/' + file, 'src/' + file]),
+  ...['app.js', 'launcher.js', 'metadata.js', 'presets.js', 'zip.js'].map((file) => ['/src/' + file, 'src/' + file]),
   ['/video/app.js', 'video/app.js'],
 ]);
 const types = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' };

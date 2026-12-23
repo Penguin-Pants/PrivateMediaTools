@@ -281,7 +281,6 @@
 
   async function openJob() {
     byId('video-job').hidden = false;
-    byId('photo-link').href = 'index.html?job=' + encodeURIComponent(jobId);
     byId('video-destination').options[0].textContent = 'Save to the job';
     try {
       const response = await fetch('/api/job/files?' + new URLSearchParams({ job: jobId, kind: 'video' }));
@@ -337,6 +336,9 @@
     byId('video-scope').value = 'shared';
     byId('video-start').value = '0';
     say('Videos cleared.');
+  });
+  window.addEventListener('beforeunload', (event) => {
+    if (active) event.preventDefault();
   });
   byId('video-cancel').onclick = () => active?.abort();
   byId('video-scope').onchange = showSettings;

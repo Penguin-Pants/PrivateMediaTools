@@ -13,6 +13,7 @@
   let previewTimer;
   let correctedURL;
   let lastExport = null;
+  let unsaved = false; // adjustments that are not exported yet
   // The launcher can save files with their dates. A page that was opened from disk cannot.
   // Returns { folder, fixed }, or null without the launcher.
   const launcherOutput = location.protocol === 'file:' ? Promise.resolve(null)
@@ -310,6 +311,7 @@
       photo.manual = manual;
       if (!reset) photo.mode = byId('mode').value;
     }
+    unsaved ||= !reset;
     if (targets.includes(state.current)) showManual(manual);
     list();
     updatePreview();
@@ -469,6 +471,7 @@
       for (const item of staged) logExport(item, signal.aborted ? 'cancelled' : 'failed', error.message);
       say(error.name === 'AbortError' ? 'Export cancelled.' : 'Export could not start or finish. ' + error.message);
     } finally {
+      unsaved = jobs.some((job) => job.status !== 'saved' && job.status !== 'handed off to Chrome');
       end();
     }
   }
@@ -489,7 +492,6 @@
 
   async function openJob() {
     byId('job').hidden = byId('job-help').hidden = false;
-    byId('video-link').href = 'video.html?job=' + encodeURIComponent(jobId);
     byId('save-folder').textContent = 'Save to job';
     byId('export-scope').value = 'selected'; // most photos of a job do not need a correction
     try {
@@ -574,6 +576,7 @@
     state.photos = [];
     state.checked.clear();
     lastExport = null;
+    unsaved = false;
     byId('export-log').replaceChildren();
     byId('progress').hidden = true;
     select(null);
@@ -659,6 +662,9 @@
     refreshPresets();
     savedPreferences('Preset deleted.');
   };
+  window.addEventListener('beforeunload', (event) => {
+    if (state.busy || unsaved) event.preventDefault();
+  });
   window.addEventListener('pagehide', (event) => {
     if (event.persisted) return;
     for (const url of urls) URL.revokeObjectURL(url);

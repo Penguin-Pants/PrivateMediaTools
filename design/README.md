@@ -17,6 +17,7 @@ The look of all Private Media Tools. The launcher uses these files directly. Eac
 5. Text has a contrast of 4.5:1 or more. Control borders and focus rings have 3:1 or more.
 6. Buttons and fields are at least 44 px high. Each control works with the keyboard and shows a focus ring.
 7. Load no fonts or files from the network.
+8. Show the link **Back to launcher** (class `back`) at the top of every screen of a tool. See [the way back to the launcher](../docs/job-format.md#the-way-back-to-the-launcher).
 
 ## Use in a page
 

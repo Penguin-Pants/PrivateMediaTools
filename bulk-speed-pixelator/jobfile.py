@@ -15,6 +15,7 @@ from pathlib import Path
 FORMAT = "private-media-tools-job"
 VERSION = 1
 VARIABLE = "PRIVATE_MEDIA_JOB"  # the launcher gives the job folder to a tool in this environment variable
+LAUNCHER = "PRIVATE_MEDIA_LAUNCHER"  # "port.token" of the launcher, for the link back to it
 WORK = ("edited", "covered")  # tools write in these folders only
 LOCK_STALE, LOCK_WAIT = 30, 40
 CHANGED = "Another tool changed this file. Open it again from the job."
@@ -154,6 +155,12 @@ def from_environment():
     """Return the job folder from the launcher, or None."""
     value = os.environ.get(VARIABLE)
     return Path(value) if value else None
+
+
+def launcher_query():
+    """Return the part of the page address that shows the link back to the launcher, or an empty text."""
+    value = os.environ.get(LAUNCHER)
+    return f"?launcher={value}" if value else ""
 
 
 def items(job, kind=None):

@@ -52,6 +52,7 @@
 <body>
 
 <main id="start" class="screen">
+  <a class="back" hidden>← Back to launcher</a>
   <h1>Media Sorter</h1>
   <p>Look at each photo and video. One key keeps it and one key rejects it. Similar photos are together, with the sharpest first.</p>
   <button id="openBtn" class="primary" type="button">Open folder</button>
@@ -61,6 +62,7 @@
 
 <main id="viewer" hidden>
   <header>
+    <a class="back" hidden>← Back to launcher</a>
     <h1 id="name"></h1>
     <span id="choice" class="badge" role="status"></span>
     <span id="position" class="muted"></span>
@@ -87,6 +89,7 @@
 </main>
 
 <main id="done" class="screen" hidden>
+  <a class="back" hidden>← Back to launcher</a>
   <h1 id="doneTitle"></h1>
   <p id="doneCounts"></p>
   <p id="doneText"></p>
@@ -103,6 +106,9 @@
 <script>
 "use strict";
 const TOKEN = location.hash.slice(1);
+// The launcher gives its port and token. The link can lead to this computer only.
+const LAUNCHER = /^(\d{1,5})\.([\w-]+)$/.exec(new URLSearchParams(location.search).get("launcher"));
+if (LAUNCHER) for (const link of document.querySelectorAll(".back")) { link.href = `http://127.0.0.1:${LAUNCHER[1]}/#${LAUNCHER[2]}`; link.hidden = false; }
 const $ = (id) => document.getElementById(id);
 const LABEL = { keep: "Keep", reject: "Reject", open: "Not decided" };
 

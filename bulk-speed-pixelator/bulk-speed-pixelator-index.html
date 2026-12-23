@@ -41,6 +41,7 @@
 <body>
 
 <main id="start" class="screen">
+  <a class="back" hidden>← Back to launcher</a>
   <h1>Bulk Speed Pixelator</h1>
   <p>Review each photo for missed faces. Adjust the boxes, then press Right Arrow to save and advance.</p>
   <label><input id="autoFaces" type="checkbox" checked> Suggest face boxes locally</label>
@@ -52,6 +53,7 @@
 
 <div id="viewer" hidden>
   <header id="status">
+    <a class="back" hidden>← Back to launcher</a>
     <span id="fname"></span>
     <span id="savedBadge" hidden>Saved</span>
     <span id="pos"></span>
@@ -82,6 +84,7 @@
 </div>
 
 <main id="done" class="screen" hidden>
+  <a class="back" hidden>← Back to launcher</a>
   <h1>Done</h1>
   <p>Saved: <strong id="savedCount">0</strong> · Skipped: <strong id="skippedCount">0</strong></p>
   <p id="leftText" class="note warning" hidden></p>
@@ -99,6 +102,9 @@ const MIN_BOX_PX = 4;               // smaller boxes (image pixels) count as a c
 const IMAGE_EXT = /\.(jpe?g|png|heic|heif)$/i;
 
 const TOKEN = new URLSearchParams(location.hash.slice(1)).get("t");
+// The launcher gives its port and token. The link can lead to this computer only.
+const LAUNCHER = /^(\d{1,5})\.([\w-]+)$/.exec(new URLSearchParams(location.search).get("launcher"));
+if (LAUNCHER) for (const link of document.querySelectorAll(".back")) { link.href = `http://127.0.0.1:${LAUNCHER[1]}/#${LAUNCHER[2]}`; link.hidden = false; }
 async function api(path, options = {}) {
   const res = await fetch(path, { ...options, headers: { "X-Pixelator-Token": TOKEN, ...(options.headers || {}) } });
   if (!res.ok) {

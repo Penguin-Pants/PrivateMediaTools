@@ -941,7 +941,7 @@ def main(argv=None):
 
     srv = make_server(args.pick, args.port, args.idle_exit, args.save_delay, args.boxes_dir)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{srv.server_address[1]}/#t={srv.token}"
+    url = f"http://127.0.0.1:{srv.server_address[1]}/{jobfile.launcher_query()}#t={srv.token}"
     say(f"Bulk Speed Pixelator: {url}")
     if not args.no_browser:
         webbrowser.open(url)

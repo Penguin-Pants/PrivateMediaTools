@@ -80,6 +80,8 @@ h2 { font-size: 1.625rem; line-height: 1.25; }
 h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 a { color: var(--ui-link); }
 a:hover { color: var(--ui-link-hover); }
+/* The way back to the launcher. Each tool shows it if the launcher opened the tool. */
+.back { display: inline-flex; align-items: center; min-height: var(--control-height); font: 600 0.9375rem/1.4 var(--font-body); white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 
 /* ---------- Components ---------- */

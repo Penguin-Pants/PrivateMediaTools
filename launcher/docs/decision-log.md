@@ -23,3 +23,6 @@
 | L-019 | 2026-12-22 | A checked video without faces gets the status `clear` and no copy. | The photo tool does the same. The file in the job stays the one to share. |
 | L-020 | 2026-12-22 | Final Check is a separate tool. It opens finished photos and videos of a job. | The owner approved the plan. A face check must not depend on the tool that covered the faces. |
 | L-021 | 2026-12-22 | Media Sorter is the first tool in the list. It also opens a job in which every file is rejected. | Sorting comes first. The user must be able to change a choice. |
+| L-022 | 2026-12-23 | Each tool that the launcher opened shows **Back to launcher** on every screen. The link opens in the same tab. | The owner asked for it. There was no way back from a tool. |
+| L-023 | 2026-12-23 | The launcher stays for 24 hours after it opened a tool. | The link must also work if the launcher tab was closed. |
+| L-024 | 2026-12-23 | The launcher also serves Frame Extractor without a job. This replaces a part of L-015. The page from disk did not change. | The page opens in the same way each time and has the link. |
