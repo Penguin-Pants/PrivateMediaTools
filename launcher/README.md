@@ -59,6 +59,12 @@ If you correct a file again, its covered copy is deleted, because it shows the o
 
 To use a tool without a job, keep **No job** selected. Do not open files in the `originals` folder of a job this way.
 
+## If a tool does not open
+
+The launcher watches each tool that it starts. If a tool stops before its page opens, or stops later with an error, the launcher shows the error below the name of the tool. Open **Show the full error** to see all of it. If there is no page after 30 seconds, the launcher says that too.
+
+BGremover and Red Light Corrector show the full error in their own window. `Local Video Pixelator.exe` shows its errors in a message, and the launcher cannot see if its page opened.
+
 ## Limits
 
 - Copy files from the phone to the computer first. The folder dialog does not show a phone that is connected by USB.

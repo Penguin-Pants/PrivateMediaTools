@@ -301,15 +301,15 @@ def say(text):
 
 
 def missing_packages():
-    text = "Missing packages. Open a terminal in this folder and run: python -m pip install -r requirements.txt"
+    text = "Missing packages. Open a terminal in the batch-watermark folder and run: python -m pip install -r requirements.txt"
     try:
         import tkinter
         from tkinter import messagebox
         tkinter.Tk().withdraw()
         messagebox.showerror(NAME, text)
     except Exception:  # noqa: BLE001 - no screen
-        say(text)
-    sys.exit(1)
+        pass
+    sys.exit(f"{IMPORT_ERROR}\n{text}")  # the launcher shows the last line
 
 
 def main(argv=None):

@@ -212,7 +212,7 @@ def missing_packages():
         messagebox.showerror("Final Check", text)
     except Exception:  # noqa: BLE001 - no screen available
         pass
-    sys.exit(f"{text}\n{IMPORT_ERROR}")
+    sys.exit(f"{IMPORT_ERROR}\n{text}")  # the launcher shows the last line
 
 
 def main(argv=None):

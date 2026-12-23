@@ -296,8 +296,8 @@ def main(argv=None):
             root.withdraw()
             messagebox.showerror("Media Sorter", text)
         except Exception:  # noqa: BLE001 - no screen available
-            say(text)
-        sys.exit(1)
+            pass
+        sys.exit(f"{IMPORT_ERROR}\n{text}")  # the launcher shows the last line
 
     requests = queue.Queue()
 

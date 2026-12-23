@@ -1030,7 +1030,7 @@ def main(argv=None):
     if sys.version_info < (3, 10):
         sys.exit("Bulk Speed Pixelator needs Python 3.10 or newer.")
     if IMPORT_ERROR is not None:
-        msg = "Missing packages. Open a terminal in this folder and run: python -m pip install -r requirements.txt"
+        msg = "Missing packages. Open a terminal in the bulk-speed-pixelator folder and run: python -m pip install -r requirements.txt"
         try:
             import tkinter
             from tkinter import messagebox
@@ -1038,8 +1038,8 @@ def main(argv=None):
             root.withdraw()
             messagebox.showerror("Bulk Speed Pixelator", msg)
         except Exception:  # noqa: BLE001 - no GUI available
-            say(msg)
-        sys.exit(1)
+            pass
+        sys.exit(f"{IMPORT_ERROR}\n{msg}")  # the launcher shows the last line
 
     srv = make_server(args.pick, args.port, args.idle_exit, args.save_delay, args.boxes_dir)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

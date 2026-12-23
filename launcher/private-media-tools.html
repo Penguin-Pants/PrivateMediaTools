@@ -25,6 +25,8 @@
   .list > li:first-child { border-top: 0; }
   details ul { max-height: 220px; overflow: auto; font-size: 0.875rem; }
   details li { padding: var(--space-1) 0; overflow-wrap: anywhere; }
+  .start { flex-basis: 100%; }
+  .start pre { max-height: 320px; overflow: auto; margin: 0; font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
   .numbers { font-variant-numeric: tabular-nums; }
   @media (min-width: 640px) { main { padding-inline: var(--space-6); } }
   @media (min-width: 1024px) { .columns { grid-template-columns: minmax(0, 1fr) 400px; } main { padding-inline: var(--space-8); } }
@@ -84,7 +86,6 @@
         <select id="job"></select>
       </div>
       <ul id="tools" class="panel list" aria-labelledby="toolsTitle"></ul>
-      <p id="toolStatus" class="muted" role="status"></p>
     </div>
   </div>
 </main>
@@ -246,9 +247,8 @@ function renderTools() {
     const item = make("li", undefined, { className: "row" }), text = make("div", undefined, { className: "grow" }), row = make("div", undefined, { className: "row" });
     text.append(make("h3", tool.name), make("p", tool.about, { className: "muted" }));
     const start = make("button", "Open", { type: "button", onclick: async () => {
-      $("toolStatus").textContent = "";
-      const job = $("job").value;
-      if (await act("start", { tool: tool.id, job })) $("toolStatus").textContent = `${tool.name} is starting${job ? ` with the job ${job}` : ""}. The first start can take longer.`;
+      await act("start", { tool: tool.id, job: $("job").value });
+      tick(); // the tool can stop at once
     } });
     start.setAttribute("aria-label", `Open ${tool.name}`);
     row.append(start);
@@ -256,9 +256,35 @@ function renderTools() {
       if (state.program) text.append(make("p", state.program, { className: "muted" }));
       row.append(make("button", state.program ? "Change program" : "Choose program", { type: "button", onclick: () => act("choose-program") }));
     }
-    item.append(text, row);
+    item.append(text, row, startBoxes[tool.id] ??= make("div", undefined, { className: "start", role: "status", hidden: true }));
     return item;
   }));
+  renderStarts();
+}
+
+// What happened to each tool that the user opened. A box changes only if its text changes, so an open error stays open.
+const startBoxes = {};
+function renderStarts() {
+  for (const [id, box] of Object.entries(startBoxes)) {
+    const start = state.starts[id], key = JSON.stringify(start) ?? "";
+    if (box.dataset.shown === key) continue;
+    box.dataset.shown = key;
+    box.hidden = !start?.message;
+    box.className = "start muted";
+    box.replaceChildren(start?.message ?? "");
+    if (start?.state === "slow") {
+      note(box, "warning", "Warning", start.message);
+      box.classList.add("start");
+    } else if (start?.state === "stopped") {
+      note(box, "danger", "Error", start.message);
+      box.classList.add("start");
+      if (start.details) {
+        const more = make("details");
+        more.append(make("summary", "Show the full error"), make("pre", start.details, { tabIndex: 0 }));
+        box.append(more);
+      }
+    }
+  }
 }
 
 function render() { renderDraft(); renderTask(state.task); renderJobs(); renderTools(); }
@@ -281,7 +307,7 @@ $("form").onsubmit = async (event) => {
   event.preventDefault();
   if (!$("create").disabled && await act("create", { name: $("name").value }, createError)) { tick(); $("cancel").focus(); }
 };
-$("job").onchange = () => { chosenJob = $("job").value; $("toolStatus").textContent = ""; };
+$("job").onchange = () => { chosenJob = $("job").value; };
 $("addFolder").onclick = () => act("add-folder");
 $("addFiles").onclick = () => act("add-files");
 $("clear").onclick = () => act("clear");
@@ -294,10 +320,12 @@ async function tick() {
   clearTimeout(timer);
   const before = state?.task?.state;
   try {
-    const wasGone = gone, { task } = await call("ping");
+    const wasGone = gone, { task, starts } = await call("ping");
     if (wasGone) showError("");
     if (state && !waiting) {
       state.task = task;
+      state.starts = starts;
+      renderStarts();
       if (before === "running" && task?.state !== "running") {
         await act("state");
         if (task.state === "done") $("name").value = "";
@@ -305,7 +333,10 @@ async function tick() {
       } else renderTask(task);
     }
   } catch (err) { showError(err.message); }
-  timer = setTimeout(tick, state?.task?.state === "running" ? 400 : 5000);
+  const starting = Object.values(state?.starts ?? {}).some((start) => ["starting", "slow"].includes(start?.state));
+  // Another tick can start while this one waits. Keep one timer.
+  clearTimeout(timer);
+  timer = setTimeout(tick, state?.task?.state === "running" ? 400 : starting ? 1000 : 5000);
 }
 // Show changes by other tools when the user comes back to this tab.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) act("state"); });
