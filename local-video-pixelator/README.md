@@ -14,7 +14,7 @@ The portable workflow builds a ZIP and SHA-256 file for PRs, manual Actions runs
 
 ### Update an existing portable installation
 
-For a complete Windows x64 installation with the same runtime as the MOV export update, close the app and allow five minutes for idle shutdown. Back up the app folder. Extract all eight files from `downloads/Reliability-update.zip` beside **Local Video Pixelator.exe** and replace matching files. The launcher, model and runtime stay in place. To roll back, close the app and restore the backup. This patch cannot run on its own.
+Close the app and allow five minutes for idle shutdown. Extract the full ZIP of the new version to a new folder, then start **Local Video Pixelator.exe** there. In the launcher, choose the new program. Saved edits and scans stay, because they are not in the app folder. Delete the old folder when the new version works. Do not copy single files over an old version.
 
 ### Package maintenance
 
@@ -24,7 +24,6 @@ On Ubuntu 24.04 with Python 3.12, create an isolated build environment and run:
 python3 -m venv .build
 .build/bin/python -m pip install ziglang==0.13.0
 .build/bin/python packaging/windows/build.py
-.build/bin/python packaging/windows/update.py
 ```
 
 Builds go to `dist/`. The builder verifies downloads from NuGet and npm and installs hash-pinned Windows wheels from PyPI. Update `packaging/windows/wheels.lock` with dependency changes. The ZIP contains the Python license, wheel licenses, face model licenses, ExifTool notices and FFmpeg GPL notices. FFmpeg tools and libraries come from [TqkLibrary FFmpegBuild](https://github.com/tqk2811/FFmpegBuild). See the packaged FFmpeg README for build information.

@@ -43,4 +43,4 @@ Mask comparison with main at `5f74a48` for identical edits (faces off, drawn box
 - A real screen reader. Names, roles and states were checked in the page.
 - Browser zoom through the browser menu. The 200% check uses half the window size in CSS pixels.
 - Real faces. Image selection was checked with synthetic pictures only.
-- The portable Windows update in `downloads/` was not rebuilt.
+- The portable Windows program was not rebuilt.
