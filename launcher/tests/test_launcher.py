@@ -383,6 +383,14 @@ class ToolTests(unittest.TestCase):
             with self.assertRaisesRegex(jobs.JobError, "no videos for Local Video Pixelator"):
                 tools.start("video", "app.exe", self.repo, job=job)
 
+    def test_a_tool_does_not_inherit_the_output_handles_of_the_launcher(self):
+        # pythonw has no console. A tool with inherited, invalid handles crashed at its first print and never opened a page.
+        job = self.make_job()
+        with mock.patch.object(tools.subprocess, "Popen") as run:
+            tools.start("watermark", None, self.repo, job=job)
+            self.assertEqual(run.call_args.kwargs["stdout"], tools.subprocess.DEVNULL)
+            self.assertEqual(run.call_args.kwargs["stderr"], tools.subprocess.DEVNULL)
+
     def test_the_final_check_opens_photos_and_videos(self):
         job = self.make_job("video")
         with mock.patch.object(tools.subprocess, "Popen") as run:

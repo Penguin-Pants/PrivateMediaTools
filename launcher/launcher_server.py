@@ -443,8 +443,11 @@ def main(argv=None):
     srv = make_server(settings_path(), pick)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = srv.launcher.address
-    if sys.stdout:  # pythonw has no console
-        print(f"Private Media Tools: {url}", flush=True)
+    try:
+        if sys.stdout:  # pythonw has no console
+            print(f"Private Media Tools: {url}", flush=True)
+    except OSError:  # a console-less parent can give a closed output handle
+        pass
     if not args.no_browser:
         tools.open_page(url)
 

@@ -293,8 +293,11 @@ def make_server(data, pick, port=0, job=None, **actions):
 
 
 def say(text):
-    if sys.stdout:  # pythonw has no console
-        print(text, flush=True)
+    try:
+        if sys.stdout:  # pythonw has no console
+            print(text, flush=True)
+    except OSError:  # a console-less parent can give a closed output handle
+        pass
 
 
 def missing_packages():
