@@ -54,6 +54,7 @@ UTF-8 JSON. Paths are relative to the job folder and use `/`. Times are UTC in I
       "current": "originals/IMG_0001.HEIC",
       "covered": null,
       "selected": true,
+      "sorted": true,
       "status": "new",
       "boxes": null
     }
@@ -84,7 +85,8 @@ UTF-8 JSON. Paths are relative to the job folder and use `/`. Times are UTC in I
 | `covered` | The pixelated copy in `covered/`, or `null` |
 | `corrected` | Only for a red light correction: `{"from", "to"}`. While `to` equals `current`, a new correction starts from `from` and replaces `to`. This way the picture is not corrected twice. `"resized": true` means that `to` has a different size than `from`, so boxes on `to` do not fit the next correction. |
 | `watermarked` | Optional. The copy with a logo in `watermarked/`. Batch Watermark makes it from `covered`, or from `current` if there is no covered copy. Only that tool changes this field and folder. The copy does not change if a tool changes `current` or `covered` later, so make it last. |
-| `selected` | `false` means that the user rejected the file. Tools skip it. |
+| `selected` | `false` means that the user rejected the file. Tools skip it. The file stays in the job folder. |
+| `sorted` | `true` means that the user decided to keep or reject the file in Media Sorter. `false` or no field means not decided. Other tools ignore it. |
 | `status` | See below |
 | `check` | Only after the final check: its result. See below. |
 | `boxes` | Face boxes of a photo. `null` means that no tool saved boxes. `[]` means that the user removed all boxes. |
@@ -115,6 +117,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 
 | Tool action | Change |
 | --- | --- |
+| Sorts | Set `selected` and `sorted`. Do not change, move or delete the file. |
 | Corrects a file (red light, trim) | Write to `edited/`. Set `current` to it, `covered` to `null` and `status` to `new`. Set `boxes` to `null` if the picture size or rotation changed. |
 | Makes a new file (frame, cutout) | Write to `edited/`. Add an item with a new `id`, `original: null`, `made_from`, `current` and `status: "new"`. |
 | Covers faces | Write to `covered/`. Set `covered` and `status: "covered"`. |
@@ -142,7 +145,7 @@ The user selects a job in the launcher and opens a tool. The launcher gives the 
 
 | Tool | How it gets the job |
 | --- | --- |
-| Local Video Pixelator, Bulk Speed Pixelator, BGremover, Final Check, Batch Watermark | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
+| Media Sorter, Local Video Pixelator, Bulk Speed Pixelator, BGremover, Final Check, Batch Watermark | The environment variable `PRIVATE_MEDIA_JOB` holds the full path of the job folder. |
 | Red Light Corrector, and BGremover if it already runs | The launcher sends `{"folder": "<full path>"}` to `POST /api/job` of the tool. The answer is `{"job": "<id>"}`. The page opens with `?job=<id>`. |
 | Frame Extractor | It has no program of its own. The launcher serves the page and its videos, and saves the frames. |
 

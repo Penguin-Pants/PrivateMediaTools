@@ -99,6 +99,13 @@ async function main() {
 
     await button("Open Local Video Pixelator").click();
     await page.getByRole("alert").getByText("Choose the program").waitFor();
+    // Show the rejected files, also if no other file is left.
+    const jobPath = path.join(answers.jobs[0], "Garden party", "job.json"), jobText = fs.readFileSync(jobPath, "utf8");
+    fs.writeFileSync(jobPath, jobText.replaceAll('"selected": true', '"selected": false'));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.getByText(`${photos + 1} rejected`).waitFor();
+    assert.equal(await page.getByLabel("Files for the tools").inputValue(), "Garden party");
+    fs.writeFileSync(jobPath, jobText);
     await button("Open Frame Extractor").click();
     await page.getByText("Frame Extractor is starting with the job Garden party.").waitFor();
     const files = page.getByLabel("Files for the tools");

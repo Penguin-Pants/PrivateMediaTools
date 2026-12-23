@@ -221,6 +221,7 @@ function renderJobs() {
       line = media(job) + (isNaN(date) ? "" : " · " + date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }));
       if (job.state !== "ready") line = "The import did not finish. Create the job again with a new name.";
       else if (job.photos + job.videos) line += ` · ${job.checked} of ${job.photos + job.videos} checked for faces` + (job.approved ? ` · ${job.approved} approved` : "");
+      if (job.rejected) line += ` · ${job.rejected} rejected`;
     }
     text.append(make("p", line, { className: "muted" }));
     const open = make("button", "Open folder", { type: "button", onclick: () => act("open", { folder: job.folder }) });
@@ -236,7 +237,7 @@ function renderJobs() {
 }
 
 function renderTools() {
-  const ready = state.jobs.filter((j) => j.state === "ready" && j.photos + j.videos).map((j) => j.folder);
+  const ready = state.jobs.filter((j) => j.state === "ready" && j.photos + j.videos + j.rejected).map((j) => j.folder);
   if (chosenJob && !ready.includes(chosenJob)) chosenJob = null;
   $("job").replaceChildren(...ready.map((name) => new Option(`Job: ${name}`, name)), new Option("No job. I choose files in the tool.", ""));
   $("job").value = chosenJob ?? ready[0] ?? "";

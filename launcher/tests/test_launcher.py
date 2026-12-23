@@ -270,7 +270,7 @@ class ToolTests(unittest.TestCase):
     def test_every_listed_tool_starts_a_file_that_exists(self):
         self.assertEqual({t["id"] for t in tools.TOOLS}, set(tools.STARTERS))
         for path in ("local-video-pixelator/app.py", "bulk-speed-pixelator/bulk-speed-pixelator.pyw", "batch-watermark/batch-watermark.pyw",
-                     "frame-extractor/index.html", "bgremover/Start BGremover.cmd", "bgremover/scripts/serve.mjs",
+                     "sorter/media-sorter.pyw", "frame-extractor/index.html", "bgremover/Start BGremover.cmd", "bgremover/scripts/serve.mjs",
                      "red-light-corrector/launch.mjs", "red-light-corrector/packaging/build.mjs",
                      "final-check/final-check.pyw"):
             self.assertTrue((tools.REPO / path).is_file(), path)
@@ -278,6 +278,17 @@ class ToolTests(unittest.TestCase):
     def test_page_markers_match_the_tools(self):
         self.assertIn("<title>BGremover", (tools.REPO / "bgremover/web/index.html").read_text(encoding="utf-8"))
         self.assertIn("Red Light Corrector", (tools.REPO / "red-light-corrector/video.html").read_text(encoding="utf-8"))
+
+    def test_sorter_opens_a_job_with_rejected_files_only(self):
+        source = self.repo / "a.jpg"
+        source.write_bytes(b"\xff\xd8\xff")
+        folder, _ = jobs.create_job(self.repo / "Jobs", "Party", *jobs.scan([source], self.repo / "Jobs"))
+        jobfile.update_job(folder, lambda job: job["items"][0].update(selected=False))
+        with mock.patch.object(tools, "spawn") as spawn:
+            tools.start("sort", None, self.repo, folder)
+            with self.assertRaisesRegex(jobs.JobError, "no photos"):
+                tools.start("photo", None, self.repo, folder)
+        spawn.assert_called_once_with([sys.executable, "media-sorter.pyw"], self.repo / "sorter", folder)
 
     def test_problems_have_clear_messages(self):
         with self.assertRaisesRegex(jobs.JobError, "Choose the program"):
