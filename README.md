@@ -26,7 +26,7 @@ Each tool also works without the launcher. Run its commands from its own folder.
 - One folder for each tool. The folder holds the code, tests and documents of that tool.
 - `launcher/`: the start page and New job. The [job folder format](docs/job-format.md) is the contract between the tools.
 - `design/`: the shared [dark theme, fonts and logo](design/README.md).
-- `.github/workflows/`: one workflow for each tool that has CI. It runs when files of that tool change.
+- `.github/workflows/`: one workflow for each tool that has CI. It runs when files of that tool change, except for documents. The tests of the tools run on Windows only. They run in the pull request, not again after the merge.
 - `.agents/`, `.claude/`, `scripts/` and `docs/`: shared agent standards, skills and templates.
 
 ## History

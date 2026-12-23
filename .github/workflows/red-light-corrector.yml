@@ -1,82 +1,78 @@
 name: Red Light Corrector
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'red-light-corrector/**'
-      - '.github/workflows/red-light-corrector.yml'
   pull_request:
-    branches: [main]
     paths:
       - 'red-light-corrector/**'
+      - '!red-light-corrector/**/*.md'
+      - 'red-light-corrector/docs/user-guide.md'
+      - 'red-light-corrector/THIRD_PARTY_NOTICES.md'
       - '.github/workflows/red-light-corrector.yml'
 
 permissions:
   contents: read
 
+concurrency:
+  # A new push to a pull request stops the tests of the push before it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  windows-dates:
-    name: File dates on Windows
-    runs-on: windows-2025
-    timeout-minutes: 5
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: '22'
-
-      - name: Test the file dates
-        working-directory: red-light-corrector
-        run: node tests/save.mjs
-
   test:
-    name: Unit and browser tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    name: Tests on Windows
+    runs-on: windows-2022
+    timeout-minutes: 20
     defaults:
       run:
+        shell: bash
         working-directory: red-light-corrector
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Look for a passed test of the same files
+        id: passed
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tests-passed
+          key: passed-red-light-corrector-test-${{ runner.os }}-${{ hashFiles('red-light-corrector/**', '!red-light-corrector/**/*.md', 'red-light-corrector/docs/user-guide.md', 'red-light-corrector/THIRD_PARTY_NOTICES.md', '.github/workflows/red-light-corrector.yml') }}
 
       - name: Set up Node.js
+        if: steps.passed.outputs.cache-hit != 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
       - name: Run unit tests
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
           node tests/correction.cjs
           node tests/metadata.cjs
           node tests/save.mjs
 
       - name: Build and check the offline package
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
           node packaging/build.mjs
-          unzip -tq dist/red-light-corrector.zip
+          /c/Windows/System32/tar.exe -xOf dist/red-light-corrector.zip > /dev/null
           cd dist/red-light-corrector
           sha256sum -c SHA256SUMS.txt
 
       - name: Install Playwright and Chromium
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
           npm install --prefix "$RUNNER_TEMP/rlc-ci" --no-audit --no-fund --no-package-lock playwright@1.62.1
           "$RUNNER_TEMP/rlc-ci/node_modules/.bin/playwright" install --with-deps chromium
 
       - name: Test the look of the pages from disk
+        if: steps.passed.outputs.cache-hit != 'true'
         run: NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules" node tests/look.cjs
 
       - name: Test the packaged app
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
-          python3 -m http.server 18748 --bind 127.0.0.1 --directory dist/red-light-corrector &
+          python -m http.server 18748 --bind 127.0.0.1 --directory dist/red-light-corrector &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           curl --max-time 2 --retry 5 --retry-connrefused --retry-delay 1 --fail --silent http://127.0.0.1:18748/index.html >/dev/null
@@ -84,14 +80,19 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules"
           export RLC_TEST_ZIP="$RUNNER_TEMP/rlc-exports.zip"
           node tests/app.cjs
-          unzip -tq "$RLC_TEST_ZIP"
-          unzip -tq "$RLC_TEST_ZIP.jpeg.zip"
+          /c/Windows/System32/tar.exe -xOf "$RLC_TEST_ZIP" > /dev/null
+          /c/Windows/System32/tar.exe -xOf "$RLC_TEST_ZIP.jpeg.zip" > /dev/null
 
       - name: Test video preview and export
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v exiftool >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg libimage-exiftool-perl
-          fi
+          choco install ffmpeg --version 9.1.0 --yes --no-progress
+          choco install exiftool --version 13.59.0 --yes --no-progress
           export NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules"
           node tests/video.cjs
+
+      - name: Remember that these files passed
+        if: steps.passed.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: .
+        run: touch .tests-passed

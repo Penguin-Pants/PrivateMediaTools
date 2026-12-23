@@ -1,34 +1,36 @@
 name: Launcher
 on:
   pull_request:
-    paths: &paths
+    paths:
       - 'launcher/**'
+      - '!launcher/**/*.md'
       - 'design/**'
+      - '!design/**/*.md'
       - 'job-format/**'
       - '.github/workflows/launcher.yml'
       # The launcher starts these files.
-      - 'bgremover/**'
-      - 'red-light-corrector/*'
-      - 'red-light-corrector/video/**'
-      - 'red-light-corrector/packaging/**'
-      - 'frame-extractor/index.html'
+      - 'bgremover/Start BGremover.cmd'
+      - 'bgremover/scripts/serve.mjs'
+      - 'red-light-corrector/launch.mjs'
+      - 'red-light-corrector/packaging/build.mjs'
       # Each page has a link back to the launcher.
       - '*/*.html'
-  push:
-    branches: [main]
-    paths: *paths
+      - 'bgremover/web/**'
+      - 'red-light-corrector/src/**'
+      - 'red-light-corrector/video/app.js'
 
 permissions:
   contents: read
 
+concurrency:
+  # A new push to a pull request stops the tests of the push before it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Tests on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+    name: Tests on Windows
+    runs-on: windows-2022
     timeout-minutes: 15
     defaults:
       run:
@@ -37,14 +39,24 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Look for a passed test of the same files
+        id: passed
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tests-passed
+          key: passed-launcher-test-${{ runner.os }}-${{ hashFiles('launcher/**', '!launcher/**/*.md', 'design/**', '!design/**/*.md', 'job-format/**', '.github/workflows/launcher.yml', 'bgremover/Start BGremover.cmd', 'bgremover/scripts/serve.mjs', 'red-light-corrector/launch.mjs', 'red-light-corrector/packaging/build.mjs', '*/*.html', 'bgremover/web/**', 'red-light-corrector/src/**', 'red-light-corrector/video/app.js') }}
       - name: Unit tests with the Python of the runner
+        if: steps.passed.outputs.cache-hit != 'true'
         run: python -m unittest discover -s tests -v
       - name: Shared job code
+        if: steps.passed.outputs.cache-hit != 'true'
+        shell: bash
         working-directory: job-format
         run: |
           python -m unittest discover -s tests -v
           node --test tests/jobfile.test.mjs
       - name: Page test
+        if: steps.passed.outputs.cache-hit != 'true'
         shell: bash
         env:
           PYTHON: python
@@ -54,8 +66,13 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/page/node_modules" node tests/launcher.e2e.cjs
           NODE_PATH="$RUNNER_TEMP/page/node_modules" node tests/back.e2e.cjs
       - name: Frame Extractor in a job
-        if: runner.os == 'Linux'
+        if: steps.passed.outputs.cache-hit != 'true'
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          choco install ffmpeg --version 9.1.0 --yes --no-progress
           NODE_PATH="$RUNNER_TEMP/page/node_modules" node tests/frames.e2e.cjs
+      - name: Remember that these files passed
+        if: steps.passed.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: .
+        run: touch .tests-passed

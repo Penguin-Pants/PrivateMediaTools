@@ -19,7 +19,7 @@ Browser tool that extracts frames from a video at set intervals. Runs fully offl
 - Run: open `index.html` in a browser (unverified, from `README.md` usage section)
 - Test all: `node tests/app.cjs` (needs Playwright with Chromium, FFmpeg and ExifTool)
 - Test one: `node tests/app.cjs "part of a test name"`
-- GitHub runs all tests on Windows and Linux: `../.github/workflows/frame-extractor.yml`
+- GitHub runs all tests on Windows: `../.github/workflows/frame-extractor.yml`
 - Lint: none found
 - Type check: none found
 - Build: none for the app. `decoder/README.md` tells how to repack the decoder.

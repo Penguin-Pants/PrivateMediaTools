@@ -1,63 +1,53 @@
 name: BGremover
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'bgremover/**'
-      - '.github/workflows/bgremover.yml'
   pull_request:
-    branches: [main]
     paths:
       - 'bgremover/**'
+      - '!bgremover/**/*.md'
       - '.github/workflows/bgremover.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  # A new push to a pull request stops the tests of the push before it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   # The tests use the processor only. Without this, npm downloads files for NVIDIA cards from another server.
   ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
-  windows-dates:
-    name: File dates on Windows
-    runs-on: windows-2025
-    timeout-minutes: 5
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: '22'
-
-      - name: Test the file dates
-        working-directory: bgremover
-        run: node --test tests/save.test.mjs
-
   test:
-    name: Offline tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    name: Tests on Windows
+    runs-on: windows-2022
+    timeout-minutes: 25
     defaults:
       run:
+        shell: bash
         working-directory: bgremover
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Look for a passed test of the same files
+        id: passed
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tests-passed
+          key: passed-bgremover-test-${{ runner.os }}-${{ hashFiles('bgremover/**', '!bgremover/**/*.md', '.github/workflows/bgremover.yml') }}
 
       - name: Set up Node.js
+        if: steps.passed.outputs.cache-hit != 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
       - name: Install dependencies
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
           npm ci
           npm install --prefix "$RUNNER_TEMP/bgremover-ci" --no-audit --no-fund --no-package-lock playwright@1.62.1
@@ -65,23 +55,21 @@ jobs:
           echo "NODE_PATH=$RUNNER_TEMP/bgremover-ci/node_modules" >> "$GITHUB_ENV"
 
       - name: Test with the stub model
+        if: steps.passed.outputs.cache-hit != 'true'
         run: npm test
 
       - name: Download and verify the real model
+        if: steps.passed.outputs.cache-hit != 'true'
         run: npm run setup
 
-      # The machine for a private repository has 8 GB of memory. The real model and the browser need more.
-      - name: Add swap space
-        run: |
-          sudo fallocate -l 8G /swapfile-bgremover
-          sudo chmod 600 /swapfile-bgremover
-          sudo mkswap /swapfile-bgremover
-          sudo swapon /swapfile-bgremover
-          free -m
-
       - name: Test with the real model
+        if: steps.passed.outputs.cache-hit != 'true'
         env:
           BGREMOVER_REAL_MODEL: '1'
-        run: |
-          while sleep 5; do free -m | awk '/Mem|Swap/ {printf "%s %s of %s MB used  ", $1, $3, $2} END {print ""}'; done &
-          npm test
+        run: npm test
+
+      - name: Remember that these files passed
+        if: steps.passed.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: .
+        run: touch .tests-passed

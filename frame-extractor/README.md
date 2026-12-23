@@ -75,7 +75,7 @@ If your browser can't decode a file, click **Enable universal decoder**. This lo
 Trade-offs: transcoding is slower than native decoding, and the converted video is held in memory.
 
 ## Tests
-`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and ExifTool. `node tests/app.cjs "metadata"` runs only the tests with that text in the name. It fails if the app makes a network request. GitHub runs all tests on Windows and Linux for each change of this folder (`../.github/workflows/frame-extractor.yml`).
+`node tests/app.cjs` opens `index.html` from disk in Chromium. It needs Node.js, Playwright with Chromium, FFmpeg and ExifTool. `node tests/app.cjs "metadata"` runs only the tests with that text in the name. It fails if the app makes a network request. GitHub runs all tests on Windows for each change of this folder (`../.github/workflows/frame-extractor.yml`).
 
 ## Limitations
 - If the browser cannot complete a seek in 30 seconds, extraction stops with an error. The frames before it stay available. The tool never saves a frame from an incomplete seek.

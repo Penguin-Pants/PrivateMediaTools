@@ -1,13 +1,24 @@
 name: Template checks
 on:
   pull_request:
+    paths: &paths
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'README.md'
+      - '.gitignore'
+      - '.agents/**'
+      - '.claude/**'
+      - '.github/**'
+      - 'scripts/**'
+      - 'tests/**'
   push:
     branches: [main]
+    paths: *paths
 permissions:
   contents: read
 jobs:
   template-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -21,3 +32,4 @@ jobs:
           python3 -m json.tool .github/rulesets/default-branch.json >/dev/null
           git diff --check HEAD
       - run: python3 -m unittest discover -s tests -p 'test_shared_skills.py' -v
+      - run: python3 -m unittest discover -s tests -p 'test_workflows.py' -v

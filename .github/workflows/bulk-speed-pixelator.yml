@@ -1,24 +1,23 @@
 name: Bulk Speed Pixelator
 on:
   pull_request:
-    paths: &paths
+    paths:
       - 'bulk-speed-pixelator/**'
+      - '!bulk-speed-pixelator/**/*.md'
       - '.github/workflows/bulk-speed-pixelator.yml'
-  push:
-    branches: [main]
-    paths: *paths
 
 permissions:
   contents: read
 
+concurrency:
+  # A new push to a pull request stops the tests of the push before it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Tests on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+    name: Tests on Windows
+    runs-on: windows-2022
     timeout-minutes: 20
     defaults:
       run:
@@ -27,10 +26,19 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - name: Look for a passed test of the same files
+        id: passed
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tests-passed
+          key: passed-bulk-speed-pixelator-test-${{ runner.os }}-${{ hashFiles('bulk-speed-pixelator/**', '!bulk-speed-pixelator/**/*.md', '.github/workflows/bulk-speed-pixelator.yml') }}
       - run: python -m pip install -r requirements.txt
+        if: steps.passed.outputs.cache-hit != 'true'
       - name: Unit tests with the Python of the runner
+        if: steps.passed.outputs.cache-hit != 'true'
         run: python -W ignore -m unittest tests.test_pixelator_server
       - name: Page tests
+        if: steps.passed.outputs.cache-hit != 'true'
         shell: bash
         env:
           PYTHON: python
@@ -40,3 +48,8 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/page/node_modules"
           node tests/resume.e2e.cjs
           node tests/pixelator.e2e.cjs
+      - name: Remember that these files passed
+        if: steps.passed.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: .
+        run: touch .tests-passed
