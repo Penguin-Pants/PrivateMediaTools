@@ -4,7 +4,7 @@ Media tools that run on your own computer. Your photos and videos are not upload
 
 ## Start
 
-Double-click `launcher/Private Media Tools.pyw`. The [launcher](launcher/README.md) makes job folders and opens the tools. It needs Python 3.10 or newer.
+Double-click `launcher/Private Media Tools.pyw`. The [launcher](launcher/README.md) makes job folders and opens the tools. It needs Python 3.11 to 3.14. Some tools use packages that do not support other versions.
 
 ## Tools
 

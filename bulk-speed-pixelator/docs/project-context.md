@@ -5,7 +5,7 @@
 - Tier and rationale: Unassigned (owner to confirm). Risk: low; originals are read only and copies go to a subfolder.
 - Status and current focus: Saved boxes (D-025) and work on job folders (D-026).
 - Scope / non-goals: Local face suggestions and manual editing. No upload, no network calls beyond 127.0.0.1, no subfolder input, no overwrite of originals.
-- Stack and runtime versions: Python 3.10+ with Pillow 13.0.0, pillow-heif 1.9.0, piexif 1.1.3, jpeglib 1.0.2, numpy and ai-edge-litert 2.4.1 (`requirements.txt`). The UI is one HTML page with inline CSS and JavaScript, served by the Python server.
+- Stack and runtime versions: Python 3.11 to 3.14 with Pillow 13.0.0, pillow-heif 1.9.0, piexif 1.1.3, jpeglib 1.0.2, numpy and ai-edge-litert 2.4.1 (`requirements.txt`). The UI is one HTML page with inline CSS and JavaScript, served by the Python server.
 - Install, run, test, lint, typecheck, build commands:
   - Install: `python -m pip install -r requirements.txt`.
   - Run: double-click `bulk-speed-pixelator.pyw`, or `python pixelator_server.py` (`--no-browser`, `--port`, `--pick PATH`, `--idle-exit SECONDS`).

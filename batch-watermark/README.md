@@ -6,7 +6,7 @@ Add your logo to a folder of photos. JPG, PNG and HEIC. It runs on your computer
 
 ## Install once
 
-1. Install Python 3.10 or newer from python.org. Keep "tcl/tk and IDLE" checked.
+1. Install Python 3.11 to 3.14 from python.org. Keep "tcl/tk and IDLE" checked.
 2. Open a terminal in this folder and run:
 
 ```bash
