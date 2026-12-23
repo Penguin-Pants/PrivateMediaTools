@@ -26,3 +26,4 @@
 | L-022 | 2026-12-23 | Each tool that the launcher opened shows **Back to launcher** on every screen. The link opens in the same tab. | The owner asked for it. There was no way back from a tool. |
 | L-023 | 2026-12-23 | The launcher stays for 24 hours after it opened a tool. | The link must also work if the launcher tab was closed. |
 | L-024 | 2026-12-23 | The launcher also serves Frame Extractor without a job. This replaces a part of L-015. The page from disk did not change. | The page opens in the same way each time and has the link. |
+| L-025 | 2026-12-23 | **No job. I choose files in the tool.** is always the default. A new job and the job of the last tool are not selected. This replaces a part of L-013. | The owner asked for it. A tool gets a job only if the user selects one. |

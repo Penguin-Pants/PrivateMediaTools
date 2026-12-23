@@ -40,11 +40,11 @@ Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a
 | BGremover | Node.js 20 or later. The first start downloads the model (about 340 MB). On macOS and Linux, run `npm ci` and `npm run setup` in its folder first. |
 | Batch Watermark | Its [Python packages](../batch-watermark/README.md) |
 
-Each tool shows **Back to launcher** on every screen. The launcher opens in the same tab, and the job stays selected. The browser asks first if you can lose work. A tool that you start without the launcher does not show the link.
+Each tool shows **Back to launcher** on every screen. The launcher opens in the same tab with **No job** selected. Select the job again to continue with it. The browser asks first if you can lose work. A tool that you start without the launcher does not show the link.
 
 BGremover and Red Light Corrector open a second window. Close it to stop the tool.
 
-Under **Files for the tools**, select the job. A new job is selected for you. Then open the tools in this order:
+**Files for the tools** always starts with **No job. I choose files in the tool.** To work on a job, select the job there. The choice stays until you open or reload the launcher page. Then open the tools in this order:
 
 1. **Media Sorter**, to keep or reject each file. The other tools skip the rejected files. Nothing is deleted.
 2. **Red Light Corrector**, if the light was red. Check only the files that need it.
@@ -57,7 +57,7 @@ Each tool opens the newest version of each file. Corrected files, frames and cut
 
 If you correct a file again, its covered copy is deleted, because it shows the old picture. Cover it again.
 
-To use a tool without a job, select **No job. I choose files in the tool.** Do not open files in the `originals` folder of a job this way.
+To use a tool without a job, keep **No job** selected. Do not open files in the `originals` folder of a job this way.
 
 ## Limits
 

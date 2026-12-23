@@ -241,15 +241,6 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request("POST", save.replace(item["id"], "other") + "x.jpg", b"x")[0].status, 409)
         self.assertEqual(sorted(p.name for p in (folder / "edited").iterdir()), ["b_frame (2).jpg", "b_frame.jpg"])
 
-    def test_the_last_job_stays_chosen(self):
-        self.assertIsNone(self.call("state")["last_job"])
-        self.call("add-folder")
-        self.call("choose-root")
-        self.call("create", name="Party")
-        self.finish()
-        self.assertEqual(self.call("state")["last_job"], "Party")
-        self.assertEqual(self.call("start", tool="photo", job="")["last_job"], "")
-
     def test_the_launcher_stays_after_it_opened_a_tool(self):
         self.srv.last_ping = time.monotonic() - 1000
         self.assertTrue(launcher_server.idle(self.srv, 300))

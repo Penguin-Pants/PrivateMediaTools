@@ -75,7 +75,6 @@ class Launcher:
         self.task = None
         self.opened_tool = False
         self.address = ""  # of the page, with the token
-        self.last_job = None  # the job of the last tool. "" means no job, None means no tool yet
         try:
             self.settings = dict(json.loads(self.settings_file.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
@@ -100,7 +99,6 @@ class Launcher:
         return {
             "root": str(self.root), "synced": is_synced(self.root), "jobs": jobs.list_jobs(self.root),
             "tools": tools.TOOLS, "program": self.settings.get("program"), "task": self.task,
-            "last_job": self.last_job,
             "draft": {
                 "sources": [str(s) for s in self.sources],
                 "photos": sum(f["kind"] == "photo" for f in self.files),
@@ -157,7 +155,6 @@ class Launcher:
             folder, job = jobs.create_job(self.root, name, self.files, self.problems,
                                           task["progress"], self.cancel.is_set)
             self.sources, self.files, self.problems = [], [], []
-            self.last_job = folder.name
             result = {"state": "done", "folder": folder.name, "copied": len(job["items"]),
                       "failed": sum(p["kind"] == "failed" for p in job["problems"]),
                       "unsupported": sum(p["kind"] == "unsupported" for p in job["problems"])}
@@ -243,7 +240,7 @@ class Launcher:
         elif action == "start":
             job = body.get("job")
             self.start_tool(body.get("tool"), self.settings.get("program"), job=self.job(job) if job else None, page=self.address)
-            self.last_job, self.opened_tool = job or "", True
+            self.opened_tool = True
         elif action == "movies":
             return self.movies(body.get("job"))
         elif action != "state":
