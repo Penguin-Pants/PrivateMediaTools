@@ -373,7 +373,7 @@ async function test() {
     await page.getByRole('button', { name: 'Apply to the entire video' }).click();
     await page.getByText('1 videos saved, 0 failed.', { exact: true }).waitFor();
     const { stdout: exportedColors } = await exec('ffmpeg', ['-v', 'error', '-i', join(outputFolder, 'bars_corrected.mp4'), '-frames:v', '1', '-vf',
-      'format=rgb24', '-f', 'rawvideo', 'pipe:1'], { encoding: 'buffer' });
+      'scale=flags=accurate_rnd+full_chroma_int+full_chroma_inp,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { encoding: 'buffer' });
     const expectedColors = [];
     for (let i = 0; i < 16; i += 1) {
       const at = ((i >> 3) * 90 + 45) * 320 + (i % 8) * 40 + 20;

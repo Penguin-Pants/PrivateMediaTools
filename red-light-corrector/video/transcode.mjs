@@ -97,6 +97,9 @@ function toSdr(info) {
 export function filterGraph(info, correction, preview) {
   const filters = toSdr(info);
   const { red, green, blue, saturation } = correction ?? { red: 0, green: 0, blue: 0, saturation: 1 };
+  // Without these flags, each conversion between YUV and RGB makes the colors about 2 of 255 darker.
+  const exact = ':flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp';
+  if (red || green || blue || saturation !== 1) filters.push('scale=iw:ih' + exact, 'format=gbrp');
   // colorbalance makes pure colors gray, even when all its values are zero.
   if (red || green || blue) {
     const balance = [['rs', red * 0.55], ['gs', green * 0.55], ['bs', blue * 0.55],
@@ -107,10 +110,10 @@ export function filterGraph(info, correction, preview) {
     const shares = { r: 0.2126, g: 0.7152, b: 0.0722 };
     const mix = Object.keys(shares).flatMap((to) => Object.entries(shares).map(([from, share]) => to + from + '='
       + (share * (1 - saturation) + (from === to ? saturation : 0)).toFixed(5)));
-    filters.push('format=gbrp', 'colorchannelmixer=' + mix.join(':'));
+    filters.push('colorchannelmixer=' + mix.join(':'));
   }
   // The explicit format makes the scale filter do the color conversion. A later automatic conversion can use other values.
-  const color = ':out_color_matrix=bt709:out_range=tv';
+  const color = ':out_color_matrix=bt709:out_range=tv' + exact;
   if (preview) filters.push("scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2" + color, 'format=yuv420p');
   else filters.push('scale=iw:ih' + color, 'format=yuv420p', 'pad=ceil(iw/2)*2:ceil(ih/2)*2');
   return filters.join(',');
