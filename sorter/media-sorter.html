@@ -544,7 +544,10 @@ window.addEventListener("beforeunload", (e) => { if (S.saving) e.preventDefault(
 if (!TOKEN) {
   $("openBtn").disabled = true;
   showError("Start the tool with media-sorter.pyw or from the launcher.");
-} else call("start").then(opened).catch((err) => showError(err.message));
+} else {
+  call("start").then(opened).catch((err) => showError(err.message));
+  setInterval(() => call("ping").catch(() => {}), 20000);   // the server stops when the page is gone
+}
 </script>
 </body>
 </html>

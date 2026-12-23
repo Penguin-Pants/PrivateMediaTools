@@ -10,6 +10,7 @@ import numpy
 import pillow_heif
 from PIL import Image, ImageOps
 
+import dates
 from jobs import natural
 
 pillow_heif.register_heif_opener()
@@ -26,33 +27,9 @@ MP4_EPOCH = 2_082_844_800  # seconds from 1904 to 1970
 
 # ---------- Capture dates, in seconds since 1970 UTC ----------
 
-def parse_exif_date(value, offset, subsec):
-    m = re.fullmatch(r"\s*(\d{4}):(\d\d):(\d\d)[ T](\d\d):(\d\d):(\d\d)\s*", value or "")
-    if not m:
-        return None
-    try:
-        when = datetime.datetime(*map(int, m.groups()))
-        if off := re.fullmatch(r"\s*([+-])(\d\d):(\d\d)\s*", offset or ""):
-            delta = datetime.timedelta(hours=int(off[2]), minutes=int(off[3]))
-            when = when.replace(tzinfo=datetime.timezone(delta if off[1] == "+" else -delta))
-        digits = re.match(r"\d+", (subsec or "").strip())
-        return when.timestamp() + (float("0." + digits[0]) if digits else 0)  # no offset: local time
-    except (ValueError, OverflowError, OSError):
-        return None
-
-
 def photo_date(path):
-    try:
-        with Image.open(path) as im:
-            ifd = im.getexif().get_ifd(0x8769)
-    except Exception:  # noqa: BLE001 - the file date is used
-        return None
-
-    def text(tag):
-        value = ifd.get(tag)
-        value = value.decode("ascii", "replace") if isinstance(value, bytes) else value
-        return value.strip("\0 ") if isinstance(value, str) else None
-    return parse_exif_date(text(0x9003), text(0x9011), text(0x9291))
+    found = dates.taken_ns(path)
+    return None if found is None else found // 1000 / 1e6
 
 
 def movie_header(path):

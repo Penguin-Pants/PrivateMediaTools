@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import dialogs
 import jobfile
 from jobfile import JobError
 from sources import CHOICES, choices_dir, open_files
@@ -234,6 +235,8 @@ class Handler(BaseHTTPRequestHandler):
         srv = self.server
         if action == "start":
             return self.open(srv.job) if srv.job else {}
+        if action == "ping":
+            return {}
         if action == "pick":
             path = srv.pick()
             return self.open(path) if path else {}
@@ -313,38 +316,8 @@ def main(argv=None):
     if not args.no_browser:
         webbrowser.open(url)
 
-    def idle():
-        return time.monotonic() - srv.last_ping > args.idle_exit and not (srv.opened and srv.opened.copying())
-
-    if args.pick:
-        while not idle():
-            time.sleep(0.1)
-    else:
-        import tkinter
-        from tkinter import filedialog
-
-        root = tkinter.Tk()
-        root.withdraw()
-
-        def poll():
-            try:
-                answer = requests.get_nowait()
-            except queue.Empty:
-                pass
-            else:
-                found = None
-                try:
-                    root.attributes("-topmost", True)
-                    found = filedialog.askdirectory(title="Choose a folder with photos and videos", mustexist=True, parent=root)
-                finally:
-                    answer.put(found)
-            if idle():
-                root.destroy()
-                return
-            root.after(100, poll)
-
-        root.after(100, poll)
-        root.mainloop()
+    dialogs.serve(srv, args.idle_exit, lambda: srv.opened and srv.opened.copying(),
+                  "Choose a folder with photos and videos", None if args.pick else requests)
     srv.shutdown()
     srv.server_close()
 

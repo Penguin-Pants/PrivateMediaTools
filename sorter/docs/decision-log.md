@@ -9,3 +9,5 @@
 | S-005 | 2026-12-22 | A group never changes after the page shows it. | Files must not move while the user decides. |
 | S-006 | 2026-12-22 | Without a job, choices are saved in the local application data. | The photo folder can be shared or synchronized. Bulk Speed Pixelator does the same. |
 | S-007 | 2026-12-22 | No face detection for the sharpness. | It needs a model and more time for each photo. Add it if the order is often wrong. |
+| S-008 | 2026-12-23 | The capture date comes from EXIF, then from XMP. The code is shared: `../job-format/dates.py`. | All tools must sort a photo at the same date. |
+| S-009 | 2026-12-23 | The page tells the server that it is open, also on the start screen. | The tool stopped after 5 minutes when the user had not chosen a folder. |

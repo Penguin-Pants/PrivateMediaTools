@@ -1,5 +1,4 @@
 import io
-import re
 import struct
 import time
 import unittest
@@ -11,7 +10,6 @@ import numpy
 import pillow_heif
 from PIL import Image, ImageOps
 
-import dates
 import heif_edit
 import watermark
 
@@ -264,17 +262,6 @@ class PreviewTests(unittest.TestCase):
                 im = Image.open(io.BytesIO(body))
                 self.assertEqual(max(im.size), 300)
                 self.assertEqual(im.width > im.height, width > height)
-
-
-class DateTests(unittest.TestCase):
-    def test_parse(self):
-        base = 1714972089 * 10 ** 9
-        self.assertEqual(dates.parse("2024:05:06 07:08:09", "+02:00"), base)
-        self.assertEqual(dates.parse("2024-05-06T05:08:09.250Z"), base + 250_000_000)
-        self.assertEqual(dates.parse("2024:05:06 07:08:09", "+02:00", "25"), base + 250_000_000)
-        self.assertIsNotNone(dates.parse("2024:05:06 07:08:09"))
-        for bad in (None, "", "0000:00:00 00:00:00", "2024:13:01 00:00:00", re.sub("0", "x", "2020")):
-            self.assertIsNone(dates.parse(bad))
 
 
 if __name__ == "__main__":

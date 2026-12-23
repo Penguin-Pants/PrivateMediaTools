@@ -18,5 +18,5 @@ Add project constraints, architecture, commands and decisions here. This entry p
 - Never write to a photo or a video. In a job, change only `status`, `boxes` and `check` in `job.json` (`../docs/job-format.md`).
 - Never show a clean result as proof that no face is visible. Do not use the success color or the word "safe" for it.
 - Do not commit photos of real people. The tests use drawn faces.
-- `jobfile.py` and `design/` are copies. Change the source, then run `python3 ../scripts/sync-design.py`.
+- `jobfile.py`, `dialogs.py` and `design/` are copies. Change the source, then run `python3 ../scripts/sync-design.py`.
 - Record product decisions in docs/decision-log.md.

@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import dialogs
 import jobfile
 from jobfile import JobError
 
@@ -338,45 +339,9 @@ def main(argv=None):
     if not args.no_browser:
         webbrowser.open(url)
 
-    def idle():
-        return time.monotonic() - srv.last_ping > args.idle_exit and not srv.app.busy()
-
-    if args.pick:
-        while not idle():
-            time.sleep(0.1)
-    else:
-        serve_dialogs(requests, idle)
+    dialogs.serve(srv, args.idle_exit, srv.app.busy, "Choose a folder with photos", None if args.pick else requests)
     srv.shutdown()
     srv.server_close()
-
-
-def serve_dialogs(requests, idle):
-    """Show folder dialogs until the tool is idle. Runs on the main thread, because tkinter needs that."""
-    import tkinter
-    from tkinter import filedialog
-
-    root = tkinter.Tk()
-    root.withdraw()
-
-    def poll():
-        try:
-            answer = requests.get_nowait()
-        except queue.Empty:
-            pass
-        else:
-            found = ""
-            try:
-                root.attributes("-topmost", True)
-                found = filedialog.askdirectory(parent=root, title="Choose a folder with photos", mustexist=True)
-            finally:
-                answer.put(os.path.normpath(found) if found else "")
-        if idle():
-            root.destroy()
-            return
-        root.after(100, poll)
-
-    root.after(100, poll)
-    root.mainloop()
 
 
 if __name__ == "__main__":

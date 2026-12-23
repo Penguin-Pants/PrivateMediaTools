@@ -7,7 +7,6 @@ Originals are never written (D-001). See docs/plans/11-python-launcher.md.
 import argparse
 import base64
 import binascii
-import datetime
 import gzip
 import io
 import json
@@ -28,6 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import dates
+import dialogs
 import heic_grid
 import jobfile
 import people
@@ -58,7 +59,6 @@ PAGE = "bulk-speed-pixelator-index.html"
 DESIGN = Path(__file__).resolve().parent / "design"
 DESIGN_TYPES = {".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
 DESIGN_FILES = {"/design/" + p.relative_to(DESIGN).as_posix(): p for p in DESIGN.rglob("*") if p.suffix in DESIGN_TYPES}
-EPOCH_AS_FILETIME = 116_444_736_000_000_000  # 1970-01-01 in 100 ns units since 1601-01-01
 MAX_BODY = 1_000_000
 if Image is not None:
     INVERSE = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180, 4: Image.Transpose.FLIP_TOP_BOTTOM,
@@ -73,124 +73,6 @@ THUMBNAILS = rb"<(" + THUMBNAILS_NAME + rb")\b(?:[^>]*[^/>])?>.*?</\1\s*>"
 MOVIE_NS = b"https://github.com/Penguin-Pants/PrivateMediaTools/ns/movie/1.0/"  # Frame Extractor writes it
 MOVIE_HEADER_LIMIT = 256 * 1024 * 1024
 PHOTOSHOP_PREFIX = b"Photoshop 3.0\0"
-
-
-# ---------- File dates ----------
-
-def created_ns(st):
-    ns = getattr(st, "st_birthtime_ns", None)  # Python 3.12+ on Windows, macOS
-    if ns is None and os.name == "nt":
-        ns = st.st_ctime_ns  # creation time on Windows before Python 3.12
-    if ns is None and hasattr(st, "st_birthtime"):
-        ns = round(st.st_birthtime * 1_000_000_000)
-    return ns
-
-
-def to_filetime(ns):
-    return ns // 100 + EPOCH_AS_FILETIME
-
-
-def set_windows_times(path, created, accessed, modified):
-    import ctypes
-    from ctypes import wintypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateFileW.restype = wintypes.HANDLE
-    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-    ptr = ctypes.POINTER(wintypes.FILETIME)
-    kernel32.SetFileTime.restype = wintypes.BOOL
-    kernel32.SetFileTime.argtypes = [wintypes.HANDLE, ptr, ptr, ptr]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-
-    def filetime(ns):
-        if ns is None:
-            return None
-        value = to_filetime(ns)
-        return ctypes.byref(wintypes.FILETIME(value & 0xFFFFFFFF, value >> 32))
-
-    FILE_WRITE_ATTRIBUTES = 0x100
-    SHARE_ALL = 0x7
-    OPEN_EXISTING = 3
-    handle = kernel32.CreateFileW(str(path), FILE_WRITE_ATTRIBUTES, SHARE_ALL, None, OPEN_EXISTING, 0, None)
-    if handle in (None, wintypes.HANDLE(-1).value):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        if not kernel32.SetFileTime(handle, filetime(created), filetime(accessed), filetime(modified)):
-            raise ctypes.WinError(ctypes.get_last_error())
-    finally:
-        kernel32.CloseHandle(handle)
-
-
-def parse_date_taken(value, offset, subsec):
-    """Return EXIF Date taken as ns since 1970 UTC, or None if it is missing or not valid."""
-    m = re.fullmatch(r"\s*(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})\s*", value or "")
-    if not m:
-        return None
-    try:
-        when = datetime.datetime(*map(int, m.groups()))
-    except ValueError:
-        return None
-    digits = re.match(r"\d+", (subsec or "").strip())
-    if digits:
-        when = when.replace(microsecond=int(digits.group()[:6].ljust(6, "0")))
-    off = re.fullmatch(r"\s*([+-])(\d{2}):(\d{2})\s*", offset or "")
-    # EXIF offsets lie between -12:00 and +14:00; an offset out of range counts as missing.
-    if off and int(off.group(2)) <= 14 and int(off.group(3)) < 60:
-        minutes = int(off.group(2)) * 60 + int(off.group(3))
-        sign = 1 if off.group(1) == "+" else -1
-        when = when.replace(tzinfo=datetime.timezone(datetime.timedelta(minutes=sign * minutes)))
-    try:
-        seconds = when.timestamp()  # no offset: this computer's local time (D-020)
-    except (OverflowError, OSError, ValueError):
-        return None
-    return int(round(seconds * 1_000_000)) * 1000
-
-
-def date_taken_ns(path):
-    """Return the photo's EXIF Date taken (DateTimeOriginal) in ns, or None."""
-    try:
-        with Image.open(path) as im:
-            ifd = im.getexif().get_ifd(0x8769)
-    except Exception:  # noqa: BLE001 - no readable EXIF: keep the file dates
-        return None
-
-    def text(tag):
-        value = ifd.get(tag)
-        if isinstance(value, bytes):
-            value = value.decode("ascii", "replace")
-        return value.strip("\0 ") if isinstance(value, str) else None
-    try:
-        return parse_date_taken(text(0x9003), text(0x9011), text(0x9291))
-    except (ValueError, OverflowError, OSError):  # not a usable date: keep the file dates
-        return None
-
-
-def set_other_times(path, created, accessed, modified):
-    os.utime(path, ns=(accessed, modified))
-
-
-def set_macos_times(path, created, accessed, modified):
-    import ctypes
-
-    # Darwin setattrlist(2), ATTR_CMN_CRTIME. Set birth time after utime
-    # because moving mtime backwards can also move birth time on macOS.
-    set_other_times(path, created, accessed, modified)
-    if created is None:
-        return
-    attrs = struct.pack("=HH5I", 5, 0, 0x200, 0, 0, 0, 0)
-    stamp = struct.pack("=qq", *divmod(created, 1_000_000_000))
-    setter = ctypes.CDLL(None, use_errno=True).setattrlist
-    setter.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_ulong]
-    if setter(os.fsencode(path), attrs, stamp, len(stamp), 0):
-        code = ctypes.get_errno()
-        raise OSError(code, os.strerror(code), path)
-
-
-def default_setter():
-    if sys.platform == "darwin":
-        return set_macos_times
-    return set_windows_times if os.name == "nt" else set_other_times
 
 
 # ---------- Folder listing and display ----------
@@ -741,7 +623,7 @@ def write_copy(src, out, boxes, place, setter=None):
     """Write the covered copy of src in the folder out. place(partial) gives it its name."""
     boxes = validate_boxes(boxes)
     # D-020: read the dates first, so a date problem cannot leave a half-finished save.
-    taken = date_taken_ns(src)
+    taken = dates.taken_ns(src)
     data = encode_copy(src, image_type(src.name), boxes)
     out.mkdir(exist_ok=True)
     # D-001: never write originals, even through a link.
@@ -759,8 +641,8 @@ def write_copy(src, out, boxes, place, setter=None):
             times = (taken, taken, taken)
         else:
             st = src.stat()
-            times = (created_ns(st), st.st_atime_ns, st.st_mtime_ns)
-        (setter or default_setter())(tmp, *times)  # the rename keeps them
+            times = (dates.created_ns(st), st.st_atime_ns, st.st_mtime_ns)
+        (setter or dates.set_dates)(tmp, *times)  # the rename keeps them
         place(tmp)
     finally:
         if os.path.lexists(tmp):
@@ -1094,35 +976,8 @@ def main(argv=None):
     if not args.no_browser:
         webbrowser.open(url)
 
-    def idle():
-        # D-016: stop after idle_exit seconds without the page, never during a save.
-        return time.monotonic() - srv.last_ping > srv.idle_exit and not srv.save_lock.locked()
-
-    if args.pick:
-        while not idle():
-            time.sleep(0.1)
-    else:
-        import tkinter
-        from tkinter import filedialog
-
-        root = tkinter.Tk()
-        root.withdraw()
-
-        def poll():
-            try:
-                while True:
-                    reply = srv.pick_requests.get_nowait()
-                    root.attributes("-topmost", True)
-                    reply.put(filedialog.askdirectory(title="Choose a photo folder", mustexist=True, parent=root))
-            except queue.Empty:
-                pass
-            if idle():
-                root.destroy()
-                return
-            root.after(100, poll)
-
-        root.after(100, poll)
-        root.mainloop()
+    # D-016: stop after this time without the page, never during a save.
+    dialogs.serve(srv, srv.idle_exit, srv.save_lock.locked, "Choose a photo folder", None if args.pick else srv.pick_requests)
     srv.shutdown()
     srv.server_close()
 
