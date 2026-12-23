@@ -15,6 +15,7 @@ Double-click `launcher/Private Media Tools.pyw`. The [launcher](launcher/README.
 | [frame-extractor](frame-extractor/README.md) | Extract still frames from a video | Open `index.html` |
 | [bgremover](bgremover/README.md) | Remove the background from an image | Open `Start BGremover.cmd` or run `npm start` |
 | [red-light-corrector](red-light-corrector/README.md) | Correct photos and videos taken under red light | Build, then open the packaged `index.html` |
+| [final-check](final-check/README.md) | Look for visible faces in finished photos and videos | Open `final-check.pyw` |
 
 Each tool also works without the launcher. Run its commands from its own folder. The README in each folder gives the setup, use and network details.
 

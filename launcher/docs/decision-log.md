@@ -21,3 +21,4 @@
 | L-017 | 2026-12-22 | A second red light correction starts from the first input and replaces the first result. | The picture is not corrected twice and no old files stay. |
 | L-018 | 2026-12-22 | The job code has one source in `job-format/` and an exact copy in each tool. | One tested version, and each tool still works alone. |
 | L-019 | 2026-12-22 | A checked video without faces gets the status `clear` and no copy. | The photo tool does the same. The file in the job stays the one to share. |
+| L-020 | 2026-12-22 | Final Check is a separate tool. It opens finished photos and videos of a job. | The owner approved the plan. A face check must not depend on the tool that covered the faces. |
