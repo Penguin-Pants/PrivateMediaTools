@@ -89,6 +89,7 @@ jobs:
           choco install ffmpeg --version 9.1.0 --yes --no-progress
           choco install exiftool --version 13.59.0 --yes --no-progress
           export NODE_PATH="$RUNNER_TEMP/rlc-ci/node_modules"
+          node tests/automatic.mjs
           node tests/video.cjs
 
       - name: Remember that these files passed

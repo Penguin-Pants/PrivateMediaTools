@@ -13,6 +13,7 @@
     Aggressive: { red: -0.30, green: 0.10, blue: 0.12, saturation: 0.76 },
   };
   const keys = Object.keys(presets.Natural);
+  const unchanged = { red: 0, green: 0, blue: 0, saturation: 1 };
   const videos = [];
   const results = new Set();
   const panes = [byId('video-original'), byId('video-corrected')];
@@ -21,7 +22,7 @@
   let preview;
   let active;
   const jobId = new URLSearchParams(location.search).get('job');
-  let shared = { preset: 'Natural', ...presets.Natural };
+  let shared = { preset: 'auto-Natural', automatic: 'Natural' };
   byId('video-app').hidden = false;
 
   function say(message) {
@@ -29,7 +30,19 @@
   }
 
   function values(video) {
-    return video?.override || shared;
+    const chosen = video?.override || shared;
+    // The launcher measures a video once. After that, the page knows the values of all automatic modes.
+    const found = chosen.automatic && video?.automatic?.settings[chosen.automatic];
+    return found ? { preset: chosen.preset, ...found } : chosen;
+  }
+
+  function describeValues(settings) {
+    return keys.map((key) => key + ' ' + settings[key].toFixed(2)).join(', ');
+  }
+
+  function describeAutomatic({ settings, confidence, reasons }, mode) {
+    const same = keys.every((key) => settings[mode][key] === unchanged[key]);
+    return (same ? 'No correction. ' : '') + 'Confidence: ' + confidence + '. ' + reasons.join(' ');
   }
 
   function renderControls() {
@@ -77,13 +90,17 @@
   }
 
   function showSettings() {
-    const item = byId('video-scope').value === 'clip' ? current : null;
-    const settings = values(item);
-    byId('video-preset').value = settings.preset;
+    const chosen = (byId('video-scope').value === 'clip' && current?.override) || shared;
+    // Automatic values belong to one video, so the sliders show the values of the selected video.
+    const settings = chosen.automatic ? current?.automatic?.settings[chosen.automatic] : chosen;
+    byId('video-preset').value = chosen.preset;
     for (const key of keys) {
-      byId('video-' + key).value = settings[key];
-      document.querySelector('output[for="video-' + key + '"]').textContent = settings[key].toFixed(2);
+      byId('video-' + key).disabled = !settings;
+      byId('video-' + key).value = (settings || unchanged)[key];
+      document.querySelector('output[for="video-' + key + '"]').textContent = settings ? settings[key].toFixed(2) : 'Automatic';
     }
+    byId('video-automatic').textContent = !chosen.automatic ? '' : settings ? describeAutomatic(current.automatic, chosen.automatic)
+      : 'Each video gets its own values. Preview a video to see them and change them.';
   }
 
   function render() {
@@ -134,11 +151,18 @@
   }
 
   function updateSettings(preset) {
-    const next = preset ? { preset, ...presets[preset] } : {
+    const scope = byId('video-scope');
+    // Automatic values fit one video, so a change by hand applies only to that video.
+    if (!preset && scope.value === 'shared' && shared.automatic) {
+      scope.value = 'clip';
+      say('Your change applies only to ' + current.file.name + '. The other videos stay automatic.');
+    }
+    const automatic = preset?.startsWith('auto-') ? preset.slice(5) : null;
+    const next = automatic ? { preset, automatic } : preset ? { preset, ...presets[preset] } : {
       preset: 'Custom',
       ...Object.fromEntries(keys.map((key) => [key, Number(byId('video-' + key).value)])),
     };
-    if (byId('video-scope').value === 'clip' && current) current.override = next;
+    if (scope.value === 'clip' && current) current.override = next;
     else shared = next;
     showSettings();
     if (preview) byId('video-preview-notes').textContent = 'Settings changed. Preview again to compare them.';
@@ -161,6 +185,7 @@
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Video processing failed.');
     results.add(result.id);
+    if (result.automatic) item.automatic = result.automatic;
     return result;
   }
 
@@ -226,7 +251,7 @@
 
   function exportChecked() {
     const chosen = videos.filter((video) => video.checked).map((video) => ({
-      video, settings: { ...values(video) },
+      video, settings: { ...values(video) }, mode: (video.override || shared).automatic,
     }));
     if (!chosen.length) return;
     const outputList = byId('video-output');
@@ -247,7 +272,8 @@
         try {
           result = await requestVideo('export', item.video, item.settings, signal);
           const { color, copiedAudio, convertedAudio, omitted } = result.notes;
-          const notes = color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted. Metadata kept.'
+          const measured = item.mode && item.video.automatic;
+          const notes = (measured ? 'Automatic: ' + describeValues(measured.settings[item.mode]) + '. ' + describeAutomatic(measured, item.mode) + ' ' : '') + color + ' Audio: ' + copiedAudio + ' copied, ' + convertedAudio + ' converted. Metadata kept.'
             + (omitted.length ? ' Left out: ' + omitted.join(', ') + '.' : '');
           if (target) {
             const path = await saveOutput(name, result, item.video, signal);

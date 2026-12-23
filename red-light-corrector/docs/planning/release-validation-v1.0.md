@@ -35,6 +35,8 @@ Do not publish private photos or derived results. A sanitized pass, fail or issu
 
 ## Video extension checks
 
+Run `node tests/automatic.mjs` with FFmpeg and ffprobe available. It uses generated footage to check the automatic video values, normal light, dark parts and a light that changes. A wall with constant light must keep one color in all corrected frames.
+
 The packaged video test uses generated footage to check fixed correction, two playback previews and range serving, batch controls, copied AAC audio, AAC conversion for PCM and HLG-to-SDR output. It also exercises local request checks and temporary file cleanup. Run `node tests/video.cjs` after building, with Playwright, FFmpeg and ffprobe available. Verify Windows Chrome playback, real folder saving and representative iPhone footage separately.
 
 ## Two-pass review and disposition

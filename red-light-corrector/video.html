@@ -59,7 +59,11 @@
         <h2>Correction</h2>
         <fieldset id="video-settings">
           <label>Apply to<select id="video-scope"><option value="shared">Shared preset</option><option value="clip">This video</option></select></label>
-          <label>Preset<select id="video-preset"><option>Natural</option><option>Balanced</option><option>Aggressive</option><option disabled>Custom</option></select></label>
+          <label>Preset<select id="video-preset">
+            <optgroup label="Automatic for each video"><option value="auto-Natural">Automatic natural</option><option value="auto-Balanced">Automatic balanced</option><option value="auto-Aggressive">Automatic aggressive</option></optgroup>
+            <optgroup label="Same values for all videos"><option>Natural</option><option>Balanced</option><option>Aggressive</option><option disabled>Custom</option></optgroup>
+          </select></label>
+          <p id="video-automatic"></p>
           <label>Red <output for="video-red"></output><input id="video-red" type="range" min="-.5" max=".5" step=".01"></label>
           <label>Green <output for="video-green"></output><input id="video-green" type="range" min="-.5" max=".5" step=".01"></label>
           <label>Blue <output for="video-blue"></output><input id="video-blue" type="range" min="-.5" max=".5" step=".01"></label>

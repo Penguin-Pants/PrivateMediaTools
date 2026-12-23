@@ -150,6 +150,18 @@ async function test() {
       return path;
     }
 
+    // Automatic values: the page gets them for all modes, and the same values as numbers give the same picture.
+    const found = await prepare(source, 'preview', { automatic: 'Balanced' });
+    assert.deepEqual(Object.keys(found.automatic.settings), ['Natural', 'Balanced', 'Aggressive']);
+    assert.ok(found.automatic.settings.Balanced.red < 0);
+    const repeated = await prepare(source, 'preview', found.automatic.settings.Balanced);
+    assert.equal(repeated.automatic, undefined);
+    const [first, again] = await Promise.all([found, repeated].map(async (result) => Buffer.from(await (await fetch(origin + result.corrected)).arrayBuffer())));
+    assert.deepEqual(again, first);
+    assert.ok((await prepare(hdr, 'preview', { automatic: 'Natural' })).automatic.settings.Natural.red < 0);
+    const unknown = await fetch(origin + '/api/export', { method: 'POST', headers: { ...headers, 'X-RLC-Settings': '{"automatic":"x"}' }, body });
+    assert.equal(unknown.status, 400);
+
     const exported = await prepare(source, 'export', { red: -0.2 });
     assert.equal(exported.notes.copiedAudio, 1);
     const output = await download(exported, 'output.mp4');
@@ -240,7 +252,30 @@ async function test() {
     assert.equal(await page.locator('#videos input:checked').count(), 0);
     await page.getByRole('button', { name: 'Select all' }).click();
     assert.equal(await page.locator('#videos input:checked').count(), 2);
-    await page.locator('#video-preset').selectOption('Balanced');
+    // Automatic is the start value. The first preview measures the video and shows its values.
+    const slider = page.locator('#video-red');
+    assert.equal(await page.locator('#video-preset').inputValue(), 'auto-Natural');
+    assert.equal(await slider.isDisabled(), true);
+    await page.getByRole('button', { name: 'Preview 8 seconds' }).click();
+    await page.getByText('Preview ready.', { exact: true }).waitFor();
+    assert.equal(await slider.isDisabled(), false);
+    const natural = Number(await slider.inputValue());
+    assert.ok(natural < 0);
+    await page.getByText('Dominant red cast detected.', { exact: false }).waitFor();
+    await page.locator('#video-preset').selectOption('auto-Aggressive');
+    assert.ok(Number(await page.locator('#video-saturation').inputValue()) < 0.9, 'the other modes need no new preview');
+    // The second video has no values yet, and a change by hand stays with the first one.
+    await page.locator('#videos button').nth(1).click();
+    assert.equal(await slider.isDisabled(), true);
+    await page.locator('#videos button').first().click();
+    await slider.fill('-0.25');
+    assert.equal(await page.locator('#video-scope').inputValue(), 'clip');
+    assert.equal(await page.locator('#video-preset').inputValue(), 'Custom');
+    assert.match(await page.locator('#videos li').first().textContent(), /Override/);
+    assert.doesNotMatch(await page.locator('#videos li').nth(1).textContent(), /Override/);
+    await page.getByRole('button', { name: 'Use shared preset for this video' }).click();
+    await page.locator('#video-scope').selectOption('shared');
+    assert.equal(await page.locator('#video-preset').inputValue(), 'auto-Aggressive');
     await page.locator('#video-scope').selectOption('clip');
     await page.locator('#video-red').fill('-0.39');
     assert.match(await page.locator('#videos li').first().textContent(), /Override/);
@@ -254,6 +289,9 @@ async function test() {
     assert.deepEqual(await page.locator('#video-output a').allTextContents(), [
       'Download red_corrected.mp4', 'Download red_corrected_2.mp4',
     ]);
+    const reports = await page.locator('#video-output li').allTextContents();
+    assert.doesNotMatch(reports[0], /Automatic/);
+    assert.match(reports[1], /Automatic: red -0\.\d\d, .*Confidence: /);
     const received = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download red_corrected.mp4', exact: true }).click();
     assert.equal((await received).suggestedFilename(), 'red_corrected.mp4');

@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { automaticSettings } from './automatic.mjs';
 import { readMetadata, restoreMetadata } from './metadata.mjs';
 import { checkTools, encode, outputNotes, probe, settings } from './transcode.mjs';
 import { correctionSource, JobError, OpenJobs } from './jobfile.mjs';
@@ -151,6 +152,12 @@ export async function startVideoServer({
       const info = await probe(ffprobe, input, signal);
       const start = Math.min(correction.start, Math.max(0, info.duration - 0.05));
       const output = join(directory, 'corrected.mp4');
+      // The page gets the values, so the user can see and change them.
+      let automatic;
+      if (correction.automatic) {
+        automatic = await automaticSettings(ffmpeg, input, info, signal);
+        correction = automatic.settings[correction.automatic];
+      }
       if (preview) {
         await encode(ffmpeg, input, join(directory, 'original.mp4'), info, null, signal, { preview, start });
       }
@@ -180,7 +187,7 @@ export async function startVideoServer({
       status = 200;
       response = {
         id, original: preview ? base + 'original' : null, corrected: base + 'corrected',
-        download: preview ? null : base + 'download', start, duration: info.duration, notes: outputNotes(info, omitted),
+        download: preview ? null : base + 'download', start, duration: info.duration, automatic, notes: outputNotes(info, omitted),
       };
     } catch (error) {
       if (!res.destroyed) {
