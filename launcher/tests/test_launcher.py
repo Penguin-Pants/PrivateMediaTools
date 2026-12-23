@@ -326,12 +326,12 @@ class ToolTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "the Windows start file does the setup")
     def test_background_tool_asks_for_its_setup(self):
         with mock.patch.object(tools, "serves", return_value=False), mock.patch.object(tools, "spawn") as spawn, \
-                mock.patch.object(tools.shutil, "which", return_value="node"):
+                mock.patch.object(tools.shutil, "which", return_value="node"), mock.patch.object(tools.subprocess, "run") as check:
+            check.return_value.returncode = 1
             with self.assertRaisesRegex(jobs.JobError, "npm run setup"):
                 tools.start("background", None, self.repo)
             spawn.assert_not_called()
-            for path in ("node_modules", tools.BG_MODEL):
-                (self.repo / "bgremover" / path).mkdir(parents=True)
+            check.return_value.returncode = 0
             tools.start("background", None, self.repo)
             spawn.assert_called_once()
 
@@ -488,6 +488,14 @@ class ToolTests(unittest.TestCase):
         self.assertIn("Red Light Corrector: videos stopped before its page opened. Its window showed the error.", report["message"])
 
     def test_the_video_program_does_not_report_its_page(self):
+        code = []
+        with mock.patch.object(tools, "spawn", return_value=mock.Mock(poll=lambda: code[0] if code else None)):
+            report = tools.start("video", sys.executable, self.repo)
+            self.wait_for(report, "open")
+            self.assertEqual(report["message"], "Local Video Pixelator was started. It opens its page itself.")
+            code.append(0)
+            self.wait_for(report, "closed")
+            self.assertEqual(report["message"], "")
         with mock.patch.object(tools, "spawn", return_value=mock.Mock(poll=lambda: 0)):
             self.wait_for(tools.start("video", sys.executable, self.repo), "closed")
         with mock.patch.object(tools, "spawn", return_value=mock.Mock(poll=lambda: 1)):

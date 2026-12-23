@@ -25,7 +25,7 @@ export async function setDates(file, modified, created = modified) {
 }
 
 // Never replaces a file. Adds " (2)" if the name is in use. Returns the full path.
-export async function saveNew(folder, name, data, modified) {
+export async function saveNew(folder, name, data, modified, created = modified) {
   await mkdir(folder, { recursive: true });
   const { name: stem, ext } = path.parse(name);
   for (let number = 1; ; number++) {
@@ -40,7 +40,7 @@ export async function saveNew(folder, name, data, modified) {
     try {
       await file.writeFile(data);
       await file.close();
-      await setDates(target, modified);
+      await setDates(target, modified, created);
     } catch (err) {
       await file.close().catch(() => {});
       await rm(target, { force: true });

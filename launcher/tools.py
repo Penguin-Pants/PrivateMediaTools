@@ -20,7 +20,6 @@ from jobfile import JobError
 REPO = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
 NO_NODE = "Install Node.js 22 or later from https://nodejs.org, then try again."
-BG_MODEL = "models/onnx-community/BiRefNet_lite-ONNX/onnx/model.onnx"  # the same check as in Start BGremover.cmd
 VIDEO_ID = "video"
 FRAMES = "frame-extractor/index.html"
 SLOW = 30  # seconds without a page until the launcher says so
@@ -87,6 +86,8 @@ def follow(report, process, is_open=None, read=None):
     is_open() tells if the page is open. None: the program does not tell. read() returns the output of the program.
     None: the program shows its output in its own window.
     """
+    if is_open is None:
+        report.update(state="open", message=f"{report['name']} was started. It opens its page itself.")
     slow = time.monotonic() + SLOW
     while (code := process.poll()) is None:
         if is_open and is_open():
@@ -100,7 +101,7 @@ def follow(report, process, is_open=None, read=None):
     if read and is_open and is_open():
         return True
     if is_open or code:
-        stopped(report, code, "before its page opened", read)
+        stopped(report, code, "before its page opened" if is_open else "with an error", read)
     else:
         report.update(state="closed", message="")
     return False
@@ -241,7 +242,7 @@ def start_background(report, repo, program, job, page):
     else:
         program = node()
         # There is no window to show a large download, so the user does the setup.
-        if not (folder / BG_MODEL).exists() or not (folder / "node_modules").is_dir():
+        if subprocess.run([program, "scripts/setup.mjs", "--check"], cwd=folder, check=False).returncode:
             raise JobError("Set up BGremover first. In its folder, run npm ci and then npm run setup.")
         process = console([program, "scripts/serve.mjs", "--open"], folder, job)
     threading.Thread(target=follow, args=(report, process, lambda: serves(url, title)), daemon=True).start()

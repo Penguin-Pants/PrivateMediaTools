@@ -144,7 +144,8 @@ async function act(action, body, onError = showError) {
   waiting = true;
   // Disabled or replaced buttons lose the focus, so give it back.
   const focused = document.activeElement, label = focused?.getAttribute("aria-label");
-  showError("");
+  // A refresh without a click keeps the error of the last button.
+  if (action !== "state" || gone) showError("");
   showNameError("");
   buttons();
   try {

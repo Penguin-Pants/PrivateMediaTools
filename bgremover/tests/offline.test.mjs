@@ -21,7 +21,7 @@ import { copyMetadata } from "../lib/metadata.mjs";
 import { MODEL_ID } from "../lib/model.mjs";
 import { dropHiddenColors } from "../lib/pixels.mjs";
 import { applyMask } from "../lib/repair.mjs";
-import { installFile } from "../scripts/setup.mjs";
+import { installFile, modelIsInstalled, packagesAreInstalled } from "../scripts/setup.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const run = promisify(execFile);
@@ -135,6 +135,27 @@ test("setup keeps only files that match their SHA-256", async () => {
   } finally {
     server.close();
   }
+});
+
+test("the start finds an interrupted or old installation", async () => {
+  assert.equal(await packagesAreInstalled(rootDir), true, "the real installation of npm ci");
+  const folder = path.join(tmp, "packages");
+  const save = (file, packages) => writeFile(path.join(folder, file), JSON.stringify({ packages }));
+  await mkdir(path.join(folder, "node_modules"), { recursive: true });
+  const a = { version: "1.0.0" };
+  await save("package-lock.json", { "": { name: "x" }, "node_modules/a": a, "node_modules/mac": { version: "1.0.0", optional: true } });
+  assert.equal(await packagesAreInstalled(folder), false, "npm did not finish");
+  const installed = "node_modules/.package-lock.json";
+  await save(installed, { "node_modules/a": a });
+  assert.equal(await packagesAreInstalled(folder), true);
+  await save(installed, { "node_modules/a": { version: "0.9.0" } });
+  assert.equal(await packagesAreInstalled(folder), false, "old version");
+  await save(installed, {});
+  assert.equal(await packagesAreInstalled(folder), false, "missing package");
+  assert.equal(await modelIsInstalled(folder), false);
+  if (realModel) assert.equal(await modelIsInstalled(), true);
+  const check = run(process.execPath, [path.join(app, "scripts", "setup.mjs"), "--check"]);
+  await assert.rejects(check, (err) => err.code === 1);   // the test copy has no package-lock.json
 });
 
 test("the CLI tells the user to run setup when the model is missing", { skip: realModel }, async () => {
@@ -293,8 +314,8 @@ test("the CLI keeps the metadata and the date of the photo", async () => {
 test("the CLI uses the file date when the photo has no capture date", async () => {
   await installModel();
   await utimes(photo, 1_600_000_000, 1_600_000_000);
-  await runCli(photo, "--out", path.join(tmp, "out"));
-  assert.equal((await stat(path.join(tmp, "out", "disc-no-bg.png"))).mtimeMs, 1_600_000_000_000);
+  await runCli(photo, "--out", path.join(tmp, "out-date"));
+  assert.equal((await stat(path.join(tmp, "out-date", "disc-no-bg.png"))).mtimeMs, 1_600_000_000_000);
 });
 
 test("the CLI makes a cutout when the metadata is damaged", async () => {
@@ -708,4 +729,12 @@ test("the CLI saves in a new folder bgremover next to the input by default", { t
   await runCli(path.join(folder, "disc.png"));
   await assertCutout(path.join(folder, "bgremover", "disc-no-bg.png"));
   assert.deepEqual((await readdir(folder)).sort(), ["bgremover", "disc.png"]);
+
+  // A second run keeps the first cutout, for example one with repaired edges.
+  const first = path.join(folder, "bgremover", "disc-no-bg.png");
+  await writeFile(first, "repaired");
+  const { stdout } = await runCli(path.join(folder, "disc.png"));
+  assert.match(stdout, /disc-no-bg \(2\)\.png/);
+  assert.equal(await readFile(first, "utf8"), "repaired");
+  await assertCutout(path.join(folder, "bgremover", "disc-no-bg (2).png"));
 });
