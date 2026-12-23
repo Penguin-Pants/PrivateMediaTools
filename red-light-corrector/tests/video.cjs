@@ -368,6 +368,69 @@ async function test() {
     await page.goto(origin + '/index.html?job=closed');
     await page.getByText('This job is not open.').waitFor();
 
+    // The pages ask for the folder of the originals before the first save or export. They save in a new subfolder there.
+    // Outside root, because a folder holds the files of its subfolders too.
+    const folderB = await mkdtemp(join(tmpdir(), 'rlc-folder-b-'));
+    await writeFile(join(folderB, 'IMG_8.jpg'), await readFile(photo));
+    let reply = null;
+    let opened = 0;
+    const { SaveFolder: Chooser } = await import(pathToFileURL(join(assetsRoot, 'video/savefolder.mjs')));
+    const choosing = await startVideoServer({
+      assetsRoot, tempRoot: work,
+      saveFolder: new Chooser('page', { subfolder: 'redlightcorrector', file: join(root, 'page-choice.json'), window: async () => (opened += 1, reply) }),
+    });
+    const second = await browser.newContext();
+    try {
+      const view = await second.newPage();
+      await view.goto(choosing.origin + '/video.html');
+      await view.locator('#video-files').setInputFiles(source);
+      await view.getByText('red.mp4').first().waitFor();
+      await view.locator('#video-destination').selectOption('folder');
+      await view.getByRole('button', { name: 'Export checked' }).click();
+      await view.getByText('No folder was chosen. Nothing was exported.', { exact: true }).waitFor();
+      assert.equal(opened, 1);
+      reply = folderB;
+      await view.getByRole('button', { name: 'Export checked' }).click();
+      await view.getByText('That folder does not hold red.mp4.', { exact: false }).waitFor();
+      assert.equal(opened, 2);
+      assert.equal(await stat(join(folderB, 'redlightcorrector')).then(() => true, () => false), false, 'a wrong folder gets no subfolder');
+      reply = root;
+      await view.getByRole('button', { name: 'Export checked' }).click();
+      await view.getByText('1 videos saved, 0 failed.', { exact: true }).waitFor();
+      assert.equal(opened, 3);
+      assert.deepEqual(await readdir(join(root, 'redlightcorrector')), ['red_corrected.mp4']);
+
+      await view.goto(choosing.origin + '/index.html');
+      await view.getByText('Save to folder puts the corrected photos in the new folder redlightcorrector').waitFor();
+      await view.locator('#files').setInputFiles(photo);
+      await view.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'));
+      await view.getByRole('button', { name: 'Save to folder' }).click();
+      await view.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      assert.equal(opened, 3, 'the folder of the video is the folder of the photo, so no new window');
+      assert.deepEqual((await readdir(join(root, 'redlightcorrector'))).sort(), ['IMG_1_natural.jpg', 'red_corrected.mp4']);
+
+      // A photo from another folder asks again. Closing the window stops the run and leaves the photo for Retry.
+      await view.goto(choosing.origin + '/index.html');
+      await view.locator('#files').setInputFiles(join(folderB, 'IMG_8.jpg'));
+      await view.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'));
+      reply = null;
+      await view.getByRole('button', { name: 'Save to folder' }).click();
+      await view.getByText('No folder was chosen. Nothing was saved.', { exact: false }).waitFor();
+      assert.equal(opened, 4);
+      const mayLeave = () => view.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })));
+      assert.equal(await mayLeave(), false, 'a warning, because the photo is not saved');
+      reply = folderB;
+      await view.getByRole('button', { name: 'Save to folder' }).click();
+      await view.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      assert.equal(opened, 5);
+      assert.equal(await mayLeave(), true, 'no warning after the save');
+      assert.deepEqual(await readdir(join(folderB, 'redlightcorrector')), ['IMG_8_natural.jpg']);
+    } finally {
+      await second.close();
+      await choosing.stop();
+      await rm(folderB, { recursive: true, force: true });
+    }
+
     // Photos do not need FFmpeg.
     const photosOnly = await startVideoServer({ assetsRoot, tempRoot: work, outputFolder, ffmpeg: 'no-ffmpeg' });
     assert.equal(photosOnly.videoTools, false);
@@ -375,6 +438,50 @@ async function test() {
     assert.equal(noVideo.status, 503);
     assert.match((await noVideo.json()).error, /FFmpeg/);
     await photosOnly.stop();
+
+    // Files go in a new subfolder of the folder that holds the original. The user chooses that folder in a window.
+    // Nothing is saved before that, and a page cannot set a path.
+    const { SaveFolder } = await import(pathToFileURL(join(assetsRoot, 'video/savefolder.mjs')));
+    const holder = join(root, 'holder');
+    const empty = join(root, 'empty');
+    await mkdir(holder);
+    await mkdir(empty);
+    await writeFile(join(holder, 'IMG_9.jpg'), 'pixels');
+    await utimes(join(holder, 'IMG_9.jpg'), 1700000000, 1700000000);
+    const original = new URLSearchParams({ from: 'IMG_9.jpg', size: 6, modified: 1700000000000 });
+    let answer = null;
+    let windows = 0;
+    const ask = async () => { windows += 1; return answer; };
+    const asking = await startVideoServer({
+      assetsRoot, tempRoot: work, ffmpeg: 'no-ffmpeg',
+      saveFolder: new SaveFolder('test', { subfolder: 'redlightcorrector', file: join(root, 'choice.json'), window: ask }),
+    });
+    try {
+      const from = { Origin: asking.origin, 'X-RLC-Video': '1' };
+      const post = (route, extra = '') => fetch(asking.origin + route + '?' + original + extra, { method: 'POST', headers: from, body: 'x' });
+      assert.deepEqual(await (await fetch(asking.origin + '/api/output')).json(), { folder: null, fixed: null });
+      assert.equal((await post('/api/save', '&name=a.jpg&date=1')).status, 409, 'no save before the user chooses a folder');
+      assert.deepEqual(await (await post('/api/output/check')).json(), { folder: null });
+      assert.equal((await fetch(asking.origin + '/api/output/choose?' + original, { method: 'POST' })).status, 403);
+      assert.equal(windows, 0, 'another site cannot open the window');
+      assert.deepEqual(await (await post('/api/output/choose')).json(), { folder: null, reason: 'closed' });
+      answer = empty;
+      assert.deepEqual(await (await post('/api/output/choose')).json(), { folder: null, reason: 'wrong' });
+      assert.equal((await post('/api/save', '&name=a.jpg&date=1')).status, 409, 'a folder that does not hold the file is not used');
+      answer = holder;
+      const output = join(holder, 'redlightcorrector');
+      assert.deepEqual(await (await post('/api/output/choose')).json(), { folder: output });
+      assert.deepEqual(await (await post('/api/output/check')).json(), { folder: output });
+      assert.equal((await post('/api/save', '&name=a.jpg&date=1')).status, 200);
+      assert.equal(await readFile(join(output, 'a.jpg'), 'utf8'), 'x');
+      assert.deepEqual(await readdir(holder), ['IMG_9.jpg', 'redlightcorrector'], 'the original stays');
+      const other = new URLSearchParams({ from: 'IMG_9.jpg', size: 7, modified: 1700000000000 });
+      assert.equal((await fetch(asking.origin + '/api/save?name=a.jpg&date=1&' + other, { method: 'POST', headers: from, body: 'x' })).status, 409,
+        'a file with the same name from another folder is not saved here');
+      assert.equal(windows, 3);
+    } finally {
+      await asking.stop();
+    }
 
     assert.deepEqual(await readFile(source), body);
     assert.deepEqual(requests, []);

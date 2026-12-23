@@ -164,6 +164,23 @@
     return result;
   }
 
+  // The launcher saves in the new folder "redlightcorrector" of the folder that holds the original. A web page cannot
+  // see that folder, so the launcher opens a folder window on this computer. The page never sends a path.
+  async function ensureOutput(file, signal) {
+    const query = new URLSearchParams({ from: file.name, size: file.size, modified: file.lastModified });
+    const ask = async (action) => {
+      const response = await fetch('/api/output/' + action + '?' + query, { method: 'POST', headers: { 'X-RLC-Video': '1' }, signal });
+      if (!response.ok) throw new Error('The folder window did not open.');
+      return response.json();
+    };
+    if ((await ask('check')).folder) return;
+    const { folder, reason } = await ask('choose');
+    if (folder) return;
+    throw new Error(reason === 'wrong'
+      ? 'That folder does not hold ' + file.name + '. Export again and choose the folder that holds your videos. Nothing was exported.'
+      : 'No folder was chosen. Nothing was exported.');
+  }
+
   async function operation(work) {
     if (active) return;
     const controller = new AbortController();
@@ -194,9 +211,10 @@
     return output;
   }
 
-  // A video of the job goes back to the job. Other videos go to the output folder.
+  // A video of the job goes back to the job. Other videos go to the save folder.
   async function saveOutput(name, result, { file, inJob }, signal) {
-    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current } : {};
+    const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current }
+      : { from: file.name, size: file.size, modified: file.lastModified };
     const response = await fetch('/api/media/' + result.id + '/save?' + new URLSearchParams({ name, date: file.lastModified, ...target }), {
       method: 'POST', headers: { 'X-RLC-Video': '1' }, signal,
     });
@@ -220,6 +238,8 @@
       for (const [index, item] of chosen.entries()) {
         signal.throwIfAborted();
         const name = outputName(item.video.file.name, used);
+        // Ask before the long encode, so a closed window does not waste it. A closed window stops the run.
+        if (target && !item.video.inJob) await ensureOutput(item.video.file, signal);
         say('Exporting ' + (index + 1) + ' of ' + chosen.length + '.');
         const row = document.createElement('li');
         outputList.append(row);

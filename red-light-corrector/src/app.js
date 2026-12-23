@@ -15,8 +15,26 @@
   let lastExport = null;
   let unsaved = false; // adjustments that are not exported yet
   // The launcher can save files with their dates. A page that was opened from disk cannot.
-  const launcherFolder = location.protocol === 'file:' ? Promise.resolve(null)
-    : fetch('api/output').then((response) => (response.ok ? response.json() : null)).then((result) => result?.folder ?? null).catch(() => null);
+  // Returns { folder, fixed }, or null without the launcher.
+  const launcherOutput = location.protocol === 'file:' ? Promise.resolve(null)
+    : fetch('api/output').then((response) => (response.ok ? response.json() : null)).catch(() => null);
+
+  // The launcher saves in the new folder "redlightcorrector" of the folder that holds the original. A web page cannot
+  // see that folder, so the launcher opens a folder window on this computer. The page never sends a path.
+  async function ensureOutput(file, signal) {
+    const query = new URLSearchParams({ from: file.name, size: file.size, modified: file.lastModified });
+    const ask = async (action) => {
+      const response = await fetch('api/output/' + action + '?' + query, { method: 'POST', headers: { 'X-RLC-Video': '1' }, signal });
+      if (!response.ok) throw new Error('The folder window did not open.');
+      return response.json();
+    };
+    if ((await ask('check')).folder) return;
+    const { folder, reason } = await ask('choose');
+    if (folder) return;
+    throw new Error(reason === 'wrong'
+      ? 'That folder does not hold ' + file.name + '. Retry and choose the folder that holds your photos. Nothing was saved.'
+      : 'No folder was chosen. Nothing was saved.');
+  }
 
   const jobId = location.protocol === 'file:' ? null : new URLSearchParams(location.search).get('job');
   const jobFiles = []; // photos of the job that are not imported yet
@@ -335,11 +353,13 @@
     }
   }
 
-  // A photo of the job goes back to the job. Other photos go to the output folder.
+  // A photo of the job goes back to the job. Other photos go to the save folder.
   async function saveWithDate(job, blob, date, signal) {
     const { inJob } = job.photo.file;
     const target = inJob ? { job: jobId, item: inJob.id, current: inJob.current, ...(job.extra && { extra: 1 }), ...(!job.size && { boxes: 1 }) } : {};
-    const response = await fetch('api/save?' + new URLSearchParams({ name: job.name, date, ...target }), {
+    const { file } = job.photo;
+    const source = inJob ? {} : { from: file.name, size: file.size, modified: file.lastModified };
+    const response = await fetch('api/save?' + new URLSearchParams({ name: job.name, date, ...source, ...target }), {
       method: 'POST', headers: { 'X-RLC-Video': '1' }, body: blob, signal,
     });
     const result = await response.json();
@@ -397,8 +417,8 @@
     let staged = [];
     let volume = new RlcZip.Volume();
     try {
-      const folder = await launcherFolder;
-      if (chooseFolder && !folder) {
+      const launcher = await launcherOutput;
+      if (chooseFolder && !launcher) {
         if (!window.showDirectoryPicker) throw new Error('Folder saving is unavailable in this context. Use Export ZIP.');
         const root = await window.showDirectoryPicker({ mode: 'readwrite' });
         signal.throwIfAborted();
@@ -408,6 +428,8 @@
         if (signal.aborted) break;
         logExport(job, 'Rendering');
         say('Preparing output ' + (index + 1) + ' of ' + jobs.length + '.');
+        // A closed window stops the run. The other photos stay incomplete, so Retry can finish them.
+        if (plan.direct && launcher && !job.photo.file.inJob) await ensureOutput(job.photo.file, signal);
         try {
           const { blob, warnings, taken } = await runWorker({
             action: 'export', file: job.photo.file, fingerprint: job.photo.fingerprint,
@@ -416,7 +438,7 @@
           signal.throwIfAborted();
           job.notes = warnings.join(' ');
           const date = taken ?? job.photo.file.lastModified;
-          if (plan.direct && folder) {
+          if (plan.direct && launcher) {
             const path = await saveWithDate(job, blob, date, signal);
             logExport(job, 'saved', [path, job.notes].filter(Boolean).join(' · '));
           } else if (plan.destination) {
@@ -449,6 +471,7 @@
       for (const item of staged) logExport(item, signal.aborted ? 'cancelled' : 'failed', error.message);
       say(error.name === 'AbortError' ? 'Export cancelled.' : 'Export could not start or finish. ' + error.message);
     } finally {
+      unsaved = jobs.some((job) => job.status !== 'saved' && job.status !== 'handed off to Chrome');
       end();
     }
   }
@@ -462,7 +485,6 @@
     }
     byId('export-log').replaceChildren();
     lastExport = { jobs, part: 1, destination: null, direct };
-    unsaved = false;
     void performExport(lastExport, jobs, direct);
   }
 
@@ -595,6 +617,12 @@
   byId('apply').onclick = () => applyAdjustments(false);
   byId('reset').onclick = () => applyAdjustments(true);
   byId('save-folder').onclick = () => startExport(true);
+  // The launcher saves in a new folder next to the originals. The first save asks for their folder.
+  launcherOutput.then((launcher) => {
+    if (!launcher) return;
+    byId('output-note').hidden = false;
+    if (launcher.fixed) byId('output-note').textContent = 'Save to folder puts the corrected photos in ' + launcher.fixed + '.';
+  });
   byId('save-zip').onclick = () => startExport(false);
   byId('format').onchange = () => {
     settings.format = byId('format').value;

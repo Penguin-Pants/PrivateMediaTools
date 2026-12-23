@@ -9,7 +9,7 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "start": "node scripts/serve.mjs --open",
-    "test": "node --test tests/save.test.mjs tests/offline.test.mjs"
+    "test": "node --test tests/save.test.mjs tests/savefolder.test.mjs tests/offline.test.mjs"
   },
   "engines": {
     "node": ">=20.15"

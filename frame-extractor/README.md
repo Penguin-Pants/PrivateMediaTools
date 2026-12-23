@@ -27,6 +27,8 @@ Frame files are named after the video, for example `Videotest.mov` gives `Videot
 
 Nothing downloads automatically — you choose what to save.
 
+**Save selected to a folder** (Chrome and Edge) writes the frames in a new folder `frameextractor`, next to the movie. A web page cannot see the folder of the movie, so the browser asks you to choose it. The page checks that the folder holds the movie (name, size and date) and writes nothing in another folder. It never replaces a file: a name in use gets a number. A browser cannot set file dates, so these files get the date of the save. The dates in the images are exact, and the ZIP download keeps the file dates.
+
 ### With a job
 Select a job in the [launcher](../launcher/README.md) and open Frame Extractor there. Select a video of the job, extract the frames, then click **Save selected to job**. The frames go in the `edited` folder of the job with the date of the movie plus the time of the frame. The page then talks to the launcher on your own computer only. The launcher also serves the page if you open it without a job. The zero requests promise above is for the page from disk.
 

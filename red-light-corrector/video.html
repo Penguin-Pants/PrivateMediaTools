@@ -69,7 +69,8 @@
       </aside>
       <section class="exports panel">
         <h2>Export checked videos</h2>
-        <label>Destination<select id="video-destination"><option value="folder">Save to the output folder</option><option value="downloads">Prepare downloads</option></select></label>
+        <label>Destination<select id="video-destination"><option value="folder">Save next to the originals</option><option value="downloads">Prepare downloads</option></select></label>
+        <p>Saved videos go in the new folder redlightcorrector, next to the originals. The app asks for the folder of the originals before the first export, and checks that it holds them.</p>
         <button id="video-export" type="button">Export checked</button>
         <p>MP4 exports use SDR. Audio is copied when compatible and converted otherwise. Metadata is kept, including GPS and capture dates.</p>
         <ul id="video-output" aria-label="Video export results"></ul>

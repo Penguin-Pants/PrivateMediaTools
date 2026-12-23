@@ -140,6 +140,76 @@ async function main() {
       assert.deepEqual(await savedFrames(page), [0, 90, 180, 270]);
     });
 
+    await test("frames go in a new folder next to the movie, and only in the folder that holds the movie", {}, async (page) => {
+      const info = fs.statSync(small);
+      // A folder window that the test controls. The folder is a list of names and files in memory.
+      await page.evaluate(({ name, size, modified }) => {
+        const dir = (files) => ({
+          files,
+          dirs: new Map(),
+          async getFileHandle(file, options) {
+            if (!files.has(file)) {
+              if (!options?.create) throw Object.assign(new Error("missing"), { name: "NotFoundError" });
+              files.set(file, { size: 0, lastModified: Date.now(), blob: null });
+            }
+            const entry = files.get(file);
+            return {
+              getFile: async () => entry,
+              createWritable: async () => ({ write: async (blob) => { entry.blob = blob; entry.size = blob.size; }, close: async () => {}, abort: async () => {} }),
+            };
+          },
+          async getDirectoryHandle(child, options) {
+            if (!this.dirs.has(child)) {
+              if (!options?.create) throw Object.assign(new Error("missing"), { name: "NotFoundError" });
+              this.dirs.set(child, dir(new Map()));
+            }
+            return this.dirs.get(child);
+          },
+        });
+        window.holder = dir(new Map([[name, { size, lastModified: modified }]]));
+        window.stranger = dir(new Map());
+        window.opened = 0;
+        window.answer = window.stranger;
+        window.showDirectoryPicker = async () => { window.opened++; if (!window.answer) throw new Error("closed"); return window.answer; };
+      }, { name: path.basename(small), size: info.size, modified: info.mtimeMs });
+      await load(page, small);
+      await page.fill("#interval", "0.5");
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 90000 });
+      const names = await page.evaluate(() => window.__fe && [...document.querySelectorAll("#grid .cap span")].map((e) => e.textContent));
+      assert.ok(names.length >= 2);
+
+      await page.evaluate(() => { window.answer = null; });
+      await page.click("#saveFolderBtn");
+      await page.waitForFunction(() => /No folder chosen/.test(document.querySelector("#status").textContent));
+      assert.equal(await page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))), false, "a warning, because nothing is saved");
+
+      await page.evaluate(() => { window.answer = window.stranger; });
+      await page.click("#saveFolderBtn");
+      await notice(page, /That folder does not hold small\.webm\..*Nothing was saved/);
+      assert.equal(await page.evaluate(() => window.stranger.dirs.size), 0, "a wrong folder gets no subfolder");
+
+      await page.evaluate(() => { window.answer = window.holder; });
+      await page.click("#saveFolderBtn");
+      await page.waitForFunction(() => /^Saved \d+ frames in the folder frameextractor/.test(document.querySelector("#status").textContent));
+      assert.equal(await page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))), true, "no warning about frames that are in the folder");
+      const saved = await page.evaluate(() => [...window.holder.dirs.get("frameextractor").files.keys()]);
+      assert.deepEqual(saved.sort(), [...names].sort());
+      assert.equal(await page.evaluate(() => window.opened), 3);
+      assert.deepEqual([...await page.evaluate(() => [...window.holder.files.keys()])], [path.basename(small)], "the movie folder has only the subfolder added");
+      assert.ok(await page.evaluate(() => [...window.holder.dirs.get("frameextractor").files.values()].every((f) => f.size > 0)));
+
+      // The same selection is not written two times. A new extraction adds files with a number, never replaces one.
+      await page.click("#saveFolderBtn");
+      await page.waitForFunction(() => /All selected frames are in the folder/.test(document.querySelector("#status").textContent));
+      await page.click("#extractBtn");
+      await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 90000 });
+      await page.click("#saveFolderBtn");
+      await page.waitForFunction(() => /^Saved \d+ frames/.test(document.querySelector("#status").textContent));
+      assert.equal(await page.evaluate(() => window.opened), 3, "the folder is remembered for the same movie");
+      assert.equal(await page.evaluate(() => window.holder.dirs.get("frameextractor").files.size), saved.length * 2);
+    });
+
     await test("Cancel stops during a slow seek and saves no wrong frame", {}, async (page) => {
       await load(page, slow);
       await page.evaluate(() => {   // a seek that never completes
