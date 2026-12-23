@@ -5,7 +5,10 @@ bulk-speed-pixelator-index.html and writes pixelated copies to the "pixelated" s
 Originals are never written (D-001). See docs/plans/11-python-launcher.md.
 """
 import argparse
+import base64
+import binascii
 import datetime
+import gzip
 import io
 import json
 import math
@@ -65,6 +68,10 @@ if Image is not None:
 
 XMP_PREFIX = b"http://ns.adobe.com/xap/1.0/\0"
 XMP_EXT_PREFIX = b"http://ns.adobe.com/xmp/extension/\0"
+THUMBNAILS_NAME = rb"(?:[A-Za-z_][\w.-]*:)?Thumbnails"
+THUMBNAILS = rb"<(" + THUMBNAILS_NAME + rb")\b(?:[^>]*[^/>])?>.*?</\1\s*>"
+MOVIE_NS = b"https://github.com/Penguin-Pants/PrivateMediaTools/ns/movie/1.0/"  # Frame Extractor writes it
+MOVIE_HEADER_LIMIT = 256 * 1024 * 1024
 PHOTOSHOP_PREFIX = b"Photoshop 3.0\0"
 
 
@@ -310,14 +317,53 @@ def blank_jpegs(data):
     return bytes(buf)
 
 
+def blank_movie_pictures(xmp):
+    # D-029: frames from an earlier Frame Extractor have the header of the movie, sometimes with a thumbnail.
+    if MOVIE_NS not in xmp:
+        return xmp
+
+    def clean(data):
+        data = blank_jpegs(data)
+        while (start := data.find(b"\x89PNG\r\n\x1a\n")) != -1:
+            end = data.find(b"IEND", start)
+            end = len(data) if end == -1 else end + 4
+            data = data[:start] + bytes(end - start) + data[end:]
+        # An XMP packet in the header can have thumbnails too.
+        return re.sub(THUMBNAILS, lambda hit: b" " * len(hit[0]), data, flags=re.S)
+
+    def tag(hit):
+        try:
+            data = base64.b64decode(hit[2], validate=True)
+        except binascii.Error:
+            return hit[1]
+        new = clean(data)
+        return hit[0] if new == data else hit[1] + base64.b64encode(new)
+
+    def header(hit):
+        try:
+            unpack = zlib.decompressobj(31)  # gzip
+            data = unpack.decompress(base64.b64decode(hit[2], validate=True), MOVIE_HEADER_LIMIT)
+            if not unpack.eof:
+                return hit[1]  # damaged or too large to examine: leave it out
+        except (binascii.Error, zlib.error):
+            return hit[1]
+        new = clean(data)
+        return hit[0] if new == data else hit[1] + base64.b64encode(gzip.compress(new, mtime=0))
+
+    xmp = re.sub(rb"(\bbase64:)([A-Za-z0-9+/=]+)", tag, xmp)
+    # An element, or an attribute if another program wrote the XMP again.
+    return re.sub(rb"(:Header(?:\s*=\s*[\"']|(?:\s[^<>]*)?>))([^<\"']+)", header, xmp)
+
+
 def strip_xmp_thumbnails(xmp):
     # D-019: embedded previews can show the unpixelated face.
     # Remove every element whose local name is Thumbnails, with any prefix or a default namespace.
     # This can also remove a Thumbnails element of another namespace; for privacy that is acceptable.
-    name = rb"(?:[A-Za-z_][\w.-]*:)?Thumbnails"
+    name = THUMBNAILS_NAME
+    xmp = blank_movie_pictures(xmp)
     xmp = re.sub(rb"<(" + name + rb")\b[^>]*/>", b"", xmp, flags=re.S)
     while True:
-        new = re.sub(rb"<(" + name + rb")\b(?:[^>]*[^/>])?>.*?</\1\s*>", b"", xmp, flags=re.S)
+        new = re.sub(THUMBNAILS, b"", xmp, flags=re.S)
         if new == xmp:
             return xmp
         xmp = new

@@ -2,13 +2,16 @@
 
 Run: .venv/bin/python -m unittest tests.test_pixelator_server -v
 """
+import base64
 import datetime
+import gzip
 import hashlib
 import http.client
 import importlib.util
 import io
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -32,6 +35,7 @@ import numpy  # noqa: E402
 import piexif  # noqa: E402
 import pillow_heif  # noqa: E402
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
+from PIL.PngImagePlugin import PngInfo  # noqa: E402
 
 import face_detection
 import heic_grid
@@ -488,6 +492,50 @@ class ServerCoreTest(unittest.TestCase):
         out = ps.strip_xmp_thumbnails(xmp)
         self.assertNotIn(b"xap:Thumbnails", out)
         self.assertIn(b'xap:Rating="5"', out)
+
+    def movie_xmp(self, attribute=False):
+        """The XMP of a frame that Frame Extractor saved before it left out the pictures of the movie."""
+        def box(kind, body):
+            return struct.pack(">I", len(body) + 8) + kind + body
+        self.header = box(b"moov", box(b"udta", box(b"thmb", fx.TINY_JPEG) + box(b"note", b"keep me")))
+        packed = base64.b64encode(gzip.compress(self.header))
+        cover, sound = (base64.b64encode(b) for b in (fx.TINY_JPEG, b"\x01\x02keep"))
+        ns = b'xmlns:movie="https://github.com/Penguin-Pants/PrivateMediaTools/ns/movie/1.0/"'
+        start = b'<rdf:Description ' + ns + (b' movie:Header="' + packed + b'">' if attribute else b'><movie:Header>' + packed + b'</movie:Header>')
+        return (start + b'<movie:Tags><rdf:Bag><rdf:li>covr=base64:' + cover + b'</rdf:li><rdf:li>odd=base64:' + sound
+                + b'</rdf:li></rdf:Bag></movie:Tags></rdf:Description>')
+
+    def check_movie_xmp(self, xmp):
+        header = gzip.decompress(base64.b64decode(re.search(rb'movie:Header(?:="|>)([^"<]+)', xmp)[1]))
+        self.assertEqual(len(header), len(self.header))
+        self.assertEqual(header, self.header.replace(fx.TINY_JPEG, bytes(len(fx.TINY_JPEG))))
+        self.assertNotIn(base64.b64encode(fx.TINY_JPEG), xmp)
+        self.assertIn(b"odd=base64:" + base64.b64encode(b"\x01\x02keep"), xmp)
+
+    def test_movie_thumbnail_in_a_frame_removed(self):
+        for attribute in (False, True):
+            with self.subTest(attribute=attribute):
+                self.check_movie_xmp(ps.strip_xmp_thumbnails(self.movie_xmp(attribute)))
+        for name in ("frame.jpg", "frame.png"):
+            with self.subTest(name=name):
+                info = PngInfo()
+                xmp = self.movie_xmp()
+                info.add_itxt("XML:com.adobe.xmp", xmp.decode())
+                options = {"xmp": xmp} if name.endswith("jpg") else {"pnginfo": info}
+                Image.effect_noise((200, 200), 50).convert("RGB").save(self.folder / name, **options)
+                out = self.save(name, [{"x": 10, "y": 10, "w": 100, "h": 100, "n": 12, "shape": "rect"}])
+                self.check_movie_xmp(out.read_bytes())
+
+    def test_movie_header_without_pictures_is_unchanged(self):
+        clean = self.movie_xmp().replace(base64.b64encode(gzip.compress(self.header)), base64.b64encode(gzip.compress(b"plain")))
+        clean = clean.replace(base64.b64encode(fx.TINY_JPEG), b"AAAA")
+        self.assertEqual(ps.strip_xmp_thumbnails(clean), clean)
+
+    def test_unreadable_movie_header_removed(self):
+        xmp = self.movie_xmp()
+        packed = re.search(rb"<movie:Header>([^<]+)", xmp)[1]
+        out = ps.strip_xmp_thumbnails(xmp.replace(packed, packed[:-24]))
+        self.assertIn(b"<movie:Header></movie:Header>", out)
 
     def test_xmp_default_namespace(self):
         xmp = (b'<rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="5">'
