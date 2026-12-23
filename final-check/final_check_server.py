@@ -197,7 +197,7 @@ def make_server(pick, start=None, port=0):
     srv.checker, srv.pictures = store.Checker(), Pictures()
     srv.pick, srv.start = pick, start
     srv.last_ping = time.monotonic()
-    srv.address = f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}"
+    srv.address = f"http://127.0.0.1:{srv.server_address[1]}/{jobfile.launcher_query()}#{srv.token}"
     return srv
 
 

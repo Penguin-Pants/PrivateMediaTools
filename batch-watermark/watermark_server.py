@@ -330,7 +330,7 @@ def main(argv=None):
 
     srv = make_server(args.data or data_folder(), pick, job=jobfile.from_environment())
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{srv.server_address[1]}/#{srv.token}"
+    url = f"http://127.0.0.1:{srv.server_address[1]}/{jobfile.launcher_query()}#{srv.token}"
     say(f"{NAME}: {url}")
     if not args.no_browser:
         webbrowser.open(url)

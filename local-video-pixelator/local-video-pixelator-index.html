@@ -42,7 +42,11 @@
       height: 28px;
       stroke: none;
     }
+    .back {
+      margin-right: 14px;
+    }
     .online {
+      margin-left: auto;
       font-weight: 600;
       color: var(--ui-success);
       background: var(--ui-success-bg);
@@ -616,6 +620,7 @@
     </symbol>
   </svg>
   <header>
+    <a class="back" hidden>← Back to launcher</a>
     <div class="brand">
       <svg viewBox="0 0 36 36" aria-hidden="true">
         <rect width="36" height="36" rx="6" fill="var(--ui-primary)" />
@@ -779,14 +784,25 @@
     const $ = (id) => document.getElementById(id),
       screenCanvas = $("screen"),
       ctx = screenCanvas.getContext("2d");
+    // The launcher gives its port and token. The link can lead to this computer only.
+    let launcher = new URLSearchParams(location.search).get("launcher");
     let key = location.hash.slice(1);
     try {
+      // The address loses both values, so a refresh reads them here.
+      launcher ||= sessionStorage.launcher;
+      if (launcher) sessionStorage.launcher = launcher;
       key ||= sessionStorage.session;
       if (key) sessionStorage.session = key;
     } catch {
       // The current launch still works when storage is disabled.
     }
     history.replaceState(null, "", location.pathname);
+    const back = /^(\d{1,5})\.([\w-]+)$/.exec(launcher);
+    if (back)
+      for (const link of document.querySelectorAll(".back")) {
+        link.href = `http://127.0.0.1:${back[1]}/#${back[2]}`;
+        link.hidden = false;
+      }
     let seekTimer,
       files = [],
       info,

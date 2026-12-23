@@ -32,7 +32,7 @@ CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe
 DESIGN = Path(__file__).resolve().parents[1] / "design"
 DESIGN_TYPES = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 DESIGN_FILES = {"/design/" + p.relative_to(DESIGN).as_posix(): p for p in DESIGN.rglob("*") if p.suffix in DESIGN_TYPES}
-# Frame Extractor has no local program. For a job, this server shows its page and reads and saves its files.
+# Frame Extractor has no local program. This server shows its page, and reads and saves the files of a job.
 FRAMES = Path(__file__).resolve().parents[1] / "frame-extractor"
 FRAME_FILES = {"/" + tools.FRAMES: "text/html; charset=utf-8",
                "/frame-extractor/decoder/ffmpeg-core.pack.js": "text/javascript; charset=utf-8"}
@@ -41,6 +41,7 @@ FRAME_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe
              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 FRAME_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,220}\.(png|jpg|webp)')
 MAX_FRAME = 512 * 1024 * 1024
+KEEP = 24 * 3600  # seconds that the launcher stays after it opened a tool, because the tool has a link back to it
 UNEXPECTED = "The launcher could not finish this action. Try again."
 
 
@@ -72,7 +73,9 @@ class Launcher:
         self.cancel = threading.Event()
         self.sources, self.files, self.problems = [], [], []
         self.task = None
+        self.opened_tool = False
         self.address = ""  # of the page, with the token
+        self.last_job = None  # the job of the last tool. "" means no job, None means no tool yet
         try:
             self.settings = dict(json.loads(self.settings_file.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError):
@@ -97,6 +100,7 @@ class Launcher:
         return {
             "root": str(self.root), "synced": is_synced(self.root), "jobs": jobs.list_jobs(self.root),
             "tools": tools.TOOLS, "program": self.settings.get("program"), "task": self.task,
+            "last_job": self.last_job,
             "draft": {
                 "sources": [str(s) for s in self.sources],
                 "photos": sum(f["kind"] == "photo" for f in self.files),
@@ -153,6 +157,7 @@ class Launcher:
             folder, job = jobs.create_job(self.root, name, self.files, self.problems,
                                           task["progress"], self.cancel.is_set)
             self.sources, self.files, self.problems = [], [], []
+            self.last_job = folder.name
             result = {"state": "done", "folder": folder.name, "copied": len(job["items"]),
                       "failed": sum(p["kind"] == "failed" for p in job["problems"]),
                       "unsupported": sum(p["kind"] == "unsupported" for p in job["problems"])}
@@ -238,6 +243,7 @@ class Launcher:
         elif action == "start":
             job = body.get("job")
             self.start_tool(body.get("tool"), self.settings.get("program"), job=self.job(job) if job else None, page=self.address)
+            self.last_job, self.opened_tool = job or "", True
         elif action == "movies":
             return self.movies(body.get("job"))
         elif action != "state":
@@ -397,6 +403,12 @@ def make_server(settings, pick, port=0, **actions):
     return srv
 
 
+def idle(srv, seconds):
+    """Return True if no page used the launcher for this time."""
+    limit = max(seconds, KEEP) if srv.launcher.opened_tool else seconds
+    return time.monotonic() - srv.last_ping > limit and not srv.launcher.busy()
+
+
 def ask(root, kind):
     """Show a dialog. Runs on the main thread, because tkinter needs that."""
     from tkinter import filedialog
@@ -453,7 +465,7 @@ def main(argv=None):
                 found = ask(root, kind)
             finally:
                 answer.put(found)
-        if time.monotonic() - srv.last_ping > args.idle_exit and not srv.launcher.busy():
+        if idle(srv, args.idle_exit):
             root.destroy()
             return
         root.after(100, poll)

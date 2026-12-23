@@ -631,7 +631,7 @@ def main(open_browser=launch, file_picker=choose):
         def monitor():
             while not server.started:
                 time.sleep(0.1)
-            url = f"{origin}/{PAGE}#{token}"
+            url = f"{origin}/{PAGE}{jobfile.launcher_query()}#{token}"
             print("Opening the local editor…", flush=True)
             try:
                 open_browser(url)

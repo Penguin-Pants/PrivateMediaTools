@@ -9,7 +9,7 @@ One page that makes job folders and opens the tools. It runs on your computer on
 1. Install Python 3.10 or newer from python.org. Keep "tcl/tk and IDLE" checked. The launcher needs no other packages.
 2. Double-click `Private Media Tools.pyw`. The page opens in Chrome or Edge.
 
-The launcher stops 5 minutes after you close the page. It never stops during a copy.
+The launcher stops 5 minutes after you close the page. If you opened a tool, it stays ready for 24 hours, so that the link back to it works. It never stops during a copy.
 
 ## New job
 
@@ -35,10 +35,12 @@ Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a
 | Local Video Pixelator | Click **Choose program** once and select `Local Video Pixelator.exe`. An older download ignores the job. Get a new one. A source setup in `.venv` also works. |
 | Bulk Speed Pixelator | Its [Python packages](../bulk-speed-pixelator/README.md) |
 | Red Light Corrector | Node.js 22 or later. The first start builds the app and needs a network connection. It builds again after an update. Videos also need [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
-| Frame Extractor | Nothing. For a job, keep the launcher open. |
+| Frame Extractor | Nothing |
 | Final Check | Its [Python packages](../final-check/README.md) |
 | BGremover | Node.js 20 or later. The first start downloads the model (about 340 MB). On macOS and Linux, run `npm ci` and `npm run setup` in its folder first. |
 | Batch Watermark | Its [Python packages](../batch-watermark/README.md) |
+
+Each tool shows **Back to launcher** on every screen. The launcher opens in the same tab, and the job stays selected. The browser asks first if you can lose work. A tool that you start without the launcher does not show the link.
 
 BGremover and Red Light Corrector open a second window. Close it to stop the tool.
 
@@ -75,6 +77,7 @@ To use a tool without a job, select **No job. I choose files in the tool.** Do n
 python -m unittest discover -s tests -v
 node tests/launcher.e2e.cjs
 node tests/frames.e2e.cjs
+node tests/back.e2e.cjs
 ```
 
-The last two tests need Node.js and Playwright with Chromium. `frames.e2e.cjs` also needs FFmpeg.
+The last three tests need Node.js and Playwright with Chromium. `frames.e2e.cjs` also needs FFmpeg.

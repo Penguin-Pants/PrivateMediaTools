@@ -56,6 +56,7 @@ const files = [
   ['video/save.mjs', 'video/save.mjs'],
   ['video/jobfile.mjs', 'video/jobfile.mjs'],
   ['src/app.js', 'src/app.js'],
+  ['src/launcher.js', 'src/launcher.js'],
   ['src/metadata.js', 'src/metadata.js'],
   ['src/presets.js', 'src/presets.js'],
   ['src/zip.js', 'src/zip.js'],

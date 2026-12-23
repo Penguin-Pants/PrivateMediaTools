@@ -148,11 +148,12 @@ function openBrowser(url) {
 
 const port = Number(process.env.PORT || 3000);
 const origin = `http://localhost:${port}`;
-let url = `${origin}/`;
+const query = new URLSearchParams();
 
 try {
   await requireModel();
-  if (process.env.PRIVATE_MEDIA_JOB) url += `?job=${await jobs.open(process.env.PRIVATE_MEDIA_JOB)}`;
+  if (process.env.PRIVATE_MEDIA_JOB) query.set("job", await jobs.open(process.env.PRIVATE_MEDIA_JOB));
+  if (process.env.PRIVATE_MEDIA_LAUNCHER) query.set("launcher", process.env.PRIVATE_MEDIA_LAUNCHER); // shows the link back
 } catch (err) {
   console.error(err.message);
   process.exit(1);
@@ -162,12 +163,12 @@ const server = http.createServer(handle);
 server.on("error", (err) => {
   console.error(
     err.code === "EADDRINUSE"
-      ? `Port ${port} is in use. BGremover may already be open at ${url}. To use a different port, set PORT.`
+      ? `Port ${port} is in use. BGremover may already be open at ${origin}/. To use a different port, set PORT.`
       : err.message,
   );
   process.exitCode = 1;
 });
 server.listen(port, "localhost", () => {
   console.log(`BGremover is at ${origin}/. Press Ctrl+C to stop it.`);
-  if (process.argv.includes("--open")) openBrowser(url);
+  if (process.argv.includes("--open")) openBrowser(`${origin}/${query.size ? `?${query}` : ""}`);
 });

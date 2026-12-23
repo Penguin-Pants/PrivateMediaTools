@@ -90,6 +90,8 @@ h2 { font-size: 1.625rem; line-height: 1.25; }
 h3 { font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
 a { color: var(--ui-link); }
 a:hover { color: var(--ui-link-hover); }
+/* The way back to the launcher. Each tool shows it if the launcher opened the tool. */
+.back { display: inline-flex; align-items: center; min-height: var(--control-height); font: 600 0.9375rem/1.4 var(--font-body); white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 
 /* ---------- Components ---------- */
@@ -181,6 +183,7 @@ summary:hover { color: var(--ui-link-hover); }
 </head>
 <body>
   <main>
+    <a class="back" hidden>← Back to launcher</a>
     <h1>Frame Extractor</h1>
     <p class="sub">Extract frames from a video — 100% in your browser. Your file is never uploaded.</p>
 
@@ -863,6 +866,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     let running = false;
     let run = { cancelled: true };   // the current extraction; each one has its own object
     let triedTranscode = false;   // guards against re-transcoding the same file
+    let unsaved = false;          // the page has frames that the user did not save
     let extractedFrames = [];     // [{ name, blob, url, checkbox, card }] from the last run
 
     function setStatus(msg) { status.textContent = msg; }
@@ -1224,8 +1228,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
     dropzone.addEventListener("drop", (e) => chooseFile(e.dataTransfer.files[0]));
 
-    // --- job of the Private Media Tools launcher ---
-    // Only the launcher opens this page with a job. It then reads and saves the files on
+    // --- Private Media Tools launcher ---
+    // The launcher gives its port and token. The link can lead to this computer only.
+    const LAUNCHER = /^(\d{1,5})\.([\w-]+)$/.exec(new URLSearchParams(location.search).get("launcher"));
+    if (LAUNCHER) for (const link of document.querySelectorAll(".back")) { link.href = `http://127.0.0.1:${LAUNCHER[1]}/#${LAUNCHER[2]}`; link.hidden = false; }
+
+    // Only the launcher opens this page with a job. The page then reads and saves the files on
     // this computer. A page that was opened from disk has no job and makes no request.
     const jobName = location.protocol === "file:" ? null : new URLSearchParams(location.search).get("job");
     const jobMovies = new Map();   // id -> { name, modified }
@@ -1286,6 +1294,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           await launcher("/api/frame?" + new URLSearchParams({ job: jobName, item, name: frame.name, date: frame.date }), { method: "POST", body: frame.blob });
           frame.saved = true; count++;
         }
+        unsaved = false;
         setStatus(`Saved ${count} frames in the job.`);
       } catch (e) {
         setStatus(`Saved ${count} of ${frames.length} frames.`);
@@ -1408,7 +1417,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         // so scrolling up to look at earlier frames is not interrupted
         const follow = i === 0 || lastCardVisible();
         const card = renderFrameCard(frame);   // thumbnail + checkbox + per-frame Download
-        extractedFrames.push(frame);
+        extractedFrames.push(frame); unsaved = true;
         if (follow) card.scrollIntoView({ block: "end" });
 
         progress.value = i + 1;
@@ -1473,7 +1482,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     function clearFrames() {
       for (const f of extractedFrames) if (f.url) URL.revokeObjectURL(f.url);
-      extractedFrames = [];
+      extractedFrames = []; unsaved = false;
       grid.innerHTML = "";
       results.classList.add("hidden");
     }
@@ -1492,7 +1501,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     function downloadBlob(blob, filename) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = filename;
+      a.href = url; a.download = filename; unsaved = false;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
@@ -1556,6 +1565,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         }
       }
     });
+
+    window.addEventListener("beforeunload", (e) => { if (running || savingJob || unsaved) e.preventDefault(); });
 
     window.__fe = { video, get url(){ return currentURL; }, get loaded(){ return loaded; }, setStatus, captureFrameAt, planTimestamps };
   })();

@@ -79,8 +79,16 @@ def serves(url, marker):
         return False
 
 
+def page_address(url, job=None):
+    """Add the id of the job and the way back to the launcher to the address of a page."""
+    values = {"job": job, "launcher": os.environ.get(jobfile.LAUNCHER)}
+    query = urllib.parse.urlencode({k: v for k, v in values.items() if v}, quote_via=urllib.parse.quote)
+    return f"{url}?{query}" if query else url
+
+
 def open_running(url, job):
     """Open the page of a tool that runs on a fixed address. The tool gets the job folder first."""
+    job_id = None
     if job:
         origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(url))
         # A web page of another site cannot send this Origin.
@@ -88,10 +96,10 @@ def open_running(url, job):
             "Origin": origin, "Content-Type": "application/json", "X-RLC-Video": "1"})
         try:
             with OPENER.open(request, timeout=30) as response:
-                url += "?job=" + urllib.parse.quote(json.loads(response.read())["job"])
+                job_id = json.loads(response.read())["job"]
         except (OSError, ValueError, KeyError) as err:
             raise JobError("The tool is open, but it could not open the job. Close its window, then try again.") from err
-    open_page(url)
+    open_page(page_address(url, job_id))
 
 
 def node():
@@ -131,12 +139,9 @@ def start_watermark(repo, program, job, page):
 
 
 def start_frames(repo, program, job, page):
-    """The tool is one page and has no local program. For a job, the launcher reads and saves its files."""
-    if job:
-        address, _, token = page.partition("#")
-        open_page(f"{address}{FRAMES}?job={urllib.parse.quote(job.name)}#{token}")
-    else:
-        open_page((repo / "frame-extractor" / "index.html").as_uri())
+    """The tool is one page and has no local program. The launcher serves it, and reads and saves the files of a job."""
+    address, _, token = page.partition("#")
+    open_page(f"{page_address(address + FRAMES, job.name if job else None)}#{token}")
 
 
 def start_background(repo, program, job, page):
@@ -186,7 +191,7 @@ def start_red_light(repo, name, job):
                 try:
                     open_running(origin + name, job)
                 except JobError:
-                    open_page(origin + name + "?job=closed")  # the page shows that the job is not open
+                    open_page(page_address(origin + name, "closed"))  # the page shows that the job is not open
                 return
             time.sleep(0.3)
 
@@ -215,6 +220,9 @@ def start(tool, program=None, repo=REPO, job=None, page=""):
     find = jobfile.items_all if tool == "sort" else lambda data: jobfile.items(data, found["kind"])
     if job and not find(jobfile.open_ready(job)):
         raise JobError(f"This job has no {found['kind'] or 'file'}s for {found['name']}. Choose a different job.")
+    # Each tool gets this value and shows a link back to the launcher.
+    address = urllib.parse.urlsplit(page)
+    os.environ[jobfile.LAUNCHER] = f"{address.port}.{address.fragment}" if address.port else ""
     try:
         STARTERS[tool](repo, program, job, page)
     except OSError as err:

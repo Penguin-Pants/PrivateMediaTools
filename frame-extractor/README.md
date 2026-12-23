@@ -28,7 +28,7 @@ Frame files are named after the video, for example `Videotest.mov` gives `Videot
 Nothing downloads automatically — you choose what to save.
 
 ### With a job
-Select a job in the [launcher](../launcher/README.md) and open Frame Extractor there. Select a video of the job, extract the frames, then click **Save selected to job**. The frames go in the `edited` folder of the job with the date of the movie plus the time of the frame. The page then talks to the launcher on your own computer only. Keep the launcher open. The zero requests promise above is for the page from disk.
+Select a job in the [launcher](../launcher/README.md) and open Frame Extractor there. Select a video of the job, extract the frames, then click **Save selected to job**. The frames go in the `edited` folder of the job with the date of the movie plus the time of the frame. The page then talks to the launcher on your own computer only. The launcher also serves the page if you open it without a job. The zero requests promise above is for the page from disk.
 
 ## Video format & codec support
 The container (`.mp4`, `.mov`, `.webm`, …) barely matters — the **codec inside** is what counts, and the default path can only decode what your browser's `<video>` element supports:
