@@ -392,28 +392,41 @@ test("the browser app makes a cutout with no network", { timeout: 300_000 }, asy
   }
 });
 
-// The folder window is a fake zenity. It prints the folder in the answer file, or closes with code 1 if the file is empty.
-test("the page saves in a new subfolder of the folder that holds the image", { timeout: 180_000, skip: process.platform === "win32" }, async () => {
+// The folder window is fake, because it cannot open in a test. It gives the folder in the answer file. If the file is
+// empty, it closes: with no text on Windows, with code 1 on other systems.
+test("the page saves in a new subfolder of the folder that holds the image", { timeout: 180_000 }, async () => {
   await installModel();
-  const bin = path.join(tmp, "fake-bin");
+  const fake = path.join(tmp, "fake-window.mjs");
   const answer = path.join(tmp, "answer.txt");
   const calls = path.join(tmp, "calls.txt");
   const folderA = path.join(tmp, "folder-a");
   const folderB = path.join(tmp, "folder-b");
-  await mkdir(bin);
   await mkdir(folderA);
   await mkdir(folderB);
   await writeFile(answer, "");
   await writeFile(calls, "");
-  await writeFile(path.join(bin, "zenity"), `#!/bin/sh\necho "$@" >> '${calls}'\n[ -s '${answer}' ] || exit 1\ncat '${answer}'\n`, { mode: 0o755 });
+  await writeFile(
+    fake,
+    `import childProcess from "node:child_process"; import { appendFileSync, readFileSync } from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+const { execFile } = childProcess;
+childProcess.execFile = (command, args, ...rest) => {
+  // On Windows, PowerShell also sets the file dates. That call must run.
+  if (!["osascript", "zenity"].includes(command) && !args.join().includes("FolderBrowserDialog")) return execFile(command, args, ...rest);
+  appendFileSync(${JSON.stringify(calls)}, command + "\\n");
+  const folder = readFileSync(${JSON.stringify(answer)}, "utf8");
+  const closed = !folder && process.platform !== "win32" ? Object.assign(new Error("closed"), { code: 1 }) : null;
+  setImmediate(rest.at(-1), closed, folder, "");
+};
+syncBuiltinESMExports();`,
+  );
   const inA = path.join(folderA, "disc.png");
   const inB = path.join(folderB, "other.png");
   await copyFile(photo, inA);
   await copyFile(photo, inB);
   const port = PORT + 1;
-  const env = { ...process.env, PORT: String(port), PATH: `${bin}:${process.env.PATH}`, HOME: path.join(tmp, "home") };
+  const env = { ...process.env, PORT: String(port), HOME: path.join(tmp, "home"), LOCALAPPDATA: path.join(tmp, "home") };
   delete env.BGREMOVER_OUTPUT_DIR;
-  const server = spawn(process.execPath, [path.join(app, "scripts", "serve.mjs")], { env, stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(process.execPath, ["--import", pathToFileURL(fake).href, path.join(app, "scripts", "serve.mjs")], { env, stdio: ["ignore", "pipe", "inherit"] });
   const windows = async () => (await readFile(calls, "utf8")).split("\n").filter(Boolean).length;
   let browser;
   try {
