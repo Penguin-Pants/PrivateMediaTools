@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { OpenJobs, saveNewItem, temporaryFile } from "../lib/jobfile.mjs";
 import { removeBackground, requireModel } from "../lib/remover.mjs";
+import { applyMask, fullPhoto } from "../lib/repair.mjs";
 import { saveNew, setDates } from "../lib/save.mjs";
 import { SaveFolder, validFile } from "../lib/savefolder.mjs";
 import { normalizeColor } from "../web/shared.mjs";
@@ -54,6 +55,21 @@ async function cutout(req, res, query) {
   const source = query.has("job") ? await readJobPhoto(query) : await readBody(req, MAX_IMAGE_BYTES);
   const { png, taken } = await removeBackground(source, normalizeColor(query.get("bg")));
   res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "X-Date-Taken": taken ?? "" }).end(png);
+}
+
+// The body is a cutout from this server. The answer is the full photo, so that the page can bring parts back.
+async function photo(req, res) {
+  const jpeg = await fullPhoto(await readBody(req, MAX_CUTOUT_BYTES));
+  res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": jpeg.length }).end(jpeg);
+}
+
+// The body is the mask, then the cutout. "mask" is the size of the mask in bytes.
+async function repair(req, res, query) {
+  const body = await readBody(req, MAX_CUTOUT_BYTES);
+  const size = Number(query.get("mask"));
+  if (!Number.isInteger(size) || size <= 0 || size >= body.length) throw new Error("the repair is not valid");
+  const png = await applyMask(body.subarray(size), body.subarray(0, size));
+  res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length }).end(png);
 }
 
 async function save(req, res, query) {
@@ -112,7 +128,7 @@ async function chooseFolder(req, res, query) {
 }
 
 const actions = {
-  "/cutout": cutout, "/save": save, "/api/job": openJob, "/api/job/files": listJob,
+  "/cutout": cutout, "/photo": photo, "/repair": repair, "/save": save, "/api/job": openJob, "/api/job/files": listJob,
   "/api/folder": showFolder, "/api/folder/choose": chooseFolder,
 };
 

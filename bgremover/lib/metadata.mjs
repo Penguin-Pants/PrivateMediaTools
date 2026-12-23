@@ -218,3 +218,12 @@ export async function copyMetadata(source, png) {
   const kept = rest.filter(({ type }) => type !== "pHYs").map(({ raw }) => raw);
   return { png: Buffer.concat([png.subarray(0, PNG_START), header.raw, ...added, ...kept]), taken };
 }
+
+// Returns the PNG file with the pixels of another PNG file. All other blocks stay as they are.
+export function replacePixels(png, other) {
+  const [header, ...pixels] = [...chunks(other)].filter(({ type }) => type === "IHDR" || type === "IDAT");
+  const rest = [...chunks(png)].slice(1);
+  const first = rest.findIndex(({ type }) => type === "IDAT");
+  const kept = (part) => part.filter(({ type }) => type !== "IDAT").map(({ raw }) => raw);
+  return Buffer.concat([png.subarray(0, PNG_START), header.raw, ...kept(rest.slice(0, first)), ...pixels.map(({ raw }) => raw), ...kept(rest.slice(first))]);
+}

@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
 import { copyMetadata } from "../lib/metadata.mjs";
+import { applyMask } from "../lib/repair.mjs";
 import { MODEL_ID } from "../lib/model.mjs";
 import { installFile } from "../scripts/setup.mjs";
 
@@ -386,6 +387,132 @@ test("the browser app makes a cutout with no network", { timeout: 300_000 }, asy
     await page.setInputFiles("#file-input", notes);
     await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("failed"));
     assert.deepEqual(outside, [], "the page must not contact other servers");
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+});
+
+test("a repair changes only the alpha, and a removed part leaves the file", async () => {
+  const pixels = Buffer.from([10, 20, 30, 0, 40, 50, 60, 255, 70, 80, 90, 255, 1, 2, 3, 128]);
+  const raw = (data) => sharp(data, { raw: { width: 4, height: 1, channels: 4 } }).png().toBuffer();
+  const { jpeg } = await phonePhotoWithMetadata();
+  const { png } = await copyMetadata(jpeg, await raw(pixels));
+  const alphas = [255, 0, 77, 128];
+  const repaired = await applyMask(png, await raw(Buffer.from(alphas.flatMap((alpha) => [255, 255, 255, alpha]))));
+  assert.deepEqual([...(await sharp(repaired).raw().toBuffer())], [10, 20, 30, 255, 0, 0, 0, 0, 70, 80, 90, 77, 1, 2, 3, 128]);
+  const [before, after] = [await sharp(png).metadata(), await sharp(repaired).metadata()];
+  for (const field of ["exif", "xmp", "comments", "orientation", "width", "height"]) assert.deepEqual(after[field], before[field], field);
+  assert.ok(after.exif && after.xmp && after.comments.length);
+  await assert.rejects(applyMask(png, await sharp(await raw(pixels)).resize(2, 1).png().toBuffer()), /size of the photo/);
+});
+
+test("the edge brush brings parts back, removes parts and takes back a stroke", { timeout: 300_000 }, async () => {
+  await installModel();
+  const { jpeg, ...expected } = await phonePhotoWithMetadata();
+  const input = path.join(tmp, "brush.jpg");
+  await writeFile(input, jpeg);
+  const port = PORT + 2;
+  const output = path.join(tmp, "brush-out");
+  const server = spawn(process.execPath, ["--import", pathToFileURL(blocker).href, path.join(app, "scripts", "serve.mjs")], {
+    env: { ...process.env, PORT: String(port), BGREMOVER_OUTPUT_DIR: output },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  let browser;
+  try {
+    await new Promise((resolve, reject) => {
+      server.stdout.once("data", resolve);
+      server.once("exit", (code) => reject(new Error(`server stopped with code ${code}`)));
+    });
+    const origin = `http://localhost:${port}`;
+    for (const route of ["/photo", "/repair?mask=1"]) {
+      const foreign = await fetch(`${origin}${route}`, { method: "POST", headers: { origin: "https://example.com" }, body: "xx" });
+      assert.equal(foreign.status, 403, "other websites must not use the server");
+    }
+    browser = await chromium.launch();
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    page.setDefaultTimeout(120_000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(origin);
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    assert.ok(await button("Fix edges").isDisabled(), "there is nothing to repair yet");
+    await page.setInputFiles("#file-input", input);
+    await page.waitForFunction(() => !document.querySelector("#fix").disabled);
+    const alphas = () => page.evaluate(() => {
+      const { data } = document.querySelector("#cv").getContext("2d").getImageData(0, 0, 320, 240);
+      return Array.from({ length: 320 * 240 }, (_, i) => data[i * 4 + 3]);
+    });
+    const at = (list, x, y) => list[y * 320 + x];
+    const original = await alphas();
+
+    // Places are in pixels of the photo.
+    const drag = async (from, to) => {
+      const box = await page.locator("#cv").boundingBox();
+      const place = ([x, y]) => [box.x + (x * box.width) / 320, box.y + (y * box.height) / 240];
+      await page.mouse.move(...place(from));
+      await page.mouse.down();
+      await page.mouse.move(...place(to), { steps: 5 });
+      await page.mouse.up();
+    };
+    await button("Fix edges").click();
+    await button("Done").waitFor();
+    assert.ok(await button("Undo").isDisabled());
+    await drag([20, 30], [90, 30]); // "Bring back" is the first brush.
+    const back = await alphas();
+    assert.equal(at(back, 50, 30), 255, "the background is back below the stroke");
+    assert.equal(at(back, 50, 200), at(original, 50, 200), "other parts do not change");
+    await button("Remove").click();
+    await drag([130, 120], [190, 120]);
+    const removed = await alphas();
+    assert.equal(at(removed, 160, 120), 0, "the center of the disc is gone");
+    assert.equal(at(removed, 50, 30), 255);
+
+    await page.keyboard.press("Control+z");
+    assert.deepEqual(await alphas(), back, "undo takes back only the last stroke");
+    await button("Undo").click();
+    assert.deepEqual(await alphas(), original, "undo of all strokes gives the first cutout");
+    assert.ok(await button("Undo").isDisabled());
+
+    // The same places are correct when the photo is enlarged and moved.
+    await page.locator("#zoom").fill("4");
+    await page.evaluate(() => document.querySelector("#stage").scrollTo(0, 0));
+    await button("Bring back").click();
+    await drag([20, 20], [40, 20]);
+    await page.locator("#zoom").fill("1");
+    await button("Remove").click();
+    await drag([130, 120], [190, 120]);
+    const last = await alphas();
+    assert.equal(at(last, 30, 20), 255);
+    assert.equal(at(last, 30, 40), at(original, 30, 40), "a larger zoom gives a finer brush");
+
+    await button("Save").click();
+    await page.waitForFunction(() => document.querySelector("#status").textContent.startsWith("Saved:"));
+    const saved = path.join(output, "brush-no-bg.png");
+    await assertMetadata(await readFile(saved), expected);
+    assert.equal(Math.round((await stat(saved)).mtimeMs), TAKEN);
+    const { data } = await sharp(saved).raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual(Array.from({ length: 320 * 240 }, (_, i) => data[i * 4 + 3]), last, "the file is the same as the screen");
+    assert.ok(data[(120 * 320 + 160) * 4] === 0, "the removed white disc is not in the file");
+    assert.ok(data[(20 * 320 + 30) * 4] < 10, "the black background is back in its own color");
+    const [download] = await Promise.all([page.waitForEvent("download"), button("Download PNG").click()]);
+    assert.deepEqual(await readFile(await download.path()), await readFile(saved));
+
+    // Another photo needs a yes while a repair is not saved.
+    await drag([100, 200], [120, 200]);
+    await button("Done").click();
+    let questions = 0;
+    page.once("dialog", (dialog) => { questions++; return dialog.dismiss(); });
+    await page.setInputFiles("#file-input", photo);
+    assert.equal(questions, 1);
+    assert.ok(await button("Save").isEnabled(), "the repair is still there");
+    page.once("dialog", (dialog) => { questions++; return dialog.accept(); });
+    await page.setInputFiles("#file-input", photo);
+    await page.waitForFunction(() => /^\d+x\d+/.test(document.querySelector("#status").textContent));
+    assert.equal(questions, 2);
+    await button("Fix edges").click();
+    assert.ok(await button("Undo").isDisabled(), "strokes do not go to the next photo");
+    assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
     server.kill();

@@ -45,6 +45,19 @@ Opening `web/index.html` directly from disk (a `file://` URL) does not work. The
 
 **Download PNG** gives the same image, but the browser sets the file date to the time of the download.
 
+**Fix edges**
+
+Use this when hair, a hand or another edge is wrong.
+1. Click **Fix edges** below the cutout.
+2. Paint with **Bring back** to get a removed part back. The removed parts of the photo show weakly behind the cutout.
+3. Paint with **Remove** to erase a part that must go.
+4. **Undo** (or Ctrl+Z) takes back the last stroke. You can take back all strokes.
+5. Click **Save**. **Done** closes the brush and keeps your repairs.
+
+For fine work, use the **Zoom** slider, or turn the mouse wheel while you hold Ctrl. The brush keeps its size on the screen, so a larger zoom gives a finer brush. The wheel and the scroll bars move an enlarged photo.
+
+A repaired cutout keeps the metadata and the date of the photo. Its fully transparent pixels are empty, so a part that you removed is not in the file. The brush is not available with a filled background (`bg`).
+
 **With a job**
 
 Select a job in the [launcher](../launcher/README.md) and open BGremover there. Select a photo in the list. **Save** then puts the cutout in the `edited` folder of the job and adds it to the job as a new photo.
@@ -104,4 +117,4 @@ The browser app and the CLI do not download code or model files. Only `npm ci` a
 npm test
 ```
 
-`tests/save.test.mjs` checks the file dates. The other tests block the network, then make a cutout with the CLI and with the browser app. They use a stub model. To use the installed model, set `BGREMOVER_REAL_MODEL=1`. The browser test needs [Playwright](https://playwright.dev) on `NODE_PATH`.
+`tests/save.test.mjs` checks the file dates. The other tests block the network, then make a cutout with the CLI and with the browser app. One test paints with the edge brush. They use a stub model. To use the installed model, set `BGREMOVER_REAL_MODEL=1`. The browser test needs [Playwright](https://playwright.dev) on `NODE_PATH`.
