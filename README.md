@@ -1,6 +1,6 @@
 # Private Media Tools
 
-Media tools that run on your own computer. Your photos and videos are not uploaded.
+Tools for editing self-made adult content on your computer that are 100% local and do not use cloud services or any cloud AI services. No data leaves your machine. 
 
 ## Start
 
