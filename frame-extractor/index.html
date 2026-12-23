@@ -162,19 +162,37 @@ summary:hover { color: var(--ui-link-hover); }
     .row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-4); }
     .field { flex: 1 1 190px; }
     #videoMeta { margin-bottom: var(--space-4); }
+    #picker { margin-top: var(--space-4); border-top: 1px solid var(--ui-border); padding-top: var(--space-2); }
+    #picker .row { align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
+    #picker select { width: auto; }
+    #picker label { margin: 0; }
+    #preview { overflow: auto; margin-top: var(--space-3); text-align: center; background: var(--ui-surface-inset); border-radius: var(--radius-sm); }
+    #preview canvas { display: block; margin: 0 auto; max-width: 100%; max-height: 50vh; }
+    #preview.actual { max-height: 50vh; }
+    #preview.actual canvas { max-width: none; max-height: none; }
+    #frameSlider { display: block; width: 100%; height: 28px; margin: var(--space-3) 0 0; appearance: none; background: transparent; cursor: pointer; }
+    #frameSlider::-webkit-slider-runnable-track { height: 6px; background: var(--ui-control-border); border-radius: 9999px; }
+    #frameSlider::-moz-range-track { height: 6px; background: var(--ui-control-border); border-radius: 9999px; }
+    #frameSlider::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -7px; background: var(--ui-primary); border-radius: 50%; }
+    #frameSlider::-moz-range-thumb { width: 20px; height: 20px; background: var(--ui-primary); border: 0; border-radius: 50%; }
+    #frameSlider:disabled::-webkit-slider-thumb { background: var(--ui-disabled-text); }
+    #frameSlider:disabled::-moz-range-thumb { background: var(--ui-disabled-text); }
+    #frameInfo { min-height: 1.5em; margin-top: var(--space-2); font-variant-numeric: tabular-nums; }
     #progress { margin-top: var(--space-4); }
     #status { min-height: 1.5em; margin-top: var(--space-3); color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
     #results { position: sticky; top: 0; z-index: 10; padding: var(--space-3) var(--space-4); background: var(--ui-surface-raised); }
     #results .row { align-items: center; gap: var(--space-3); }
+    #results label { margin: 0; }
+    #results select { width: auto; }
     #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: var(--space-4); margin-top: var(--space-4); }
     .card { position: relative; display: flex; flex-direction: column; overflow: hidden; cursor: pointer; scroll-margin-top: 110px;
       background: var(--ui-surface); border: 2px solid var(--ui-border); border-radius: var(--radius-md); }
     .card.selected { background: var(--ui-selected-bg); border-color: var(--ui-primary); }
-    .card img { display: block; width: 100%; height: auto; transition: opacity var(--motion-fast) ease-out; }
-    .card:not(.selected) img { opacity: .55; }
+    .card img { display: block; width: 100%; height: auto; }
     .card .pick { position: absolute; z-index: 1; top: var(--space-2); left: var(--space-2); width: 24px; height: 24px; margin: 0; cursor: pointer; }
     .card .cap { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: var(--space-2); padding: var(--space-3); font-size: 0.875rem; }
     .card .cap span { overflow-wrap: anywhere; }
+    .card .cap p { margin: 0; color: var(--ui-text-muted); }
     #appFooter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-8); padding-top: var(--space-4); border-top: 1px solid var(--ui-border); }
     #buildStamp { width: 100%; }
     @media (min-width: 640px) { main { padding-inline: var(--space-6); } }
@@ -229,6 +247,30 @@ summary:hover { color: var(--ui-link-hover); }
           <button id="extractBtn" class="primary">Extract frames</button>
         </div>
       </div>
+      <details id="picker">
+        <summary>Pick the best frame</summary>
+        <div id="preview" class="hidden" tabindex="0" role="group" aria-label="The frame"><canvas id="previewCanvas" role="img" aria-label="The frame"></canvas></div>
+        <input id="frameSlider" type="range" min="0" max="0" value="0" step="1" aria-label="Frame" disabled />
+        <p id="frameInfo" role="status"></p>
+        <div class="row">
+          <button id="backSecondBtn" type="button" disabled>− 1 second</button>
+          <button id="backFrameBtn" type="button" disabled>− 1 frame</button>
+          <button id="nextFrameBtn" type="button" disabled>+ 1 frame</button>
+          <button id="nextSecondBtn" type="button" disabled>+ 1 second</button>
+          <button id="actualBtn" type="button" aria-pressed="false" disabled>Actual size</button>
+          <button id="addFrameBtn" class="primary" type="button" disabled>Add this frame</button>
+        </div>
+        <div class="row">
+          <label for="findRange">Look for sharp frames in</label>
+          <select id="findRange">
+            <option value="1">1 second around this frame</option>
+            <option value="5">5 seconds around this frame</option>
+            <option value="Infinity">the whole video</option>
+          </select>
+          <button id="findBtn" type="button" disabled>Find the sharpest frames</button>
+        </div>
+        <p class="meta">The sharpest frame is not always the best one. Look at the faces and the eyes, then choose.</p>
+      </details>
       <progress id="progress" value="0" max="1" aria-label="Frames captured" hidden></progress>
       <div id="status" role="status"></div>
     </section>
@@ -240,6 +282,11 @@ summary:hover { color: var(--ui-link-hover); }
         <button id="saveFolderBtn" type="button">Save selected to a folder</button>
         <button id="downloadSelBtn" class="primary" type="button">Download selected</button>
         <button id="downloadZipBtn" type="button">Download all as ZIP</button>
+        <label for="sort">Order</label>
+        <select id="sort">
+          <option value="time">Time in the video</option>
+          <option value="sharp">Sharpest first</option>
+        </select>
         <span id="resultsInfo" class="meta"></span>
       </div>
     </section>
@@ -480,6 +527,49 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         first += n;
       }
       return null;
+    }
+
+    // --- the exact times of the pictures -------------------------------------
+    // In seconds, in the order of the movie. Returns null if the file has no index that this can read.
+    async function frameTimes(file) {
+      const entry = (await topLevel(file)).find((b) => b.type === "moov");
+      const moov = entry && find(new Uint8Array(await file.slice(entry.at, entry.at + entry.size).arrayBuffer()), "moov");
+      if (!moov || find(moov, "mvex")) return null;   // the index of a fragmented movie is in many parts
+      const trak = boxes(moov).filter((b) => b.type === "trak").map((b) => b.body).find((body) => {
+        const hdlr = find(body, "mdia", "hdlr");
+        return hdlr && latin(hdlr.subarray(8, 12)) === "vide";
+      });
+      if (!trak) return null;
+      const dv = (...path) => { const b = find(trak, ...path); return b && view(b); };
+      const mvhd = view(find(moov, "mvhd")), mdhd = dv("mdia", "mdhd"), elst = dv("edts", "elst");
+      const stts = dv("mdia", "minf", "stbl", "stts"), ctts = dv("mdia", "minf", "stbl", "ctts");
+      if (!mdhd || !stts) return null;
+      const movieScale = mvhd.getUint32(mvhd.getUint8(0) ? 20 : 12), scale = mdhd.getUint32(mdhd.getUint8(0) ? 20 : 12);
+      const samples = [];
+      for (let i = 0, clock = 0; i < stts.getUint32(4); i++)
+        for (let n = stts.getUint32(8 + i * 8), delta = stts.getUint32(12 + i * 8); n > 0; n--, clock += delta) samples.push(clock);
+      for (let i = 0, at = 0; ctts && i < ctts.getUint32(4); i++)   // decode order to display order
+        for (let n = ctts.getUint32(8 + i * 8), offset = ctts.getInt32(12 + i * 8); n > 0 && at < samples.length; n--) samples[at++] += offset;
+
+      // The edit list tells which part of the pictures plays, and when it starts.
+      const edits = [], wide = elst && elst.getUint8(0) === 1;
+      for (let i = 0, at = 8; elst && i < elst.getUint32(4); i++, at += wide ? 20 : 12) {
+        const from = wide ? Number(elst.getBigInt64(at + 8)) : elst.getInt32(at + 4);
+        if (from >= 0 && elst.getUint32(at + (wide ? 16 : 8)) !== 0x10000) return null;   // not at normal speed
+        edits.push({ from, length: (wide ? Number(elst.getBigUint64(at)) : elst.getUint32(at)) / movieScale });
+      }
+      if (!edits.length) edits.push({ from: 0, length: 0 });
+      const times = new Set();
+      let start = 0;
+      for (const { from, length } of edits) {   // "from" is -1 for a gap. A length of 0 has no end.
+        if (from >= 0) for (const t of samples) if (t >= from && (!length || t - from < length * scale)) times.add(start + (t - from) / scale);
+        start += length;
+      }
+      if (!times.size) return null;
+      // A cut can be between two frames. Browsers then move the first frame to the start of the video.
+      const list = [...times].sort((a, b) => a - b), gap = edits.reduce((sum, e) => sum + (e.from < 0 ? e.length : 0), 0);
+      const late = elst ? Math.max(0, list[0] - gap) : 0;
+      return list.map((t) => t - late);
     }
 
     // --- read ---------------------------------------------------------------
@@ -837,7 +927,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     // The moment of a frame in ms, or null if the movie has no capture date.
     const takenAt = (movie, time) => (movie && movie.captured && Date.parse(dateAt(movie.captured, time).iso)) || null;
 
-    return { readMovie, readProbe, embed, takenAt };
+    return { readMovie, readProbe, embed, takenAt, frameTimes };
   })();
   </script>
   <script>
@@ -855,7 +945,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     const jobMovie = $("jobMovie"), jobLabel = $("jobLabel"), saveJobBtn = $("saveJobBtn"), saveFolderBtn = $("saveFolderBtn");
 
-    const BUILD = "v1.0 · 2026-12-22 · frames keep all metadata of the movie and have their own date";
+    const picker = $("picker"), preview = $("preview"), previewCanvas = $("previewCanvas"), frameSlider = $("frameSlider"),
+          frameInfo = $("frameInfo"), actualBtn = $("actualBtn"), addFrameBtn = $("addFrameBtn"),
+          findRange = $("findRange"), findBtn = $("findBtn"), sortEl = $("sort");
+
+    const BUILD = "v1.1 · 2026-12-23 · step to an exact frame and see the sharpest frames first";
     if (buildStamp) buildStamp.textContent = "Build: " + BUILD;
 
     const video = document.createElement("video");
@@ -863,13 +957,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     let currentURL = null;
     let currentFile = null;   // the original File, kept for diagnostics / transcoding
+    let played = null;        // what the <video> plays: the original file or a converted copy
     let folderOut = null;     // { file, dir }: the new folder "frameextractor" for the movie that is open
     let loaded = false;
     let running = false;
     let run = { cancelled: true };   // the current extraction; each one has its own object
     let triedTranscode = false;   // guards against re-transcoding the same file
     let unsaved = false;          // the page has frames that the user did not save
-    let extractedFrames = [];     // [{ name, blob, url, checkbox, card }] from the last run
+    let extractedFrames = [];     // [{ name, blob, url, time, score, picked, checkbox, card }]
 
     function setStatus(msg) { status.textContent = msg; }
     // Visible message area that works even before the controls panel is shown
@@ -890,7 +985,18 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     // Point the hidden <video> at a (fresh) blob URL. Assigning a new src
     // restarts decoding; switching sources does not itself fire 'error'.
-    function playSrc(url) { stopRun(); video.src = url; }
+    function playSrc(blob) {
+      stopRun();
+      queue = Promise.resolve();   // work on the old video must not hold the new one
+      closePicker();
+      if (currentURL) URL.revokeObjectURL(currentURL);
+      played = blob;
+      video.src = currentURL = URL.createObjectURL(blob);   // <-- local only, no upload
+    }
+
+    // There is one <video>, so only one task at a time can move it.
+    let queue = Promise.resolve();
+    function inOrder(task) { const result = queue.then(task); queue = result.catch(() => {}); return result; }
 
     // Stop an in-flight extraction, also while it waits for a slow seek or the decoder.
     let abortSeek = null;
@@ -900,9 +1006,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (!file) return;
       if (!looksLikeVideo(file)) { notify("Not a video file: " + (file.type || file.name || "unknown"), true); return; }
       stopRun();
-      running = false; extractBtn.textContent = "Extract frames"; progress.hidden = true;
-      if (currentURL) URL.revokeObjectURL(currentURL);
-      currentURL = URL.createObjectURL(file);   // <-- local only, no upload
+      setRunning(null);
       currentFile = file;
       folderOut = null;
       triedTranscode = false;
@@ -912,7 +1016,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       controls.classList.add("hidden");
       dropzone.classList.remove("hidden");
       clearFrames();
-      playSrc(currentURL);   // try the browser's native decoder first
+      playSrc(file);   // try the browser's native decoder first
     }
 
     function onVideoReady() {
@@ -922,6 +1026,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       dropzone.classList.add("hidden");
       updateMeta();
       setStatus("Ready.");
+      if (picker.open) openPicker();
     }
 
     video.addEventListener("loadedmetadata", () => {
@@ -1180,9 +1285,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         notify("Transcoding with the universal decoder… (large or long videos can take a while)");
         const blob = await transcodeToMp4(file);
         if (!blob || file !== currentFile) return;
-        if (currentURL) URL.revokeObjectURL(currentURL);
-        currentURL = URL.createObjectURL(blob);
-        playSrc(currentURL);   // success -> loadedmetadata reveals the controls
+        setRunning(null);
+        playSrc(blob);   // success -> loadedmetadata reveals the controls
       } catch (e) {
         notify("Universal decoder failed: " + (e && e.message ? e.message : e), true);
       }
@@ -1386,18 +1490,154 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       });
     }
 
-    async function captureFrameAt(t, mime, quality) {
+    // Puts the picture that the <video> shows now on the canvas, at the original resolution.
+    function drawFrame() {
       if (!video.videoWidth || !video.videoHeight) throw new Error("Video has no decodable dimensions");
-      await seekTo(t);
       if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-        canvas.width = video.videoWidth;     // original resolution
+        canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    }
+
+    async function encodeFrame(mime, quality) {
       const blob = await new Promise((res) =>
         canvas.toBlob(res, mime, mime === "image/png" ? undefined : quality));
       if (!blob) throw new Error("Frame encoding failed (toBlob returned null)");
       return blob;
+    }
+
+    // --- sharpness ---
+    // The variance of the Laplacian: how much each point differs from its neighbors. Motion and wrong focus make
+    // it lower. The picture is made smaller first, so that camera noise does not count as detail. The number only
+    // has a meaning next to the number of a similar picture.
+    const small = document.createElement("canvas"), smallCtx = small.getContext("2d", { willReadFrequently: true });
+    function sharpness() {
+      const scale = Math.min(1, 1280 / Math.max(canvas.width, canvas.height));
+      const w = small.width = Math.max(3, Math.round(canvas.width * scale)), h = small.height = Math.max(3, Math.round(canvas.height * scale));
+      smallCtx.imageSmoothingQuality = "high";
+      smallCtx.drawImage(canvas, 0, 0, w, h);
+      const { data } = smallCtx.getImageData(0, 0, w, h), gray = new Float32Array(w * h);
+      for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+      let sum = 0, squares = 0;
+      for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+        const v = gray[i - 1] + gray[i + 1] + gray[i - w] + gray[i + w] - 4 * gray[i];
+        sum += v; squares += v * v;
+      }
+      const n = (w - 2) * (h - 2);
+      return squares / n - (sum / n) ** 2;
+    }
+
+    // --- exact frames ---
+    let movie = null;   // the open picker: { times, wanted, shown, task, ready }
+
+    async function readTimes(blob) {
+      const times = await FrameMetadata.frameTimes(blob).catch(() => null);
+      if (times) return times;
+      await ensureDecoder();   // other containers, for example WebM
+      const list = await runDecoder(blob, {
+        command: "ffprobe", outName: "times.csv", type: "text/csv",
+        args: ["-i", "/in/input" + extOf(blob.name), "-select_streams", "V:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", "-o"]
+      });
+      const rows = list ? (await list.text()).trim().split(/\s+/).map((row) => row.split(",")) : [];
+      const seconds = rows.filter(([time, flags]) => time && isFinite(time) && !/D/.test(flags)).map(([time]) => Number(time));
+      if (!seconds.length) throw new Error("the video has no list of frames");
+      return [...new Set(seconds)].sort((a, b) => a - b);
+    }
+
+    // The last frame that starts at this time or before it.
+    function frameAt(times, time) {
+      let low = 0, high = times.length - 1;
+      while (low < high) { const mid = Math.ceil((low + high) / 2); if (times[mid] <= time + 0.0005) low = mid; else high = mid - 1; }
+      return low;
+    }
+
+    // Goes to the middle of a frame, away from rounding. Returns the number of the frame that the browser shows.
+    async function seekFrame(times, index) {
+      const from = times[index], to = index + 1 < times.length ? times[index + 1] : isFinite(video.duration) ? Math.max(from, video.duration) : from;
+      let real = null, id = 0;
+      const watch = (now, frame) => { real = frame.mediaTime; id = video.requestVideoFrameCallback(watch); };
+      if (video.requestVideoFrameCallback) id = video.requestVideoFrameCallback(watch);
+      try { await seekTo((from + to) / 2); }
+      finally { if (id) video.cancelVideoFrameCallback(id); }
+      return real === null ? index : frameAt(times, real);
+    }
+
+    function closePicker() {
+      movie = null;
+      preview.classList.add("hidden"); frameInfo.textContent = "";
+      setPicker();
+    }
+    function setPicker() {
+      for (const el of picker.querySelectorAll("button, input")) if (el !== findBtn || !running) el.disabled = running || !(movie && movie.times);
+    }
+
+    function openPicker() {
+      if (!loaded) return Promise.resolve();
+      if (movie) return movie.ready;
+      const mine = movie = { times: null, wanted: 0, shown: -1, task: null }, blob = played;
+      frameInfo.textContent = "Reading the times of the frames…";
+      return mine.ready = inOrder(() => readTimes(blob)).then((times) => {
+        if (mine !== movie) return;
+        mine.times = times;
+        frameSlider.max = times.length - 1; frameSlider.value = 0;
+        setPicker();
+        showFrame(0);
+      }).catch((e) => {
+        if (mine !== movie) return;
+        movie = null;   // open the panel again to try again
+        frameInfo.textContent = "Exact frames are not available for this video: " + ((e && e.message) || e);
+      });
+    }
+    picker.addEventListener("toggle", () => { if (picker.open) openPicker(); });
+
+    function frameLabel(times, index) { return `Frame ${index + 1} of ${times.length} · ${times[index].toFixed(3)} s`; }
+
+    // A fast move of the slider asks for many frames. Only the last one matters.
+    function showFrame(index) {
+      const mine = movie;
+      if (!mine || !mine.times || running) return;
+      mine.wanted = Math.max(0, Math.min(mine.times.length - 1, index));
+      frameSlider.value = mine.wanted;
+      if (mine.task) return;
+      mine.task = inOrder(async () => {
+        for (let done = -1; mine === movie && !running && done !== mine.wanted;) {
+          done = mine.wanted;
+          const shown = await seekFrame(mine.times, done);
+          if (mine !== movie) return;
+          drawFrame();
+          previewCanvas.width = canvas.width; previewCanvas.height = canvas.height;
+          previewCanvas.getContext("2d").drawImage(canvas, 0, 0);
+          preview.classList.remove("hidden");
+          mine.shown = shown;
+          frameInfo.textContent = frameLabel(mine.times, shown);
+          frameSlider.setAttribute("aria-valuetext", frameInfo.textContent);
+        }
+      }).catch((e) => { if (mine === movie) frameInfo.textContent = "Error: " + e.message; }).finally(() => { mine.task = null; });
+    }
+    frameSlider.addEventListener("input", () => showFrame(Number(frameSlider.value)));
+    const bySeconds = (seconds) => {
+      if (!movie || !movie.times) return;
+      const next = frameAt(movie.times, movie.times[movie.wanted] + seconds);
+      showFrame(next === movie.wanted ? next + Math.sign(seconds) : next);   // a frame can last longer than a second
+    };
+    $("backSecondBtn").addEventListener("click", () => bySeconds(-1));
+    $("nextSecondBtn").addEventListener("click", () => bySeconds(1));
+    $("backFrameBtn").addEventListener("click", () => movie && showFrame(movie.wanted - 1));
+    $("nextFrameBtn").addEventListener("click", () => movie && showFrame(movie.wanted + 1));
+    actualBtn.addEventListener("click", () => {
+      const actual = preview.classList.toggle("actual");
+      actualBtn.setAttribute("aria-pressed", actual);
+      if (actual) preview.scrollTo((preview.scrollWidth - preview.clientWidth) / 2, (preview.scrollHeight - preview.clientHeight) / 2);
+    });
+
+    async function viewFrame(frame) {
+      if (running) return;
+      picker.open = true;
+      await openPicker();
+      if (!movie || !movie.times) return;
+      showFrame(frameAt(movie.times, frame.time));
+      picker.scrollIntoView({ block: "start" });
     }
 
     // --- frame planning + extraction loop ---
@@ -1421,56 +1661,85 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return base ? base + "_" : "";
     }
 
+    function imageType() {
+      const mime = formatEl.value;
+      return { mime, quality: parseFloat(qualityEl.value), ext: mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg" };
+    }
+
+    // The metadata of the movie for its frames. A movie that was read is not read again.
+    let lastMeta = null;
+    async function metadataFor(source) {
+      // Never lose metadata without a message. Show it at once, because a later error can stop the run.
+      const warn = (problem) => {
+        if (problem && source === currentFile) notify("Some or all frames do not have all metadata of the movie: " + problem, true);
+      };
+      if (!lastMeta || lastMeta.source !== source) {
+        const meta = { source, warn, movie: null };
+        setStatus("Reading the metadata of the movie…");
+        try { meta.movie = await readMetadata(source); }
+        catch (e) { warn((e && e.message) || String(e)); }
+        if (!meta.movie) return meta;
+        lastMeta = meta;
+      }
+      warn(lastMeta.movie.problem);
+      return lastMeta;
+    }
+
+    // Goes to a frame with seek(), which returns its time, and makes the image file. Returns null if the run was cancelled.
+    async function takeFrame(run, { source, movie, warn }, seek, nameFor, picked) {
+      const { mime, quality, ext } = imageType();
+      if (run.cancelled) return null;
+      let time, blob;
+      try { time = await seek(); drawFrame(); blob = await encodeFrame(mime, quality); }
+      catch (e) { if (run.cancelled) return null; throw e; }
+      // check again after each wait: another movie can be loaded, and this run must not touch the page
+      if (run.cancelled) return null;
+      const score = sharpness();
+      if (movie) {
+        try { blob = await FrameMetadata.embed(blob, movie, source, time, canvas.width, canvas.height); warn(movie.problem); }
+        catch (e) { warn((e && e.message) || String(e)); }
+      }
+      if (run.cancelled) return null;
+      const date = FrameMetadata.takenAt(movie, time) || source.lastModified + time * 1000;
+      return { name: `${framePrefix()}frame_${nameFor(time)}s.${ext}`, blob, date, time, score, picked, url: URL.createObjectURL(blob), checkbox: null };
+    }
+
+    function addFrame(frame, selected) {
+      const card = renderFrameCard(frame, selected);   // thumbnail + checkbox + per-frame Download
+      extractedFrames.push(frame); unsaved = true;
+      return card;
+    }
+
+    // Each task returns its last message, or nothing if it was cancelled.
     async function extractAll(run) {
-      const times = planTimestamps();
-      const mime = formatEl.value, quality = parseFloat(qualityEl.value);
-      const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+      const times = planTimestamps(), { mime } = imageType();
       const width = String(times.length).length;
-      const prefix = framePrefix();
-      const frames = [];
 
       if (times.length > 500) {
         const ok = confirm(
           `This will capture ${times.length} frames at full resolution and hold them in memory. ` +
           `On long videos this can crash the tab. Continue?\n\n` +
           `Tip: increase the interval, lower "Max frames", or use JPEG to reduce memory.`);
-        if (!ok) { setStatus("Cancelled."); progress.hidden = true; return []; }
+        if (!ok) { setStatus("Cancelled."); return; }
       }
       if (mime === "image/png" && video.videoWidth * video.videoHeight > 1920 * 1080 && times.length > 100) {
         setStatus("Tip: PNG at this resolution/count uses a lot of memory — JPEG is recommended.");
       }
 
-      clearFrames();
+      clearFrames((f) => f.picked && f.checkbox.checked);   // frames that the user picked one by one stay
       clearNotice();
       progress.hidden = false; progress.value = 0; progress.max = times.length;
 
-      const source = currentFile;
-      let movie = null;
-      // Never lose metadata without a message. Show it at once, because a later error can stop the run.
-      const warn = (problem) => {
-        if (problem && source === currentFile) notify("Some or all frames do not have all metadata of the movie: " + problem, true);
-      };
-      setStatus("Reading the metadata of the movie…");
-      try { movie = await readMetadata(source); warn(movie && movie.problem); }
-      catch (e) { warn((e && e.message) || String(e)); }
+      const source = currentFile, meta = await metadataFor(source);
       for (let i = 0; i < times.length; i++) {
-        // check before the seek and again after it, because both waits can be cancelled
-        let blob = run.cancelled ? null : await captureFrameAt(times[i], mime, quality)
-          .catch((e) => { if (!run.cancelled) throw e; });
-        if (movie && !run.cancelled) {
-          try { blob = await FrameMetadata.embed(blob, movie, source, times[i], canvas.width, canvas.height); warn(movie.problem); }
-          catch (e) { warn((e && e.message) || String(e)); }
-        }
-        if (source !== currentFile) return [];   // another movie is loaded: this run must not touch the page
-        if (run.cancelled) { setStatus(`Cancelled at ${i} / ${times.length}`); break; }
-        const name = `${prefix}frame_${pad(i + 1, width)}_${times[i].toFixed(2)}s.${ext}`;
-        const date = FrameMetadata.takenAt(movie, times[i]) || source.lastModified + times[i] * 1000;
-        const frame = { name, blob, date, time: times[i], url: URL.createObjectURL(blob), checkbox: null };
+        const frame = await takeFrame(run, meta, async () => { await seekTo(times[i]); return times[i]; },
+          (time) => `${pad(i + 1, width)}_${time.toFixed(2)}`, false);
+        if (source !== currentFile) return;
+        if (!frame) { setStatus(`Cancelled at ${i} / ${times.length}`); return; }
         // follow new frames only while the latest frame is on screen,
         // so scrolling up to look at earlier frames is not interrupted
         const follow = i === 0 || lastCardVisible();
-        const card = renderFrameCard(frame);   // thumbnail + checkbox + per-frame Download
-        extractedFrames.push(frame); unsaved = true;
+        const card = addFrame(frame, true);
         if (follow) card.scrollIntoView({ block: "end" });
 
         progress.value = i + 1;
@@ -1478,7 +1747,59 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         // yield so the UI can paint (frames appear live as they're captured)
         await new Promise((r) => setTimeout(r, 0));
       }
-      return extractedFrames;
+      return `Done. ${extractedFrames.length} frames ready — download individually, or use the buttons above.`;
+    }
+
+    // --- pick one frame, or find the sharpest ones ---
+    const exactName = (times) => (time) => `${pad(frameAt(times, time) + 1, String(times.length).length)}_${time.toFixed(3)}`;
+    const seekExact = (times, index) => async () => times[await seekFrame(times, index)];
+
+    async function addShown(run) {
+      const { times, shown } = movie, source = currentFile, meta = await metadataFor(source);
+      const frame = await takeFrame(run, meta, seekExact(times, shown), exactName(times), true);
+      if (!frame) return;
+      const known = extractedFrames.find((f) => f.name === frame.name);
+      if (known) {
+        URL.revokeObjectURL(frame.url);
+        known.picked = known.checkbox.checked = true; syncCard(known);
+        return "This frame is in the list. It is selected.";
+      }
+      addFrame(frame, true);
+      return "Added " + frame.name;
+    }
+
+    const MOST_CHECKED = 300, MOST_SHOWN = 24;
+    async function findSharpest(run) {
+      const { times, shown } = movie, source = currentFile, half = Number(findRange.value) / 2;
+      const near = times.map((_, i) => i).filter((i) => Math.abs(times[i] - times[shown]) <= half + 0.0005);
+      const step = Math.max(1, near.length / MOST_CHECKED);   // a long part: frames at equal distances
+      const checked = Array.from({ length: Math.min(near.length, MOST_CHECKED) }, (_, i) => near[Math.floor(i * step)]);
+
+      clearFrames((f) => f.checkbox.checked);   // selected frames stay
+      clearNotice();
+      progress.hidden = false; progress.value = 0; progress.max = checked.length;
+      const scores = [];
+      for (const index of checked) {
+        try { await seekFrame(times, index); } catch (e) { if (!run.cancelled) throw e; }
+        if (source !== currentFile) return;
+        if (run.cancelled) { setStatus(`Cancelled at ${scores.length} / ${checked.length}`); return; }
+        drawFrame();
+        scores.push({ index, score: sharpness() });
+        progress.value = scores.length;
+        setStatus(`Checked ${scores.length} / ${checked.length}`);
+      }
+      scores.sort((a, b) => b.score - a.score);
+      const best = scores.slice(0, MOST_SHOWN), meta = await metadataFor(source);
+      for (const [i, { index }] of best.entries()) {
+        const frame = await takeFrame(run, meta, seekExact(times, index), exactName(times), true);
+        if (source !== currentFile) return;
+        if (!frame) { setStatus("Cancelled."); return; }
+        if (extractedFrames.some((f) => f.name === frame.name)) URL.revokeObjectURL(frame.url);
+        else addFrame(frame, false);
+        setStatus(`Making the images: ${i + 1} / ${best.length}`);
+      }
+      sortEl.value = "sharp";
+      return `Done. Checked ${checked.length} of ${near.length} frames. The ${best.length} sharpest are below. Select the ones that you want.`;
     }
 
     function lastCardVisible() {
@@ -1490,12 +1811,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     // Build one thumbnail card with a select checkbox and its own download button.
     // Clicking anywhere on the card (except the buttons) toggles its selection.
-    function renderFrameCard(frame) {
+    function renderFrameCard(frame, selected) {
       const card = document.createElement("div");
-      card.className = "card selected";
+      card.className = selected ? "card selected" : "card";
 
       const pick = document.createElement("input");
-      pick.type = "checkbox"; pick.className = "pick"; pick.checked = true;
+      pick.type = "checkbox"; pick.className = "pick"; pick.checked = selected;
       pick.setAttribute("aria-label", "Select " + frame.name);
       pick.addEventListener("change", () => { syncCard(frame); updateResultsInfo(); });
       frame.checkbox = pick;
@@ -1522,7 +1843,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         downloadBlob(frame.blob, frame.name);
         setStatus("Downloaded " + frame.name);
       });
-      cap.appendChild(label); cap.appendChild(dl);
+      const detail = document.createElement("p");
+      frame.detail = detail;
+      const large = document.createElement("button");
+      large.type = "button"; large.textContent = "View large";
+      large.addEventListener("click", () => viewFrame(frame));
+      cap.append(label, detail, large, dl);
 
       card.appendChild(pick); card.appendChild(img); card.appendChild(cap);
       grid.appendChild(card);
@@ -1533,12 +1859,22 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (frame.card) frame.card.classList.toggle("selected", frame.checkbox.checked);
     }
 
-    function clearFrames() {
-      for (const f of extractedFrames) if (f.url) URL.revokeObjectURL(f.url);
-      extractedFrames = []; unsaved = false;
-      grid.innerHTML = "";
+    function clearFrames(keep = () => false) {
+      const kept = extractedFrames.filter(keep);
+      for (const f of extractedFrames) if (!kept.includes(f)) { URL.revokeObjectURL(f.url); f.card.remove(); }
+      extractedFrames = kept;
+      if (!kept.length) unsaved = false;
       results.classList.add("hidden");
     }
+
+    // Puts the cards in the chosen order. The sharpness is relative to the sharpest frame in the list.
+    function arrangeFrames() {
+      const best = Math.max(...extractedFrames.map((f) => f.score), 1e-9);
+      const order = [...extractedFrames].sort(sortEl.value === "sharp" ? (a, b) => b.score - a.score : (a, b) => a.time - b.time);
+      for (const f of order) f.detail.textContent = `${f.time.toFixed(3)} s · sharpness ${Math.round(100 * f.score / best)}%`;
+      grid.append(...order.map((f) => f.card));
+    }
+    sortEl.addEventListener("change", arrangeFrames);
 
     function selectedFrames() { return extractedFrames.filter((f) => f.checkbox && f.checkbox.checked); }
 
@@ -1594,34 +1930,46 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       updateResultsInfo();
     });
 
-    extractBtn.addEventListener("click", async () => {
+    // One run at a time. Its button becomes "Cancel".
+    function setRunning(button) {
+      running = !!button;
+      for (const [b, text] of [[extractBtn, "Extract frames"], [findBtn, "Find the sharpest frames"]]) {
+        b.textContent = b === button ? "Cancel" : text;
+        b.disabled = running && b !== button;
+      }
+      if (!running) progress.hidden = true;
+      setPicker();
+    }
+
+    async function startRun(button, task) {
       if (!loaded) return;
       if (running) { stopRun(); return; }
       const current = run = { cancelled: false };
-      running = true; extractBtn.textContent = "Cancel";
-      results.classList.add("hidden");
-      try {
-        const frames = await extractAll(current);
-        if (frames.length) {
-          results.classList.remove("hidden");
-          updateResultsInfo();
-          setStatus(`Done. ${frames.length} frames ready — download individually, or use the buttons above.`);
-        }
-      } catch (err) {
-        if (current !== run) return;
-        setStatus("Error: " + err.message);
-        // keep the frames that were captured before the error available
-        if (extractedFrames.length) { results.classList.remove("hidden"); updateResultsInfo(); }
-      } finally {
-        if (current === run) {
-          running = false; extractBtn.textContent = "Extract frames"; progress.hidden = true;
-        }
-      }
-    });
+      setRunning(button);
+      if (button !== addFrameBtn) results.classList.add("hidden");
+      let message, err;
+      try { message = await inOrder(() => task(current)); }
+      catch (e) { err = e; message = "Error: " + e.message; }
+      if (current !== run || !running) return;   // another file is open
+      setRunning(null);
+      if (message) setStatus(message);
+      // frames that were captured before an error or a cancel stay available
+      if (extractedFrames.length) { arrangeFrames(); results.classList.remove("hidden"); updateResultsInfo(); }
+      if (button === findBtn && message && !err) results.scrollIntoView({ block: "start" });
+      if (button === addFrameBtn && document.activeElement === document.body) addFrameBtn.focus();   // a disabled button loses the focus
+    }
+    extractBtn.addEventListener("click", () => startRun(extractBtn, extractAll));
+    async function startPicked(button, task) {
+      const mine = movie;
+      if (mine && mine.task) await mine.task;   // use the frame that the slider points to
+      if (mine && mine === movie && mine.shown >= 0) startRun(button, task);
+    }
+    findBtn.addEventListener("click", () => startPicked(findBtn, findSharpest));
+    addFrameBtn.addEventListener("click", () => startPicked(addFrameBtn, addShown));
 
     window.addEventListener("beforeunload", (e) => { if (running || savingJob || unsaved) e.preventDefault(); });
 
-    window.__fe = { video, get url(){ return currentURL; }, get loaded(){ return loaded; }, setStatus, captureFrameAt, planTimestamps };
+    window.__fe = { video, get url(){ return currentURL; }, get loaded(){ return loaded; }, setStatus, planTimestamps };
   })();
   </script>
 </body>
