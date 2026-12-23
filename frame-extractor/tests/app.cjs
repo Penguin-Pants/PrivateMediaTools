@@ -15,9 +15,18 @@ const PAGE = pathToFileURL(path.join(__dirname, "..", "index.html")).href;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "frame-extractor-"));
 const ffmpeg = (...args) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
 
-const exiftool = (...args) => process.env.EXIFTOOL
-  ? execFileSync("perl", [process.env.EXIFTOOL, ...args], { maxBuffer: 1 << 28 })
-  : execFileSync("exiftool", args, { maxBuffer: 1 << 28 });
+// ExifTool reads its arguments from stdin, because Windows changes "é" and "ï" on the command line.
+const exiftool = (...args) => {
+  const options = ["-charset", "filename=utf8", "-@", "-"], io = { input: args.join("\n") + "\n", maxBuffer: 1 << 28 };
+  return process.env.EXIFTOOL
+    ? execFileSync("perl", [process.env.EXIFTOOL, ...options], io)
+    : execFileSync("exiftool", options, io);
+};
+
+// Windows has no unzip, but its own tar reads ZIP files. The tar of Git Bash does not.
+const unzip = (folder, name) => process.platform === "win32"
+  ? execFileSync(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-xf", name], { cwd: folder })
+  : execFileSync("unzip", ["-q", name], { cwd: folder });
 
 // Each frame shows its own number as black and white columns, so a test can
 // read which frame was saved. All frames depend on the first, so seeks are slow.
@@ -76,12 +85,18 @@ async function main() {
     const requests = [], errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await context.route(/^https?:/, (route) => { requests.push(route.request().url()); return route.abort(); });
-    await page.goto(options.page || PAGE);
-    await run(page);
-    assert.deepEqual(errors, []);
-    assert.deepEqual(requests, [], "the app makes no network request");
-    await context.close();
-    console.log("ok - " + name);
+    try {
+      await page.goto(options.page || PAGE);
+      await run(page);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(requests, [], "the app makes no network request");
+      console.log("ok - " + name);
+    } catch (e) {   // name the test, and let the other tests run
+      console.log("FAIL - " + name + "\n", e);
+      process.exitCode = 1;
+    } finally {
+      await context.close();
+    }
   };
   const load = async (page, file) => {
     await page.setInputFiles("#fileInput", file);
@@ -235,7 +250,7 @@ async function main() {
       await page.click("#downloadZipBtn");
       const folder = fs.mkdtempSync(path.join(tmp, "out-"));
       await (await download).saveAs(path.join(folder, "frames.zip"));
-      execFileSync("unzip", ["-q", "frames.zip"], { cwd: folder });
+      unzip(folder, "frames.zip");
       const files = fs.readdirSync(folder).filter((name) => name !== "frames.zip").sort().map((name) => path.join(folder, name));
       return { files, tags: JSON.parse(exiftool("-j", "-b", "-n", "-q", "-G1", "-s", "-struct", "-a", "-All", "-Validate", "-Warning", ...files)) };
     };
