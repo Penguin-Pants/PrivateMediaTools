@@ -28,7 +28,7 @@ const jobFile = document.querySelector("#job-file");
 const jobFiles = new Map(); // id -> { name, size, lastModified }
 const NOT_RUNNING = "BGremover is not running. Start it again, then retry";
 const repair = new Repair(canvas, () => { result.kept = false; });
-let result = null; // { name, blob, date, item, file, kept } of the cutout on screen. item: the id of a photo in the job. file: name, size and date of the image. kept: saved or downloaded
+let result = null; // { name, blob, image, date, item, file, kept } of the cutout on screen. image: the photo, or null for a photo of the job. item: its id in the job. file: name, size and date of the image. kept: saved or downloaded
 
 function baseName(nameOrUrl) {
   const last = nameOrUrl.split("/").pop().split("?")[0].split("#")[0];
@@ -65,6 +65,8 @@ async function process(source, name, item) {
       if (!response.ok) throw new Error(`could not load the image (HTTP ${response.status})`);
       image = await response.blob();
     }
+    // A copy in memory, because an edge repair needs the photo again and the file can move or change.
+    if (!item) image = new Blob([await image.arrayBuffer()]);
     setStatus("processing…");
     const start = performance.now();
     const query = new URLSearchParams({ ...(bgParam && { bg: bgParam }), ...(item && { job: jobId, item }) });
@@ -75,7 +77,7 @@ async function process(source, name, item) {
     const blob = await response.blob();
     showCutout(await createImageBitmap(blob), (performance.now() - start) / 1000);
     const file = source instanceof File ? { name: source.name, size: source.size, modified: source.lastModified } : null;
-    result = { name, blob, item, file, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
+    result = { name, blob, image: item ? null : image, item, file, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
   } catch (err) {
     setStatus(`failed: ${err.message}`);
   }
@@ -99,6 +101,8 @@ async function post(address, body) {
   return response.blob();
 }
 
+const jobQuery = () => (result.item ? { job: jobId, item: result.item } : {});
+
 // Returns the PNG file with the repairs.
 async function finishedCutout() {
   if (!repair.changed) return result.blob;
@@ -106,7 +110,10 @@ async function finishedCutout() {
   const status = statusEl.textContent;
   setStatus("processing…");
   const mask = await repair.mask();
-  repair.finished = await post(`/repair?mask=${mask.size}`, new Blob([mask, result.blob]));
+  repair.finished = await post(
+    `/repair?${new URLSearchParams({ mask: mask.size, cutout: result.blob.size, ...jobQuery() })}`,
+    new Blob([mask, result.blob, ...(result.image ? [result.image] : [])]),
+  );
   setStatus(status);
   return repair.finished;
 }
@@ -118,7 +125,7 @@ fixBtn.addEventListener("click", async () => {
   }
   setBusy(true);
   try {
-    if (!repair.loaded) await repair.open(result.blob, await post("/photo", result.blob));
+    if (!repair.loaded) await repair.open(result.blob, await post(`/photo?${new URLSearchParams(jobQuery())}`, result.image));
     repair.show(true);
   } catch (err) {
     setStatus(`failed: ${err.message}`);

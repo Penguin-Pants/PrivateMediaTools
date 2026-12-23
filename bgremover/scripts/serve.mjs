@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { OpenJobs, saveNewItem, temporaryFile } from "../lib/jobfile.mjs";
 import { removeBackground, requireModel } from "../lib/remover.mjs";
-import { applyMask, fullPhoto } from "../lib/repair.mjs";
+import { applyMask, photoForScreen } from "../lib/repair.mjs";
 import { saveNew, setDates } from "../lib/save.mjs";
 import { SaveFolder, validFile } from "../lib/savefolder.mjs";
 import { normalizeColor } from "../web/shared.mjs";
@@ -23,6 +23,7 @@ const saveFolder = new SaveFolder("bgremover", { subfolder: "bgremover", fixed: 
 
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_CUTOUT_BYTES = 400 * 1024 * 1024;
+const MAX_REPAIR_BYTES = MAX_IMAGE_BYTES + 2 * MAX_CUTOUT_BYTES;
 
 const jobs = new OpenJobs();
 
@@ -57,18 +58,20 @@ async function cutout(req, res, query) {
   res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length, "X-Date-Taken": taken ?? "" }).end(png);
 }
 
-// The body is a cutout from this server. The answer is the full photo, so that the page can bring parts back.
-async function photo(req, res) {
-  const jpeg = await fullPhoto(await readBody(req, MAX_CUTOUT_BYTES));
+// The page needs the photo to bring parts back. The cutout does not contain the removed background.
+async function photo(req, res, query) {
+  const source = query.has("job") ? await readJobPhoto(query) : await readBody(req, MAX_IMAGE_BYTES);
+  const jpeg = await photoForScreen(source);
   res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": jpeg.length }).end(jpeg);
 }
 
-// The body is the mask, then the cutout. "mask" is the size of the mask in bytes.
+// The body is the mask, the cutout and the photo. "mask" and "cutout" are sizes in bytes. The photo of a job is not in the body.
 async function repair(req, res, query) {
-  const body = await readBody(req, MAX_CUTOUT_BYTES);
-  const size = Number(query.get("mask"));
-  if (!Number.isInteger(size) || size <= 0 || size >= body.length) throw new Error("the repair is not valid");
-  const png = await applyMask(body.subarray(size), body.subarray(0, size));
+  const body = await readBody(req, MAX_REPAIR_BYTES);
+  const [mask, cutout] = [Number(query.get("mask")), Number(query.get("cutout"))];
+  if (![mask, cutout].every((size) => Number.isInteger(size) && size > 0) || mask + cutout > body.length) throw new Error("the repair is not valid");
+  const source = query.has("job") ? await readJobPhoto(query) : body.subarray(mask + cutout);
+  const png = await applyMask(source, body.subarray(mask, mask + cutout), body.subarray(0, mask));
   res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length }).end(png);
 }
 

@@ -56,7 +56,7 @@ Use this when hair, a hand or another edge is wrong.
 
 For fine work, use the **Zoom** slider, or turn the mouse wheel while you hold Ctrl. The brush keeps its size on the screen, so a larger zoom gives a finer brush. The wheel and the scroll bars move an enlarged photo.
 
-A repaired cutout keeps the metadata and the date of the photo. Its fully transparent pixels are empty, so a part that you removed is not in the file. The brush is not available with a filled background (`bg`).
+A repaired cutout keeps the metadata and the date of the photo. The brush is not available with a filled background (`bg`).
 
 **With a job**
 
@@ -92,13 +92,19 @@ node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 
 Processing runs on the CPU. Expect several seconds to tens of seconds for each image, depending on your computer.
 
+## No hidden background
+
+Transparent pixels in a PNG file can still have a color, and other programs can show it. BGremover removes these colors from each cutout: from **Save**, **Download PNG**, a job and the CLI. Soft edges keep only the color that is visible. A cutout from before this change can still contain the background. Make it again before you share it.
+
+The maker notes of some cameras contain a small preview of the full photo. BGremover keeps maker notes, so that preview stays in the cutout. iPhone maker notes have no known preview.
+
 ## Metadata and dates
 
 A cutout keeps the EXIF data (with GPS position and maker notes), XMP, IPTC and comments of the photo. **A cutout that you share can show where and when the photo was taken.**
 
 These items change, because they describe the old pixels:
 - Rotation, size and color space agree with the cutout.
-- Preview images are removed, because they still show the background.
+- Preview images are removed, because they still show the background. A preview inside maker notes stays.
 - Extended XMP, depth maps, gain maps and content credentials (C2PA) are not copied.
 
 The file date is the date when the photo was taken. If the photo has no such date, it is the modified date of the photo. On Windows, "Date created" gets the same treatment.

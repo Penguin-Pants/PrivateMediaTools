@@ -18,8 +18,9 @@ import { promisify } from "node:util";
 import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
 import { copyMetadata } from "../lib/metadata.mjs";
-import { applyMask } from "../lib/repair.mjs";
 import { MODEL_ID } from "../lib/model.mjs";
+import { dropHiddenColors } from "../lib/pixels.mjs";
+import { applyMask } from "../lib/repair.mjs";
 import { installFile } from "../scripts/setup.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -84,6 +85,26 @@ async function assertCutout(png) {
   const alphaAt = (x, y) => data[(y * info.width + x) * 4 + 3];
   assert.ok(alphaAt(160, 120) > 200, `disc must stay, alpha is ${alphaAt(160, 120)}`);
   assert.ok(alphaAt(5, 5) < 50, `background must go, alpha is ${alphaAt(5, 5)}`);
+}
+
+// The background of this photo has a color. Transparent pixels must not keep it.
+async function colorPhoto(name) {
+  const file = path.join(tmp, name);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#4a3060"/><circle cx="160" cy="120" r="70" fill="#fff"/></svg>';
+  await sharp(Buffer.from(svg)).png().toFile(file);
+  return file;
+}
+
+async function assertNoHiddenBackground(png) {
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(info.channels, 4);
+  let transparent = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] !== 0) continue;
+    transparent++;
+    if (data[i] || data[i + 1] || data[i + 2]) assert.fail(`pixel ${i / 4} is transparent but has the color ${data.subarray(i, i + 3).join()}`);
+  }
+  assert.ok(transparent > 1000, `the cutout has ${transparent} transparent pixels`);
 }
 
 test("setup keeps only files that match their SHA-256", async () => {
@@ -393,18 +414,46 @@ test("the browser app makes a cutout with no network", { timeout: 300_000 }, asy
   }
 });
 
-test("a repair changes only the alpha, and a removed part leaves the file", async () => {
-  const pixels = Buffer.from([10, 20, 30, 0, 40, 50, 60, 255, 70, 80, 90, 255, 1, 2, 3, 128]);
-  const raw = (data) => sharp(data, { raw: { width: 4, height: 1, channels: 4 } }).png().toBuffer();
+test("pixels keep only the color that is visible", () => {
+  const pixels = [];
+  for (let alpha = 0; alpha < 256; alpha++) for (const color of [0, 1, 77, 128, 200, 255]) pixels.push(color, 255 - color, 60, alpha);
+  const data = Uint8ClampedArray.from(pixels);
+  dropHiddenColors(data);
+  for (let i = 0; i < data.length; i += 4) {
+    const alpha = pixels[i + 3];
+    assert.equal(data[i + 3], alpha);
+    for (let c = i; c < i + 3; c++) {
+      if (alpha === 0) assert.equal(data[c], 0);
+      if (alpha === 255) assert.equal(data[c], pixels[c]);
+      assert.ok(Math.abs(((data[c] - pixels[c]) * alpha) / 255) <= 1, "soft edges look the same on each background");
+    }
+  }
+});
+
+test("the CLI leaves no hidden background in a cutout", async () => {
+  await installModel();
+  await runCli(await colorPhoto("color-cli.png"), "--out", path.join(tmp, "out"));
+  const output = path.join(tmp, "out", "color-cli-no-bg.png");
+  await assertCutout(output);
+  await assertNoHiddenBackground(output);
+});
+
+test("a repair uses the colors of the photo and keeps the metadata of the cutout", async () => {
   const { jpeg } = await phonePhotoWithMetadata();
-  const { png } = await copyMetadata(jpeg, await raw(pixels));
-  const alphas = [255, 0, 77, 128];
-  const repaired = await applyMask(png, await raw(Buffer.from(alphas.flatMap((alpha) => [255, 255, 255, alpha]))));
-  assert.deepEqual([...(await sharp(repaired).raw().toBuffer())], [10, 20, 30, 255, 0, 0, 0, 0, 70, 80, 90, 77, 1, 2, 3, 128]);
+  const cut = await sharp({ create: { width: 320, height: 240, channels: 4, background: "#0000" } }).png().toBuffer();
+  const { png } = await copyMetadata(jpeg, cut);
+  const mask = Buffer.alloc(320 * 240 * 4, 255);
+  mask[3] = 0;
+  const raw = { width: 320, height: 240, channels: 4 };
+  const repaired = await applyMask(jpeg, png, await sharp(mask, { raw }).png().toBuffer());
+  const data = await sharp(repaired).raw().toBuffer();
+  assert.deepEqual([...data.subarray(0, 4)], [0, 0, 0, 0]);
+  const center = (120 * 320 + 160) * 4;
+  assert.ok(data[center] > 250 && data[center + 3] === 255, "the white disc is back");
   const [before, after] = [await sharp(png).metadata(), await sharp(repaired).metadata()];
   for (const field of ["exif", "xmp", "comments", "orientation", "width", "height"]) assert.deepEqual(after[field], before[field], field);
   assert.ok(after.exif && after.xmp && after.comments.length);
-  await assert.rejects(applyMask(png, await sharp(await raw(pixels)).resize(2, 1).png().toBuffer()), /size of the photo/);
+  await assert.rejects(applyMask(jpeg, png, await sharp(cut).resize(2, 1).png().toBuffer()), /size of the photo/);
 });
 
 test("the edge brush brings parts back, removes parts and takes back a stroke", { timeout: 300_000 }, async () => {
@@ -498,6 +547,8 @@ test("the edge brush brings parts back, removes parts and takes back a stroke", 
     const [download] = await Promise.all([page.waitForEvent("download"), button("Download PNG").click()]);
     assert.deepEqual(await readFile(await download.path()), await readFile(saved));
 
+    await assertNoHiddenBackground(saved);
+
     // Another photo needs a yes while a repair is not saved.
     await drag([100, 200], [120, 200]);
     await button("Done").click();
@@ -512,6 +563,43 @@ test("the edge brush brings parts back, removes parts and takes back a stroke", 
     assert.equal(questions, 2);
     await button("Fix edges").click();
     assert.ok(await button("Undo").isDisabled(), "strokes do not go to the next photo");
+    await button("Done").click(); // It waits until the photo is ready.
+
+    // Without a repair, no way out of the page gives the background.
+    await page.setInputFiles("#file-input", await colorPhoto("color-page.png"));
+    await page.waitForFunction(() => !document.querySelector("#save").disabled);
+    const [clean] = await Promise.all([page.waitForEvent("download"), button("Download PNG").click()]);
+    await assertNoHiddenBackground(await readFile(await clean.path()));
+    await button("Save").click();
+    await page.waitForFunction(() => document.querySelector("#status").textContent.endsWith("color-page-no-bg.png"));
+    await assertNoHiddenBackground(path.join(output, "color-page-no-bg.png"));
+
+    // A photo of a job: the server reads the photo from the job.
+    const job = path.join(tmp, "brush-job");
+    await mkdir(path.join(job, "originals"), { recursive: true });
+    await copyFile(await colorPhoto("color-job.png"), path.join(job, "originals/color-job.png"));
+    await writeFile(path.join(job, "job.json"), JSON.stringify({
+      format: "private-media-tools-job", version: 1, state: "ready",
+      items: [{ id: "one", kind: "photo", current: "originals/color-job.png", covered: null, selected: true, status: "new" }],
+    }));
+    const { job: id } = await (await fetch(`${origin}/api/job`, { method: "POST", headers: { origin }, body: JSON.stringify({ folder: job }) })).json();
+    await page.goto(`${origin}/?job=${id}`);
+    await page.locator("#job-file").selectOption("one");
+    await page.waitForFunction(() => !document.querySelector("#save").disabled);
+    for (const name of ["color-job-no-bg.png", "color-job-no-bg (2).png"]) {
+      await button("Save").click();
+      await page.waitForFunction(() => /^(Saved|failed)/.test(document.querySelector("#status").textContent));
+      const [file] = (await readdir(path.join(job, "edited"))).filter((found) => found === name);
+      assert.ok(file, `${name} is not in ${await readdir(path.join(job, "edited"))}`);
+      await assertNoHiddenBackground(path.join(job, "edited", name));
+      if (name.includes("(2)")) break;
+      await button("Fix edges").click();
+      await button("Done").waitFor();
+      await drag([20, 30], [90, 30]);
+      await page.evaluate(() => { document.querySelector("#status").textContent = ""; });
+    }
+    const job2 = await sharp(path.join(job, "edited/color-job-no-bg (2).png")).raw().toBuffer();
+    assert.deepEqual([...job2.subarray((30 * 320 + 50) * 4, (30 * 320 + 50) * 4 + 4)], [0x4a, 0x30, 0x60, 255], "the exact color of the photo is back");
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
