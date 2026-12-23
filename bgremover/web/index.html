@@ -15,10 +15,29 @@
   #dropzone:hover { background: var(--ui-surface-raised); }
   #dropzone.dragover { background: var(--ui-selected-bg); border-color: var(--ui-primary); }
   #dropzone.disabled { pointer-events: none; color: var(--ui-disabled-text); background: var(--ui-disabled-bg); border-color: transparent; }
+  #stage { display: none; justify-self: center; max-width: 100%; border: 1px solid var(--ui-border); border-radius: var(--radius-sm); overflow: hidden; }
+  #stage.visible { display: block; }
   /* The checkerboard shows where the image is transparent. Its two tones keep dark and light edges visible. */
-  #cv { display: none; justify-self: center; max-width: 100%; max-height: 60vh; border: 1px solid var(--ui-border); border-radius: var(--radius-sm);
-    background: repeating-conic-gradient(var(--ui-control-border) 0 25%, var(--ui-border) 0 50%) 0 0 / 24px 24px; }
-  #cv.visible { display: block; }
+  #sheet { position: relative; background: repeating-conic-gradient(var(--ui-control-border) 0 25%, var(--ui-border) 0 50%) 0 0 / 24px 24px; }
+  #cv { display: block; max-width: 100%; max-height: 60vh; }
+  /* Edge repair: the image fills the window. It scrolls when it is enlarged. */
+  main.repair { max-width: 1400px; }
+  .repair #dropzone, .repair #job, .repair .tagline, .repair #folder-note { display: none; }
+  .repair #stage { width: 100%; height: max(320px, calc(100vh - 350px)); overflow: auto; background: var(--ui-surface-inset); }
+  .repair #sheet { margin: 0 auto; }
+  .repair #cv { position: relative; width: 100%; height: 100%; max-width: none; max-height: none; cursor: none; touch-action: none; }
+  /* The removed parts show weakly behind the cutout, so that the user can find them. */
+  #ghost { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.4; }
+  #ring { position: fixed; z-index: 1; border: 2px solid var(--ui-text); border-radius: 50%; outline: 2px solid var(--ui-surface-inset); transform: translate(-50%, -50%); pointer-events: none; }
+  #tools { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3) var(--space-6); }
+  #tools label { margin: 0; }
+  #tools fieldset { display: flex; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+  #tools [aria-pressed=true] { color: var(--ui-selected-text); background: var(--ui-selected-bg); border-color: var(--ui-primary); }
+  input[type=range] { appearance: none; display: block; width: 180px; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; background: var(--ui-control-border); border-radius: 9999px; }
+  input[type=range]::-moz-range-track { height: 6px; background: var(--ui-control-border); border-radius: 9999px; }
+  input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -7px; background: var(--ui-primary); border-radius: 50%; }
+  input[type=range]::-moz-range-thumb { width: 20px; height: 20px; background: var(--ui-primary); border: 0; border-radius: 50%; }
   #status { min-height: 1.5em; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   #status.note { width: 100%; color: var(--ui-text); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
@@ -44,11 +63,22 @@
     <input id="file-input" type="file" accept="image/*" />
   </div>
 
-  <canvas id="cv"></canvas>
+  <div id="tools" hidden>
+    <fieldset aria-label="Brush">
+      <button id="bring-back" aria-pressed="true">Bring back</button>
+      <button id="remove" aria-pressed="false">Remove</button>
+    </fieldset>
+    <label>Brush size <input id="size" type="range" min="4" max="200" value="40" /></label>
+    <label>Zoom <input id="zoom" type="range" min="1" max="10" step="0.5" value="1" /></label>
+    <button id="undo" disabled>Undo</button>
+  </div>
+  <div id="stage"><div id="sheet"><canvas id="ghost" hidden></canvas><canvas id="cv"></canvas></div></div>
+  <div id="ring" hidden></div>
   <div id="status" role="status"></div>
   <div class="actions">
     <button id="save" class="primary" disabled>Save</button>
     <button id="dl" disabled>Download PNG</button>
+    <button id="fix" disabled>Fix edges</button>
   </div>
   <p id="folder-note" class="folder-note"></p>
 </main>

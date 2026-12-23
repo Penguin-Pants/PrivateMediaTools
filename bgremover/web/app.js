@@ -1,3 +1,5 @@
+import { Repair } from "./repair.js";
+
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const IMAGE_LOAD_TIMEOUT_MS = 60_000;
 
@@ -16,6 +18,7 @@ const downloadBtn = document.querySelector("#dl");
 const saveBtn = document.querySelector("#save");
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
+const fixBtn = document.querySelector("#fix");
 
 const jobId = params.get("job");
 const jobBox = document.querySelector("#job");
@@ -23,7 +26,9 @@ const jobLabel = document.querySelector("#job-name");
 const jobFile = document.querySelector("#job-file");
 
 const jobFiles = new Map(); // id -> { name, size, lastModified }
-let result = null; // { name, blob, date, item, file, kept } of the cutout on screen. item: the id of a photo in the job. file: name, size and date of the image. kept: saved or downloaded
+const NOT_RUNNING = "BGremover is not running. Start it again, then retry";
+const repair = new Repair(canvas, () => { result.kept = false; });
+let result = null; // { name, blob, image, date, item, file, kept } of the cutout on screen. image: the photo, or null for a photo of the job. item: its id in the job. file: name, size and date of the image. kept: saved or downloaded
 
 function baseName(nameOrUrl) {
   const last = nameOrUrl.split("/").pop().split("?")[0].split("#")[0];
@@ -39,6 +44,9 @@ function setBusy(busy) {
   fileInput.disabled = jobFile.disabled = busy;
   dropzone.classList.toggle("disabled", busy);
   downloadBtn.disabled = saveBtn.disabled = busy || !result;
+  // With a filled background, the image has no transparent parts to repair.
+  fixBtn.disabled = busy || !result || Boolean(bgParam);
+  repair.setBusy(busy);
 }
 
 // source: a File, the address of an image, or a photo of the job.
@@ -48,6 +56,7 @@ async function process(source, name, item) {
     return;
   }
   result = null;
+  repair.close();
   setBusy(true);
   try {
     let image = source;
@@ -56,17 +65,19 @@ async function process(source, name, item) {
       if (!response.ok) throw new Error(`could not load the image (HTTP ${response.status})`);
       image = await response.blob();
     }
+    // A copy in memory, because an edge repair needs the photo again and the file can move or change.
+    if (!item) image = new Blob([await image.arrayBuffer()]);
     setStatus("processing…");
     const start = performance.now();
     const query = new URLSearchParams({ ...(bgParam && { bg: bgParam }), ...(item && { job: jobId, item }) });
     const response = await fetch(`/cutout?${query}`, { method: "POST", body: item ? null : image }).catch(() => {
-      throw new Error("BGremover is not running. Start it again, then retry");
+      throw new Error(NOT_RUNNING);
     });
     if (!response.ok) throw new Error(await response.text());
     const blob = await response.blob();
     showCutout(await createImageBitmap(blob), (performance.now() - start) / 1000);
     const file = source instanceof File ? { name: source.name, size: source.size, modified: source.lastModified } : null;
-    result = { name, blob, item, file, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
+    result = { name, blob, image: item ? null : image, item, file, date: response.headers.get("X-Date-Taken") || source.lastModified || Date.now() };
   } catch (err) {
     setStatus(`failed: ${err.message}`);
   }
@@ -77,18 +88,64 @@ function showCutout(cutout, seconds) {
   const { width, height } = cutout;
   canvas.width = width;
   canvas.height = height;
-  canvas.classList.add("visible");
+  document.querySelector("#stage").classList.add("visible");
   ctx.drawImage(cutout, 0, 0);
   setStatus(`${width}x${height} · ${seconds.toFixed(1)}s`);
 }
 
-downloadBtn.addEventListener("click", () => {
-  const link = document.createElement("a");
-  link.download = `${result.name}-no-bg.png`;
-  link.href = URL.createObjectURL(result.blob);
-  link.click();
-  result.kept = true;
-  setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+async function post(address, body) {
+  const response = await fetch(address, { method: "POST", body }).catch(() => {
+    throw new Error(NOT_RUNNING);
+  });
+  if (!response.ok) throw new Error(await response.text());
+  return response.blob();
+}
+
+const jobQuery = () => (result.item ? { job: jobId, item: result.item } : {});
+
+// Returns the PNG file with the repairs.
+async function finishedCutout() {
+  if (!repair.changed) return result.blob;
+  if (repair.finished) return repair.finished;
+  const status = statusEl.textContent;
+  setStatus("processing…");
+  const mask = await repair.mask();
+  repair.finished = await post(
+    `/repair?${new URLSearchParams({ mask: mask.size, cutout: result.blob.size, ...jobQuery() })}`,
+    new Blob([mask, result.blob, ...(result.image ? [result.image] : [])]),
+  );
+  setStatus(status);
+  return repair.finished;
+}
+
+fixBtn.addEventListener("click", async () => {
+  if (repair.active) {
+    repair.show(false);
+    return;
+  }
+  setBusy(true);
+  try {
+    if (!repair.loaded) await repair.open(result.blob, await post(`/photo?${new URLSearchParams(jobQuery())}`, result.image));
+    repair.show(true);
+  } catch (err) {
+    setStatus(`failed: ${err.message}`);
+  }
+  setBusy(false);
+});
+
+downloadBtn.addEventListener("click", async () => {
+  setBusy(true);
+  try {
+    const link = document.createElement("a");
+    link.download = `${result.name}-no-bg.png`;
+    link.href = URL.createObjectURL(await finishedCutout());
+    link.click();
+    result.kept = true;
+    setTimeout(() => URL.revokeObjectURL(link.href), 30_000);
+  } catch (err) {
+    setStatus(`failed: ${err.message}`);
+  }
+  setBusy(false);
 });
 
 // The server saves in the new folder "bgremover" of the folder that holds the image. A web page cannot see that
@@ -97,7 +154,7 @@ const fileQuery = (file) => (file ? { from: file.name, size: file.size, modified
 
 async function folderRequest(action, file) {
   const response = await fetch(`/api/folder${action}?${new URLSearchParams(fileQuery(file))}`, { method: "POST" }).catch(() => {
-    throw new Error("BGremover is not running. Start it again, then retry");
+    throw new Error(NOT_RUNNING);
   });
   if (!response.ok) throw new Error(await response.text());
   return response.json();
@@ -115,13 +172,14 @@ async function ensureFolder(file) {
 }
 
 saveBtn.addEventListener("click", async () => {
-  const { name, blob, date, item, file } = result;
+  const { name, date, item, file } = result;
   setBusy(true);
   try {
     if (!item && !(await ensureFolder(file))) {
       setBusy(false);
       return;
     }
+    const blob = await finishedCutout();
     const response = await fetch(`/save?${new URLSearchParams({ name, date, ...fileQuery(file), ...(item && { job: jobId, item }) })}`, { method: "POST", body: blob });
     const text = await response.text();
     if (!response.ok) throw new Error(text);
@@ -142,10 +200,15 @@ dropzone.addEventListener("keydown", (e) => {
 });
 fileInput.addEventListener("change", () => {
   const file = fileInput.files[0];
+  fileInput.value = ""; // so that the user can choose the same file again
   if (file) start(file);
 });
 
+// Handwork is lost when another image opens, so ask first.
+const mayLeave = () => !repair.changed || !result || result.kept || confirm("You did not save your edge repairs. Open the other image and lose them?");
+
 function start(file) {
+  if (!mayLeave()) return;
   jobFile.value = ""; // this file is not in the job
   process(file, baseName(file.name));
 }
@@ -172,6 +235,10 @@ async function openJob() {
 }
 
 jobFile.addEventListener("change", () => {
+  if (!mayLeave()) {
+    jobFile.value = result.item ?? "";
+    return;
+  }
   const file = jobFiles.get(jobFile.value);
   if (file) process(file, baseName(file.name), jobFile.value);
 });

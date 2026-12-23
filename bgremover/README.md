@@ -45,6 +45,19 @@ Opening `web/index.html` directly from disk (a `file://` URL) does not work. The
 
 **Download PNG** gives the same image, but the browser sets the file date to the time of the download.
 
+**Fix edges**
+
+Use this when hair, a hand or another edge is wrong.
+1. Click **Fix edges** below the cutout.
+2. Paint with **Bring back** to get a removed part back. The removed parts of the photo show weakly behind the cutout.
+3. Paint with **Remove** to erase a part that must go.
+4. **Undo** (or Ctrl+Z) takes back the last stroke. You can take back all strokes.
+5. Click **Save**. **Done** closes the brush and keeps your repairs.
+
+For fine work, use the **Zoom** slider, or turn the mouse wheel while you hold Ctrl. The brush keeps its size on the screen, so a larger zoom gives a finer brush. The wheel and the scroll bars move an enlarged photo.
+
+A repaired cutout keeps the metadata and the date of the photo. The brush is not available with a filled background (`bg`).
+
 **With a job**
 
 Select a job in the [launcher](../launcher/README.md) and open BGremover there. Select a photo in the list. **Save** then puts the cutout in the `edited` folder of the job and adds it to the job as a new photo.
@@ -79,13 +92,19 @@ node bin/bgremover.mjs a.jpg b.png --bg white --out ./cut
 
 Processing runs on the CPU. Expect several seconds to tens of seconds for each image, depending on your computer.
 
+## No hidden background
+
+Transparent pixels in a PNG file can still have a color, and other programs can show it. BGremover removes these colors from each cutout: from **Save**, **Download PNG**, a job and the CLI. Soft edges keep only the color that is visible. A cutout from before this change can still contain the background. Make it again before you share it.
+
+The maker notes of some cameras contain a small preview of the full photo. BGremover keeps maker notes, so that preview stays in the cutout. iPhone maker notes have no known preview.
+
 ## Metadata and dates
 
 A cutout keeps the EXIF data (with GPS position and maker notes), XMP, IPTC and comments of the photo. **A cutout that you share can show where and when the photo was taken.**
 
 These items change, because they describe the old pixels:
 - Rotation, size and color space agree with the cutout.
-- Preview images are removed, because they still show the background.
+- Preview images are removed, because they still show the background. A preview inside maker notes stays.
 - Extended XMP, depth maps, gain maps and content credentials (C2PA) are not copied.
 
 The file date is the date when the photo was taken. If the photo has no such date, it is the modified date of the photo. On Windows, "Date created" gets the same treatment.
@@ -104,4 +123,4 @@ The browser app and the CLI do not download code or model files. Only `npm ci` a
 npm test
 ```
 
-`tests/save.test.mjs` checks the file dates. The other tests block the network, then make a cutout with the CLI and with the browser app. They use a stub model. To use the installed model, set `BGREMOVER_REAL_MODEL=1`. The browser test needs [Playwright](https://playwright.dev) on `NODE_PATH`.
+`tests/save.test.mjs` checks the file dates. The other tests block the network, then make a cutout with the CLI and with the browser app. One test paints with the edge brush. They use a stub model. To use the installed model, set `BGREMOVER_REAL_MODEL=1`. The browser test needs [Playwright](https://playwright.dev) on `NODE_PATH`.

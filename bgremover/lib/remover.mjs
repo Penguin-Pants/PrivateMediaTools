@@ -3,9 +3,9 @@
 import { env, pipeline, RawImage } from "@huggingface/transformers";
 import { access } from "node:fs/promises";
 import path from "node:path";
-import sharp from "sharp";
 import { copyMetadata } from "./metadata.mjs";
 import { MODEL_FILES, MODEL_ID, MODELS_DIR } from "./model.mjs";
+import { dropHiddenColors, openPhoto } from "./pixels.mjs";
 
 const MODEL_LOAD_TIMEOUT_MS = 120_000;
 const INFERENCE_TIMEOUT_MS = 60_000;
@@ -54,10 +54,11 @@ export function loadModel() {
 // Returns the PNG file with the metadata of the source, and the time when the photo was taken in ms or null.
 export async function removeBackground(source, background) {
   const segmenter = await loadModel();
-  // Phones store the rotation of a photo in its metadata. Apply it to the pixels, because the output is stored upright.
-  const { data, info } = await sharp(source).autoOrient().toColorspace("srgb").removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { data, info } = await openPhoto(source).raw().toBuffer({ resolveWithObject: true });
   const image = new RawImage(new Uint8ClampedArray(data), info.width, info.height, info.channels);
-  const cutout = (await withTimeout(segmenter(image), INFERENCE_TIMEOUT_MS, "processing")).toSharp();
+  const result = await withTimeout(segmenter(image), INFERENCE_TIMEOUT_MS, "processing");
+  if (!background) dropHiddenColors(result.data);
+  const cutout = result.toSharp();
   const png = await (background ? cutout.flatten({ background }) : cutout).png().toBuffer();
   return copyMetadata(source, png);
 }
