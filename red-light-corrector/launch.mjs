@@ -35,6 +35,8 @@ try {
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  // Windows sends this when the user closes the window, and stops Node.js about 10 seconds later.
+  process.once('SIGHUP', stop);
 } catch (error) {
   console.error(error.code === 'EADDRINUSE' ? 'The local port is in use. Close the other launcher or set RLC_VIDEO_PORT.' : error.message);
   process.exitCode = 1;

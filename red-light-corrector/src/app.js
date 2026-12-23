@@ -533,7 +533,7 @@
     end();
     byId('job-next').hidden = !jobFiles.length;
     byId('job-next').textContent = 'Next ' + Math.min(jobFiles.length, jobBatch) + ' of ' + jobFiles.length + ' photos';
-    if (files.length && state.photos.length + files.length > jobBatch) byId('clear').click();
+    if (files.length && state.photos.length + files.length > jobBatch) clearPhotos();
     importFiles(files, false);
     if (failed) byId('job-name').textContent += ' · ' + failed + ' photos could not be opened';
   }
@@ -566,9 +566,14 @@
     event.preventDefault();
     if (!state.busy) importFiles(event.dataTransfer.files, false);
   });
-  byId('job-next').onclick = nextJobPhotos;
+  const mayClear = () => !unsaved || confirm('Some adjustments are not exported yet. Remove these photos and their adjustments from the page?');
+  byId('job-next').onclick = () => {
+    if (state.photos.length + Math.min(jobFiles.length, jobBatch) <= jobBatch || mayClear()) void nextJobPhotos();
+  };
   byId('clear').onclick = () => {
-    if (state.busy) return;
+    if (!state.busy && mayClear()) clearPhotos();
+  };
+  function clearPhotos() {
     for (const photo of state.photos) {
       revoke(photo.url);
       revoke(photo.thumbURL);
@@ -582,7 +587,7 @@
     select(null);
     end();
     say('Photos cleared.');
-  };
+  }
   byId('cancel').onclick = () => state.busy?.abort();
   byId('retry').onclick = () => {
     if (state.busy) return;
