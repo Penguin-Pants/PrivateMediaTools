@@ -16,7 +16,7 @@ Open `dist/red-light-corrector/index.html` in Chrome on Windows 11. You can copy
 
 ## Correct videos
 
-1. Prepare the app as above. Install a full [Windows FFmpeg build](https://ffmpeg.org/download.html#build-windows) with `ffmpeg`, `ffprobe`, libx264, zscale and tonemap. Put both executables on PATH, or set `RLC_FFMPEG_PATH` and `RLC_FFPROBE_PATH` to their full paths before launching.
+1. Prepare the app as above. Install a full [Windows FFmpeg build](https://ffmpeg.org/download.html#build-windows) with `ffmpeg`, `ffprobe`, libx264, libx265 and zscale. Put both executables on PATH, or set `RLC_FFMPEG_PATH` and `RLC_FFPROBE_PATH` to their full paths before launching.
 2. In the packaged app folder, run `node launch.mjs`. Open the printed local address in Chrome. Use the **Photos** and **Video** tabs to switch modes. The photo app still opens directly from its HTML file.
 3. Drop MOV or MP4 clips onto the Video page. Select a video. Its live preview loads and shows 8 seconds. Change the correction and compare it with the original, see [Live preview](#live-preview). Then select **Apply to an 8-second clip** to check a part of the result, or **Apply to the entire video** to export the video.
 4. To export more than one video, check them and select **Export checked**. Choose **Save next to the originals** to save files with the date of the video, or **Prepare downloads** for individual download links. The run continues after an individual file fails. You can cancel the current run or uncheck the successful clips before trying again.
@@ -43,9 +43,19 @@ The live preview is smaller than the video. It needs graphics acceleration in th
 - A video keeps one set of values from start to end, so the correction does not flicker. If the light changes during the video, the confidence is low. The app then corrects for the red light if at least half of the checked frames are red. If fewer are red, it does not change the color.
 - A video without a strong red cast keeps its color.
 
+### HDR videos
+
+An HDR video, such as an iPhone recording, stays HDR in the export. The export uses HEVC with 10 bits and keeps the HDR format of the original (HLG or PQ).
+
+- The live preview shows the video in SDR. The export gets the same correction, and its bright parts stay brighter than SDR. On an HDR screen, the export thus looks brighter than the live preview.
+- To check the HDR colors, make an 8-second clip. Chrome shows it in HDR if HDR is on in the Windows display settings.
+- An NVIDIA graphics card encodes the HDR export if it can. Otherwise the processor does it, which is much slower. The export result says which one did it.
+- Dolby Vision data is not kept. The export has the HDR picture without it. Dolby Vision Profile 5 has no such picture and is rejected.
+- After a correction, colors that SDR cannot show can become less strong.
+
 The launcher listens only on `127.0.0.1`, on port 18749 by default. Set `RLC_VIDEO_PORT` if that port is in use. Photo preferences saved through the launcher belong to that address. Photo preferences saved from the HTML file belong to its file location. The launcher reads the browser-selected file into a local temporary directory, removes the temporary input after processing and keeps prepared files there until cleared or the launcher closes. A forced process kill can leave a `red-light-video-*` directory in the system temporary folder. No files are sent off the computer.
 
-Video exports use H.264 MP4 and SDR Rec. 709. Supported HDR base layers are tone-mapped to SDR. The HDR and Dolby Vision picture data are not retained, because the output is SDR. Dolby Vision Profile 5 is rejected. Audio streams compatible with MP4 are copied. Other audio streams are encoded as AAC. The export keeps source frame timing without forcing a constant frame rate. It keeps source resolution apart from orientation normalization and up to one pixel of padding for odd dimensions. The original files are unchanged.
+Video exports of SDR videos use H.264 MP4 and SDR Rec. 709. HDR videos stay HDR, see [HDR videos](#hdr-videos). Audio streams compatible with MP4 are copied. Other audio streams are encoded as AAC. The export keeps source frame timing without forcing a constant frame rate. It keeps source resolution apart from orientation normalization and up to one pixel of padding for odd dimensions. The original files are unchanged.
 
 Video exports keep the metadata of the original. This includes GPS, camera, capture dates, track dates, languages, XMP, tags with unknown names, chapters, subtitles, time code and timed metadata tracks. The app copies tag data byte for byte and needs no extra tool. The export result lists each track that was left out, such as a second video track. If the metadata cannot be copied, the export fails with a message. These items change:
 

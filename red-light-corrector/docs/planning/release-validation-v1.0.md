@@ -37,7 +37,9 @@ Do not publish private photos or derived results. A sanitized pass, fail or issu
 
 Run `node tests/automatic.mjs` with FFmpeg and ffprobe available. It uses generated footage to check the automatic video values, normal light, dark parts and a light that changes. A wall with constant light must keep one color in all corrected frames.
 
-The packaged video test uses generated footage to check the correction, the live preview against an exported video, the 8-second clip and range serving, batch controls, copied AAC audio, AAC conversion for PCM and HLG-to-SDR output. It also exercises local request checks and temporary file cleanup. Run `node tests/video.cjs` after building, with Playwright, FFmpeg and ffprobe available. Verify Windows Chrome playback, real folder saving and representative iPhone footage separately.
+Run `node tests/hdr.mjs` with FFmpeg (libx265) and ffprobe available. It uses generated HLG and PQ footage. The test compares the exported HDR colors with the live preview, and checks the HDR format, a bright lamp and an export without a correction. The test computers have no NVIDIA card, so check the graphics card encoder on a real one.
+
+The packaged video test uses generated footage to check the correction, the live preview against an exported video, the 8-second clip and range serving, batch controls, copied AAC audio, AAC conversion for PCM and an HDR export that stays HDR. It also exercises local request checks and temporary file cleanup. Run `node tests/video.cjs` after building, with Playwright, FFmpeg and ffprobe available. Verify Windows Chrome playback, real folder saving and representative iPhone footage separately.
 
 ## Two-pass review and disposition
 

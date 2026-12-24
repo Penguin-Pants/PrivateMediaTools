@@ -492,6 +492,7 @@
     byId('video-clip-area').hidden = false;
     say('The 8-second clip is ready below the live preview. It is not saved.');
   });
+  byId('video-clip').onerror = () => say('This browser cannot play the clip. An HDR clip needs HEVC support in the browser. Exports still work.');
   byId('video-play').onclick = () => {
     if (source.paused) source.play().catch(() => say('The browser did not start the preview. Click Play again.'));
     else source.pause();
