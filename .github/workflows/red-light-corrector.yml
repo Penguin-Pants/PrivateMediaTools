@@ -50,6 +50,7 @@ jobs:
           node tests/correction.cjs
           node tests/metadata.cjs
           node tests/save.mjs
+          node tests/window.mjs
 
       - name: Build and check the offline package
         if: steps.passed.outputs.cache-hit != 'true'
