@@ -127,7 +127,9 @@ async function showFolder(req, res, query) {
 }
 
 async function chooseFolder(req, res, query) {
-  sendJson(res, await saveFolder.choose(sourceFile(query)));
+  const controller = new AbortController();
+  res.once("close", () => controller.abort()); // the page was closed
+  sendJson(res, await saveFolder.choose(sourceFile(query), controller.signal));
 }
 
 const actions = {

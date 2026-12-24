@@ -18,8 +18,11 @@ export function settingsFile(key) {
 const WINDOWS_SCRIPT = [
   '$ErrorActionPreference = "Stop"',
   'Add-Type -AssemblyName System.Windows.Forms',
-  // An owner that stays on top brings the window in front of the browser.
-  '$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }',
+  // Windows does not let this program take the front from the browser. An owner that is on the screen and stays on
+  // top keeps the window in front of it. The owner has no size, but it puts the window in the taskbar and in Alt+Tab.
+  '$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $true; Opacity = 0 }',
+  '$owner.FormBorderStyle = "None"; $owner.StartPosition = "CenterScreen"; $owner.Size = "1,1"; $owner.Text = $env:FOLDER_TITLE',
+  '$owner.Show(); $owner.Activate()',
   '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
   '$dialog.Description = $env:FOLDER_TITLE',
   '$dialog.ShowNewFolderButton = $true',
@@ -30,9 +33,9 @@ const WINDOWS_SCRIPT = [
   '}',
 ].join('\n');
 
-function defaultRun(command, args, env) {
+function defaultRun(command, args, env, signal) {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { env, windowsHide: false, maxBuffer: 1 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
+    execFile(command, args, { env, signal, windowsHide: false, maxBuffer: 1 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
       if (error) reject(Object.assign(error, { stderr }));
       else resolve(stdout);
     });
@@ -54,14 +57,15 @@ function commands(platform, title, start) {
   ];
 }
 
-// Opens the folder window. Returns the folder, or null if the user closed the window.
-export async function folderWindow(title, start, { platform = process.platform, run = defaultRun } = {}) {
+// Opens the folder window. Returns the folder, or null if the user closed the window. signal closes the window.
+export async function folderWindow(title, start, { platform = process.platform, run = defaultRun, signal } = {}) {
   const env = { ...process.env, FOLDER_TITLE: title, FOLDER_START: start || '' };
   for (const [command, args] of commands(platform, title, start)) {
     let output;
     try {
-      output = await run(command, args, env);
+      output = await run(command, args, env, signal);
     } catch (error) {
+      if (signal?.aborted) return null;
       if (error.code === 'ENOENT') continue; // try the next program
       // These programs end with code 1 when the user closes the window.
       if (platform !== 'win32' && error.code === 1) return null;
@@ -160,16 +164,35 @@ export class SaveFolder {
   }
 
   // Opens the window. The user chooses the folder that holds the file. Returns { folder } or { folder: null, reason }.
-  choose(file) {
+  // Requests at the same time share one window. signal: the page does not wait any more. The window closes when no
+  // page waits, so that a new request never waits for an old window.
+  choose(file, signal) {
     if (this.fixed) return Promise.resolve({ folder: this.fixed });
-    this.pending ||= this.ask(file).finally(() => { this.pending = null; });
-    return this.pending;
+    if (!this.pending) {
+      const window = { waiting: 0, controller: new AbortController() };
+      this.pending = window;
+      window.answer = this.ask(file, window.controller.signal).finally(() => this.forget(window));
+    }
+    const window = this.pending;
+    window.waiting += 1;
+    const leave = () => {
+      window.waiting -= 1;
+      if (window.waiting) return;
+      this.forget(window);
+      window.controller.abort();
+    };
+    signal?.addEventListener('abort', leave, { once: true });
+    return window.answer.finally(() => signal?.removeEventListener('abort', leave));
   }
 
-  async ask(file) {
+  forget(window) {
+    if (this.pending === window) this.pending = null;
+  }
+
+  async ask(file, signal) {
     const named = validFile(file) ? ` "${file.name}"` : '';
-    const picked = await this.window(`Choose the folder that holds the file${named}`, await this.start());
-    if (!picked) return { folder: null, reason: 'closed' };
+    const picked = await this.window(`Choose the folder that holds the file${named}`, await this.start(), { signal });
+    if (signal.aborted || !picked) return { folder: null, reason: 'closed' };
     if (!(await isFolder(picked))) throw new Error('This is not a folder on this computer.');
     if (validFile(file) && !(await holds(picked, file, this.subfolder))) return { folder: null, reason: 'wrong' };
     this.source = picked;

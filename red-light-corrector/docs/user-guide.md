@@ -89,7 +89,7 @@ A saved file gets the date when the photo or video was taken. If the source has 
 | **Save to folder** in the app opened from `index.html` | Export date |
 | **Prepare downloads** for videos | Download date |
 
-The app that `node launch.mjs` starts saves in a new folder `redlightcorrector`, next to the originals. A web page cannot see the folder of the originals, so before the first save a folder window opens and you choose the folder that holds them. The app checks that the folder holds the file (name, size and date). It keeps the choice until you use a file from another folder, and then it asks again. The app saves nothing in a folder that you did not choose. Set `RLC_OUTPUT_DIR` to use one fixed folder with no window and no subfolder. It never replaces a file. It adds a number to the name if the name is in use.
+The app that `node launch.mjs` starts saves in a new folder `redlightcorrector`, next to the originals. A web page cannot see the folder of the originals, so before the first save a folder window opens and you choose the folder that holds them. If you do not see the window, press Alt+Tab. **Cancel** closes the window, and the next save opens a new one. The app checks that the folder holds the file (name, size and date). It keeps the choice until you use a file from another folder, and then it asks again. The app saves nothing in a folder that you did not choose. Set `RLC_OUTPUT_DIR` to use one fixed folder with no window and no subfolder. It never replaces a file. It adds a number to the name if the name is in use.
 
 ## Photo privacy and limits
 
