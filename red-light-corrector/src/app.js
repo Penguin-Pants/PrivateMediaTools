@@ -29,6 +29,7 @@
       return response.json();
     };
     if ((await ask('check')).folder) return;
+    say('Waiting for the folder window. Choose the folder that holds ' + file.name + '. If you do not see the window, press Alt+Tab. Cancel closes it.');
     const { folder, reason } = await ask('choose');
     if (folder) return;
     throw new Error(reason === 'wrong'
@@ -426,10 +427,10 @@
       }
       for (const [index, job] of jobs.entries()) {
         if (signal.aborted) break;
+        // A closed window stops the run. This photo and the next ones stay incomplete, so Retry can finish them.
+        if (plan.direct && launcher && !job.photo.file.inJob) await ensureOutput(job.photo.file, signal);
         logExport(job, 'Rendering');
         say('Preparing output ' + (index + 1) + ' of ' + jobs.length + '.');
-        // A closed window stops the run. The other photos stay incomplete, so Retry can finish them.
-        if (plan.direct && launcher && !job.photo.file.inJob) await ensureOutput(job.photo.file, signal);
         try {
           const { blob, warnings, taken } = await runWorker({
             action: 'export', file: job.photo.file, fingerprint: job.photo.fingerprint,

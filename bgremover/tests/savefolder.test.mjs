@@ -121,6 +121,24 @@ test("two requests share one window", async () => {
   assert.equal(opened, 1);
 });
 
+test("the window closes when no page waits, and a new request opens a new one", async () => {
+  const file = await photo(path.join(tmp, "Cancel"), "IMG_10.jpg");
+  const signals = [];
+  // The first window stays open until its signal closes it, as a window that the user does not see.
+  const saver = store("m", (title, start, { signal }) => (signals.push(signal), signals.length > 1 ? path.join(tmp, "Cancel")
+    : new Promise((resolve) => signal.addEventListener("abort", () => resolve(null)))));
+  const [one, two] = [new AbortController(), new AbortController()];
+  const waiting = [saver.choose(file, one.signal), saver.choose(file, two.signal)];
+  await new Promise((r) => setTimeout(r, 20));
+  one.abort();
+  assert.equal(signals[0].aborted, false, "another page still waits");
+  two.abort();
+  assert.equal(signals[0].aborted, true);
+  assert.deepEqual(await saver.choose(file), { folder: path.join(tmp, "Cancel", "bgremover") });
+  assert.equal(signals.length, 2);
+  assert.deepEqual(await Promise.all(waiting), Array(2).fill({ folder: null, reason: "closed" }));
+});
+
 test("a request with no valid file is not a match", async () => {
   const saver = store("l", async () => path.join(tmp, "Once"));
   for (const bad of [null, {}, { name: "../x.jpg", size: 1, modified: 1 }, { name: "a.jpg", size: "1", modified: 1 }]) {

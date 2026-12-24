@@ -263,6 +263,7 @@
       return response.json();
     };
     if ((await ask('check')).folder) return;
+    say('Waiting for the folder window. Choose the folder that holds ' + file.name + '. If you do not see the window, press Alt+Tab. Cancel closes it.');
     const { folder, reason } = await ask('choose');
     if (folder) return;
     throw new Error(reason === 'wrong'

@@ -68,6 +68,12 @@ try {
   assert.match(seen, /onTop=True/, 'The folder window must stay in front of the browser.');
   const answer = await Promise.race([picked, wait(20000, 'no answer', { ref: false })]);
   assert.equal(answer, folder, 'The tool must get the folder after OK.');
+
+  const cancel = new AbortController();
+  const closed = folderWindow('Second window', folder, { signal: cancel.signal });
+  assert.match(await look(false), /^shown/);
+  cancel.abort();
+  assert.equal(await closed, null, 'Cancel closes the window.');
 } finally {
   await rm(folder, { recursive: true, force: true });
 }

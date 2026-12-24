@@ -287,7 +287,9 @@ export async function startVideoServer({
         return json(res, 200, { folder: await saveFolder.outputFor(file) });
       }
       if (req.method === 'POST' && path === '/api/output/choose') {
-        return json(res, 200, await saveFolder.choose(sourceFile(new URL(req.url, origin).searchParams)));
+        const controller = new AbortController();
+        res.once('close', () => controller.abort()); // the page was closed, or the user pressed Cancel
+        return json(res, 200, await saveFolder.choose(sourceFile(new URL(req.url, origin).searchParams), controller.signal));
       }
       if (req.method === 'POST' && path === '/api/save') {
         const size = Number(req.headers['content-length']);

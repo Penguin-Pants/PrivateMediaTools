@@ -505,7 +505,7 @@ async function test() {
     const { SaveFolder: Chooser } = await import(pathToFileURL(join(assetsRoot, 'video/savefolder.mjs')));
     const choosing = await startVideoServer({
       assetsRoot, tempRoot: work,
-      saveFolder: new Chooser('page', { subfolder: 'redlightcorrector', file: join(root, 'page-choice.json'), window: async () => (opened += 1, reply) }),
+      saveFolder: new Chooser('page', { subfolder: 'redlightcorrector', file: join(root, 'page-choice.json'), window: async (title, start, { signal } = {}) => (opened += 1, reply === 'wait' ? new Promise((resolve) => signal?.addEventListener('abort', () => resolve(null))) : reply) }),
     });
     const second = await browser.newContext();
     try {
@@ -547,10 +547,16 @@ async function test() {
       assert.equal(opened, 4);
       const mayLeave = () => view.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })));
       assert.equal(await mayLeave(), false, 'a warning, because the photo is not saved');
-      reply = folderB;
+      // The page names the wait for the window. Cancel closes the window, so Retry opens a new one.
+      reply = 'wait';
       await view.getByRole('button', { name: 'Save to folder' }).click();
+      await view.getByText('Waiting for the folder window. Choose the folder that holds IMG_8.jpg.', { exact: false }).waitFor();
+      await view.getByRole('button', { name: 'Cancel' }).click();
+      await view.getByText('Export cancelled.', { exact: true }).waitFor();
+      reply = folderB;
+      await view.getByRole('button', { name: 'Retry incomplete exports' }).click();
       await view.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
-      assert.equal(opened, 5);
+      assert.equal(opened, 6);
       assert.equal(await mayLeave(), true, 'no warning after the save');
       assert.deepEqual(await readdir(join(folderB, 'redlightcorrector')), ['IMG_8_natural.jpg']);
     } finally {

@@ -163,6 +163,7 @@ async function folderRequest(action, file) {
 // Returns true if the folder is known. Otherwise the status line says why not.
 async function ensureFolder(file) {
   if ((await folderRequest("", file)).folder) return true;
+  setStatus(`Waiting for the folder window. Choose the folder that holds ${file?.name ?? "the image"}. If you do not see the window, press Alt+Tab.`);
   const { folder, reason } = await folderRequest("/choose", file);
   if (folder) return true;
   setStatus(reason === "wrong"
