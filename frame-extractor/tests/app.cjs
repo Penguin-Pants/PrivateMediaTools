@@ -142,6 +142,24 @@ async function main() {
       assert.deepEqual(await savedFrames(page), [0, 90, 180, 270]);
     });
 
+    await test("the page does not scroll while frames are extracted", {}, async (page) => {
+      await page.setViewportSize({ width: 800, height: 500 });
+      await load(page, small);
+      await page.fill("#interval", "0.1");
+      await page.locator("#extractBtn").scrollIntoViewIfNeeded();
+      const before = await page.evaluate(() => {
+        window.scrolls = [];
+        addEventListener("scroll", () => scrolls.push(scrollY));
+        return scrollY;
+      });
+      await page.evaluate(() => document.querySelector("#extractBtn").click());
+      await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 30000 });
+      await page.waitForTimeout(200);
+      assert.ok(await page.evaluate(() => document.querySelector("#grid").lastElementChild.getBoundingClientRect().bottom > innerHeight), "the frames go below the screen");
+      assert.equal(await page.evaluate(() => scrollY), before);
+      assert.deepEqual((await page.evaluate(() => scrolls)).filter((y) => y !== before), []);
+    });
+
     // Playwright keeps every tab visible. This connection leaves the tabs as they are for a user, so tabs behind another tab are hidden.
     await test("tabs in the background extract at the same time and save the right frames", {}, async () => {
       const port = await new Promise((resolve) => {
