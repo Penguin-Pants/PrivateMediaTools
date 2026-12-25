@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -139,6 +140,68 @@ async function main() {
       await page.click("#extractBtn");
       await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 90000 });
       assert.deepEqual(await savedFrames(page), [0, 90, 180, 270]);
+    });
+
+    await test("the page does not scroll while frames are extracted", {}, async (page) => {
+      await page.setViewportSize({ width: 800, height: 500 });
+      await load(page, small);
+      await page.fill("#interval", "0.1");
+      await page.locator("#extractBtn").scrollIntoViewIfNeeded();
+      const before = await page.evaluate(() => {
+        window.scrolls = [];
+        addEventListener("scroll", () => scrolls.push(scrollY));
+        return scrollY;
+      });
+      await page.evaluate(() => document.querySelector("#extractBtn").click());
+      await page.waitForFunction(() => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { timeout: 30000 });
+      await page.waitForTimeout(200);
+      assert.ok(await page.evaluate(() => document.querySelector("#grid").lastElementChild.getBoundingClientRect().bottom > innerHeight), "the frames go below the screen");
+      assert.equal(await page.evaluate(() => scrollY), before);
+      assert.deepEqual((await page.evaluate(() => scrolls)).filter((y) => y !== before), []);
+    });
+
+    // Playwright keeps every tab visible. This connection leaves the tabs as they are for a user, so tabs behind another tab are hidden.
+    await test("tabs in the background extract at the same time and save the right frames", {}, async () => {
+      const port = await new Promise((resolve) => {
+        const server = net.createServer().listen(0, "127.0.0.1", () => { const free = server.address().port; server.close(() => resolve(free)); });
+      });
+      const own = await chromium.launch({
+        channel: "chromium",   // the headless shell never hides a tab
+        // In the background, Chrome delays page timers a lot after 5 minutes. Here it does that after 1 second.
+        args: ["--remote-debugging-port=" + port, "--enable-features=IntensiveWakeUpThrottling:grace_period_seconds/1"],
+        ignoreDefaultArgs: ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"],
+      });
+      try {
+        const context = (await chromium.connectOverCDP("http://127.0.0.1:" + port, { noDefaults: true })).contexts()[0];
+        const tabs = [];
+        for (let i = 0; i < 3; i++) {
+          const page = await context.newPage();
+          await page.goto(PAGE);
+          await load(page, slow);
+          tabs.push(page);
+        }
+        const [first, second, picker] = tabs;
+        await first.fill("#interval", "1.505");
+        await second.fill("#interval", "0.505");
+        await picker.click("#picker summary");
+        await picker.waitForFunction(() => /^Frame 1 of 300 /.test(document.querySelector("#frameInfo").textContent), null, { timeout: 30000 });
+
+        await (await context.newPage()).bringToFront();
+        for (const page of tabs) await page.waitForFunction(() => document.hidden, null, { polling: 100, timeout: 5000 });
+        for (const page of [first, second]) await page.evaluate(() => document.querySelector("#extractBtn").click());
+        await picker.evaluate(() => document.querySelector("#findBtn").click());
+        for (const page of tabs) await page.waitForFunction(
+          () => /^(Done|Error)/.test(document.querySelector("#status").textContent), null, { polling: 100, timeout: 60000 });
+
+        assert.deepEqual(await Promise.all(tabs.map((page) => page.evaluate(() => document.hidden))), [true, true, true]);
+        assert.deepEqual(await savedFrames(first), [0, 90, 180, 270]);
+        assert.deepEqual(await savedFrames(second), [0, 30, 60, 90, 121, 151, 181, 212, 242, 272]);
+        const names = await picker.locator("#grid img").evaluateAll((all) => all.map((img) => Number(/frame_(\d+)_/.exec(img.title)[1])));
+        assert.ok(names.length > 10);
+        assert.deepEqual((await savedFrames(picker)).map((number) => number + 1), names);
+      } finally {
+        await own.close();
+      }
     });
 
     await test("frames go in a new folder next to the movie, and only in the folder that holds the movie", {}, async (page) => {

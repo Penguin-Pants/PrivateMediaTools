@@ -1487,6 +1487,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
 
+    // Gives the browser time to put the decoded frame in the <video>: two animation frames, or 50 ms.
+    // A tab in the background gets no animation frames, and its own timers are late by up to a minute.
+    // A timer in a worker stays exact there.
+    const clock = new Worker(URL.createObjectURL(new Blob(["onmessage = ({ data }) => setTimeout(postMessage, 50, data);"], { type: "text/javascript" })));
+    let waits = 0;
+    function painted() {
+      return new Promise((resolve) => {
+        const mine = ++waits;
+        clock.onmessage = ({ data }) => { if (data === mine) resolve(); };   // not the late answer for an earlier frame
+        clock.postMessage(mine);
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+    }
+
     // Resolves only when the browser reports that the seek is complete. A slow
     // seek must never fall through, because the canvas would get the old frame.
     const SEEK_LIMIT_MS = 30000;
@@ -1498,8 +1512,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           video.removeEventListener("error", onError);
           abortSeek = null;
           if (error) reject(error);
-          // wait two animation frames so the decoded frame is actually painted
-          else requestAnimationFrame(() => requestAnimationFrame(resolve));
+          else painted().then(resolve);
         };
         // a late event from an earlier seek arrives while this one is still in progress
         const onSeeked = () => { if (!video.seeking) end(); };
@@ -1583,6 +1596,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (video.requestVideoFrameCallback) id = video.requestVideoFrameCallback(watch);
       try { await seekTo((from + to) / 2); }
       finally { if (id) video.cancelVideoFrameCallback(id); }
+      if (real === null && window.VideoFrame) {   // a tab in the background gets no callback
+        const frame = new VideoFrame(video);
+        real = frame.timestamp / 1e6;
+        frame.close();
+      }
       return real === null ? index : frameAt(times, real);
     }
 
@@ -1728,9 +1746,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     function addFrame(frame, selected) {
-      const card = renderFrameCard(frame, selected);   // thumbnail + checkbox + per-frame Download
+      renderFrameCard(frame, selected);   // thumbnail + checkbox + per-frame Download
       extractedFrames.push(frame); unsaved = true;
-      return card;
     }
 
     // Each task returns its last message, or nothing if it was cancelled.
@@ -1759,16 +1776,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           (time) => `${pad(i + 1, width)}_${time.toFixed(2)}`, false);
         if (source !== currentFile) return;
         if (!frame) { setStatus(`Cancelled at ${i} / ${times.length}`); return; }
-        // follow new frames only while the latest frame is on screen,
-        // so scrolling up to look at earlier frames is not interrupted
-        const follow = i === 0 || lastCardVisible();
-        const card = addFrame(frame, true);
-        if (follow) card.scrollIntoView({ block: "end" });
+        addFrame(frame, true);
 
         progress.value = i + 1;
         setStatus(`Captured ${i + 1} / ${times.length}`);
-        // yield so the UI can paint (frames appear live as they're captured)
-        await new Promise((r) => setTimeout(r, 0));
+        // yield so the UI can paint (frames appear live as they're captured). A hidden tab paints nothing, and this timer is late there.
+        if (!document.hidden) await new Promise((r) => setTimeout(r, 0));
       }
       return `Done. ${extractedFrames.length} frames ready — download individually, or use the buttons above.`;
     }
@@ -1825,13 +1838,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return `Done. Checked ${checked.length} of ${near.length} frames. The ${best.length} sharpest are below. Select the ones that you want.`;
     }
 
-    function lastCardVisible() {
-      const last = grid.lastElementChild;
-      if (!last) return true;
-      const r = last.getBoundingClientRect();
-      return r.top < window.innerHeight && r.bottom > 0;
-    }
-
     // Build one thumbnail card with a select checkbox and its own download button.
     // Clicking anywhere on the card (except the buttons) toggles its selection.
     function renderFrameCard(frame, selected) {
@@ -1853,7 +1859,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
       const img = document.createElement("img");
       img.src = frame.url; img.title = frame.name; img.alt = frame.name;
-      // reserve the image height now so auto-scroll lands correctly before it loads
+      // reserve the image height now so the page does not jump when it loads
       img.width = video.videoWidth; img.height = video.videoHeight;
 
       const cap = document.createElement("div");
@@ -1875,7 +1881,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
       card.appendChild(pick); card.appendChild(img); card.appendChild(cap);
       grid.appendChild(card);
-      return card;
     }
 
     function syncCard(frame) {

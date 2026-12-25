@@ -17,7 +17,7 @@ Browser tool that extracts frames from a video at set intervals, or one exact fr
 
 - Install: none found
 - Run: open `index.html` in a browser (unverified, from `README.md` usage section)
-- Test all: `node tests/app.cjs` (needs Playwright with Chromium, FFmpeg and ExifTool)
+- Test all: `node tests/app.cjs` (needs Playwright with the full Chromium, FFmpeg and ExifTool)
 - Test one: `node tests/app.cjs "part of a test name"`
 - GitHub runs all tests on Windows: `../.github/workflows/frame-extractor.yml`
 - Lint: none found
@@ -44,6 +44,7 @@ Browser tool that extracts frames from a video at set intervals, or one exact fr
 - Frames must inherit all metadata of the movie (owner requirement, 2026-12-22). Never lose metadata without a message. The README table tells where each type goes.
 - The dates of a frame are the dates of the movie plus the time of the frame (owner requirement, 2026-12-22). Sorting by date must give the order of the movie.
 - There is one `<video>`. Everything that moves it runs through `inOrder()`, one task at a time.
+- A tab in the background must continue to extract (owner requirement, 2026-12-25). There, `requestAnimationFrame` and `requestVideoFrameCallback` never run, and page timers are late by up to a minute. Never wait for them only. Use `painted()`.
 - `FrameMetadata.frameTimes` must give the times that Chrome gives (`mediaTime`), also for edit lists. The picker seeks to the middle of a frame and labels it with the frame that the browser reports.
 - The Chromium of Playwright cannot play H.264 or HEVC. The tests compare the times of H.264 files with FFmpeg only.
 - Sharpness only sorts the frames. Never select or save a frame for the user because it is sharp.

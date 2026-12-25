@@ -15,13 +15,16 @@ Extract individual frames from a video — entirely in your browser. One `index.
 4. The Network tab stays empty (or shows only the local `index.html`). Nothing leaves your machine.
 
 ## How it works
-Hidden `<video>` → seek to each timestamp → wait for `seeked` (however slow the seek is) + two animation frames → `drawImage` onto a `<canvas>` at the video's original resolution → `canvas.toBlob`. Each frame is shown as a thumbnail immediately and kept in memory so you can download it individually, or zip a selection / all of them in-memory with JSZip and save via a generated link.
+Hidden `<video>` → seek to each timestamp → wait for `seeked` (however slow the seek is) + two animation frames (or 50 ms, because a tab in the background gets no animation frames) → `drawImage` onto a `<canvas>` at the video's original resolution → `canvas.toBlob`. Each frame is shown as a thumbnail immediately and kept in memory so you can download it individually, or zip a selection / all of them in-memory with JSZip and save via a generated link.
 
 ## Usage
 Open `index.html`, drop in a video, set the interval/format, click **Extract frames**. Thumbnails appear live as each frame is captured. When it finishes you can:
 - **Download** any single frame with the button on its thumbnail,
 - click the thumbnails (or their checkboxes) to select frames, then **Download selected** (one file if you pick one, a `frames_selected.zip` if you pick several),
 - or **Download all as ZIP** (`frames.zip`).
+
+### Several videos at the same time
+Open Frame Extractor in one tab for each video and start each extraction. A tab continues when you go to another tab or minimize the window. The tabs share the video decoder and the memory of the computer, so each one is slower than one tab alone. Keep each tab open until you saved its frames.
 
 ### Pick the best frame
 Open **Pick the best frame** to go to one exact frame.
