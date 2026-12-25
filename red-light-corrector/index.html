@@ -102,8 +102,12 @@
       <div class="actions">
         <button id="save-folder" class="primary" type="button">Save to folder</button>
         <button id="save-zip" type="button">Export ZIP</button>
-        <button id="download" class="primary" type="button" hidden>Download ZIP</button>
+        <span id="downloads" class="actions"></span>
         <button id="retry-export" type="button" hidden>Retry incomplete exports</button>
+      </div>
+      <div id="export-activity" hidden>
+        <p id="export-status"></p>
+        <progress id="export-progress" aria-labelledby="export-status" max="1" value="0"></progress>
       </div>
       <p id="output-note" hidden>Save to folder puts the corrected photos in the new folder redlightcorrector, next to the originals. The app asks for the folder of the originals at the first save, and checks that it holds them.</p>
       <p id="job-help" hidden>Save to job makes the corrected photo the one that the next tool opens. The original does not change. With more than one mode, the first mode is that photo and the other modes are added to the job. Check only the photos that need a correction.</p>
