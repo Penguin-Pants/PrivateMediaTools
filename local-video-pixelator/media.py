@@ -218,6 +218,9 @@ class Clip:
         self.manual.setdefault(start, []).append(seed)
         self.changed()
 
+    def has_artwork(self):
+        return any(s.get("disposition", {}).get("attached_pic") for s in self.info["streams"])
+
     def has_edits(self):
         return any(k not in self.disabled for k in range(len(self.tracks))) or any(
             self.manual.values()
@@ -1127,14 +1130,14 @@ def timing_difference(clip, target, index, stop):
     return report
 
 
-def verify_copied(clip, target, stop, edited=True):
+def verify_copied(clip, target, stop):
     original = payloads(clip.path, stop)
     copied = payloads(target, stop)
-    mapping = {s["index"]: i for i, s in enumerate(edited_streams(clip.info))} if edited else None
+    mapping = {s["index"]: i for i, s in enumerate(edited_streams(clip.info))}
     for index, (count, content, timing) in original.items():
-        if mapping is not None and index not in mapping:
+        if index not in mapping:
             continue
-        other = copied.get(mapping[index] if mapping is not None else index)
+        other = copied.get(mapping[index])
         if not other or other[:2] != (count, content):
             clip.diagnostic.update(
                 expected_packets=count, copied_packets=other[0] if other else 0
@@ -1207,8 +1210,8 @@ def verify(clip, target, stop, reencoded, block=32):
             for s in data["streams"]
         ]
 
-    expected_info = {**clip.info, "streams": edited_streams(clip.info)} if reencoded else clip.info
-    if tracks(expected_info) != tracks(after) or (reencoded and edited_streams(after) != after["streams"]):
+    expected_info = {**clip.info, "streams": edited_streams(clip.info)}
+    if tracks(expected_info) != tracks(after) or edited_streams(after) != after["streams"]:
         raise Notice(
             f"Stream layout changed from {tracks(clip.info)} to {tracks(after)}",
             "Some audio, captions or other tracks changed. The copy was not saved. Try another source copy.",
@@ -1227,7 +1230,7 @@ def verify(clip, target, stop, reencoded, block=32):
             "HDR10 mastering or content light metadata changed",
             "The brightness or color information changed. Try a different copy of the original.",
         )
-    verify_copied(clip, target, stop, reencoded)
+    verify_copied(clip, target, stop)
     if any(
         s.get("codec_tag_string") == "mebx" for s in clip.info["streams"]
     ) and quicktime.descriptions(clip.path, stop) != quicktime.descriptions(
@@ -1470,6 +1473,8 @@ def export(clip, block, stop, progress, folder=None, publish=None):
                     progress(0.8 * dst.tell() / stat.st_size)
             stage(progress, stop, "Verifying tracks and frames")
             progress(0.85)
+            if clip.has_artwork():
+                quicktime.clear_copy_artwork(target, stop)
             uncertain = verify(clip, target, stop, False, block)
         progress(0.96)
         stage(progress, stop, "Comparing metadata and dates")
@@ -1479,7 +1484,7 @@ def export(clip, block, stop, progress, folder=None, publish=None):
         clip.report.compare(clip.path, target, final, stop)
         stop()
         final_info = probe(target, stop)
-        before = {**clip.info, "streams": edited_streams(clip.info)} if reencoded else clip.info
+        before = {**clip.info, "streams": edited_streams(clip.info)}
         clip.report.stream_tags(before, final_info)
         if uncertain:
             clip.report["Review:Inconclusive mosaic frames"] = [None, uncertain]

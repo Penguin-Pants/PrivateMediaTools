@@ -430,6 +430,24 @@ def remove_art(data, kind, header):
     return bytes(result)
 
 
+def clear_copy_artwork(target, stop):
+    """Clear cover tags in a temporary copy without shifting any media offsets."""
+    with target.open("r+b") as output:
+        header, tracks = movie(output, stop)
+        for parent in (header, *tracks):
+            for box in parent.children:
+                if box.kind not in (b"udta", b"meta"):
+                    continue
+                stop()
+                if box.size > 64 * 1024**2:
+                    raise MovieError("Oversized tag box")
+                data = read(output, box.start, box.size)
+                clean = remove_art(data, box.kind, box.header)
+                if clean != data:
+                    output.seek(box.start)
+                    output.write(clean)
+
+
 def tags_of(file, parent, stop):
     """Return the tag boxes of a movie or track. Only previews of the unedited picture are left out."""
     result = b""

@@ -265,6 +265,16 @@ class ExportTests(unittest.TestCase):
         self.assertNotIn(b"covr", data)
         self.assertIn(b"Keep me", data)
 
+        # A standalone export with all boxes disabled must also remove the portrait.
+        (self.root / "pixelated" / path.name).unlink()
+        clip.manual.clear()
+        original = path.read_bytes()
+        export(clip, 16, noop, noop)
+        plain = (self.root / "pixelated" / path.name).read_bytes()
+        self.assertNotIn(art.read_bytes(), plain)
+        self.assertIn(b"Keep me", plain)
+        self.assertEqual(original, path.read_bytes())
+
     def test_vfr_audio_timecode_and_metadata(self):
         path = self.root / "with space.MOV"
         ffmpeg(
