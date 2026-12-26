@@ -51,6 +51,7 @@ async function main() {
     const movie = page.getByLabel("Video from the job Garden & party");
     await movie.selectOption({ label: "a clip.mp4" });
     await page.waitForFunction(() => __fe.loaded);
+    if (!await page.locator('#format option[value="image/webp"]').isDisabled()) throw Error("WebP available in job");
     await page.getByRole("button", { name: "Extract frames" }).click();
     await page.getByText("Done. 2 frames ready").waitFor();
     // A changed selection during the save must not start a second save of the same frames.

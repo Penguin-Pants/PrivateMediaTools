@@ -40,7 +40,7 @@ FRAME_FILES = {"/" + tools.FRAMES: "text/html; charset=utf-8",
 FRAME_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; "
              "img-src blob: data:; media-src 'self' blob:; font-src data:; worker-src blob:; connect-src 'self' blob:; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-FRAME_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,220}\.(png|jpg|webp)')
+FRAME_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,220}\.(png|jpg)')
 MAX_FRAME = 512 * 1024 * 1024
 KEEP = 24 * 3600  # seconds that the launcher stays after it opened a tool, because the tool has a link back to it
 UNEXPECTED = "The launcher could not finish this action. Try again."
@@ -255,6 +255,10 @@ class Launcher:
         try:
             with open(temp, "xb") as output:
                 write(output)
+            with temp.open("rb") as frame:
+                signature = b"\x89PNG\r\n\x1a\n" if file.endswith(".png") else b"\xff\xd8\xff"
+                if not frame.read(8).startswith(signature):
+                    raise JobError("The frame must match its JPEG or PNG extension.")
             dates.set_dates(temp, *[int(date * 1e6)] * 3)
             return {"file": jobfile.save_new(folder, item_id, temp, file)["current"]}
         except OSError as err:
