@@ -104,14 +104,14 @@ class Checker:
     def __init__(self):
         self.files, self.session = None, 0
         self.lock = threading.Lock()  # one decision at a time
-        self.running, self.failed, self.every, self.last = None, {}, set(), None
+        self.running, self.failed, self.last = None, {}, None
         self.wake, self.closed = threading.Event(), False
         self.worker = threading.Thread(target=self.work, daemon=True)
         self.worker.start()
 
     def open(self, folder):
         files = open_files(folder)
-        self.files, self.failed, self.every, self.last = files, {}, set(), None
+        self.files, self.failed, self.last = files, {}, None
         self.session += 1
         self.wake.set()
 
@@ -142,7 +142,7 @@ class Checker:
                 continue
             self.failed.pop(item["id"], None)
             check = valid(item, path)
-            if check is None or (item["id"] in self.every and not check.get("every")):
+            if check is None or check.get("requested") or (check.get("every") and "decoded" not in check):
                 return item, path, now
         return None
 
@@ -164,11 +164,13 @@ class Checker:
                 self.wake.wait(1)
 
     def examine(self, files, item, path, now):
-        item_id, every = item["id"], item["id"] in self.every
+        item_id = item["id"]
+        previous = copy.deepcopy(item.get("check"))
+        every = bool(previous and (previous.get("requested") or previous.get("every")))
         self.running = running = {"id": item_id, "part": 0.0}
 
         def stop():
-            if self.closed or self.files is not files or (item_id in self.every) != every:
+            if self.closed or self.files is not files:
                 raise Stopped
 
         try:
@@ -182,9 +184,14 @@ class Checker:
             return
 
         def change(target):
+            if target.get("check") != previous or stamp(path) != now:
+                return
             if target.get("status") == item.get("status") and finished(target) == finished(item):
                 if target["status"] == "approved":  # the approval was for another file or a shorter check
                     target["status"] = "covered" if target.get("covered") else "clear"
+                if every and not result["every"]:
+                    result["requested"] = True
+                    self.failed[item_id] = (finished(item), now)
                 target["check"] = {"file": finished(item), "stamp": now, **result}
 
         files.change(item_id, change)
@@ -216,7 +223,9 @@ class Checker:
             return {**shown, "state": "failed"}
         if running and running["id"] == item["id"]:
             shown["part"] = running["part"]
-        if status == "approved" and shown["check"]:
+        if shown["check"] and shown["check"].get("requested"):
+            shown["state"] = "failed" if self.failed.get(item["id"]) == (file, shown["stamp"]) else "waiting"
+        elif status == "approved" and shown["check"]:
             shown["state"] = "approved"
         elif self.failed.get(item["id"]) == (file, shown["stamp"]):
             shown["state"] = "failed"
@@ -235,9 +244,26 @@ class Checker:
         item = self.item(item_id)
         return self.files.path(finished(item) or (sent_back(item) or {}).get("file") or item.get("current"))
 
-    def examine_all(self, item_id):
+    def examine_all(self, item_id, every=True):
+        files = self.files
         self.item(item_id)
-        self.every.add(item_id)
+
+        def request(item):
+            path = self.path_of(files, item)
+            check = valid(item, path) if path else None
+            if item.get("kind") != "video" or not check:
+                raise JobError(GONE)
+            if every:
+                item["check"] = {**check, "requested": True}
+            else:
+                item.pop("check", None)  # make a fresh sample
+            if item["status"] == "approved":
+                item["status"] = "covered" if item.get("covered") else "clear"
+
+        with self.lock:
+            files.change(item_id, request)
+            self.failed.pop(item_id, None)
+            self.last = None
         self.wake.set()
 
     def decide(self, item_id, seen, change):
@@ -264,7 +290,7 @@ class Checker:
 
     def approve(self, item_id, seen):
         def change(item, check):
-            if not check:
+            if not check or check.get("requested") or (check.get("every") and "decoded" not in check):
                 raise JobError("This file is not checked yet.")
             item["status"] = "approved"
         self.decide(item_id, seen, change)

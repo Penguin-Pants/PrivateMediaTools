@@ -182,8 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             checker.approve(body.get("id"), body.get("stamp"))
         elif action == "send-back":
             checker.send_back(body.get("id"), body.get("stamp"), body.get("wrong") or [])
-        elif action == "every":
-            checker.examine_all(body.get("id"))
+        elif action in ("every", "sample"):
+            checker.examine_all(body.get("id"), action == "every")
         elif action == "undo":
             checker.undo()
         else:

@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
@@ -231,6 +232,26 @@ class ServerTests(unittest.TestCase):
         self.call("every", id="four")
         self.wait(lambda items: items["four"]["check"]["every"])
         self.assertEqual(self.saved()["four"]["status"], "covered")
+
+    def test_failed_rescan_blocks_approval_and_can_retry(self):
+        self.wait()
+        self.decide("approve", "four")
+        with mock.patch.object(reader, "check", side_effect=ValueError("decoder stopped")):
+            self.call("every", id="four")
+            self.wait(lambda items: items["four"]["state"] == "failed")
+            self.decide("approve", "four", 409)
+            self.assertEqual(self.saved()["four"]["status"], "covered")
+        self.call("every", id="four")
+        self.wait(lambda items: items["four"]["check"]["every"])
+
+    def test_untimed_picture_is_counted(self):
+        with mock.patch.object(reader, "open_video") as opened, mock.patch.object(reader, "upright", return_value=1):
+            video = opened.return_value.__enter__.return_value
+            video.streams.video = [mock.Mock(start_time=0, time_base=1, duration=2)]
+            video.decode.return_value = [mock.Mock(time=0), mock.Mock(time=None)]
+            counts = {"decoded": 0, "untimed": 0}
+            self.assertEqual(len(list(reader.frames("test", True, counts=counts))), 1)
+            self.assertEqual(counts, {"decoded": 2, "untimed": 1})
 
     def test_check_every_picture(self):
         self.wait()

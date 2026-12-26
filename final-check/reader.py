@@ -42,7 +42,7 @@ def upright(frame):
     return numpy.ascontiguousarray(numpy.rot90(frame.to_ndarray(format="rgb24"), round(frame.rotation / 90)))
 
 
-def frames(path, every=False, stop=lambda: None, progress=lambda part: None):
+def frames(path, every=False, stop=lambda: None, progress=lambda part: None, counts=None):
     """Yield (seconds, picture) for five pictures of each second and the last one, or for every picture."""
     with open_video(path) as video:
         stream = video.streams.video[0]
@@ -52,6 +52,9 @@ def frames(path, every=False, stop=lambda: None, progress=lambda part: None):
         length = float((stream.duration or 0) * stream.time_base)
         for frame in video.decode(stream):
             stop()
+            if counts is not None:
+                counts["decoded"] += 1
+                counts["untimed"] += int(frame.time is None)
             if frame.time is None:
                 continue
             seconds = max(0.0, frame.time - start)
@@ -114,19 +117,21 @@ class Groups:
 
 def check(path, every=False, stop=lambda: None, progress=lambda part: None):
     """Examine one finished file. Returns the fields for `check` in job.json."""
+    counts = {}
     if kind_of(path) == "photo":
         picture, _ = photo(path)
         size, faces, count, last = picture.shape[:2], look(picture), 1, None
     else:
         groups, count, size = Groups(2.5 * STEP), 0, (0, 0)
-        for last, picture in frames(path, every, stop, progress):
+        counts = {"decoded": 0, "untimed": 0}
+        for last, picture in frames(path, every, stop, progress, counts):
             groups.add(last, look(picture))
             size, count = picture.shape[:2], count + 1
         if not count:
             raise ValueError("the video has no pictures")
         faces = groups.result()
     faces.sort(key=lambda f: f["covered"])  # visible faces first, in time order
-    return {**({} if last is None else {"length": round(last, 3)}), "width": size[1], "height": size[0], "pictures": count, "every": every,
+    return {**counts, **({} if last is None else {"length": round(last, 3)}), "width": size[1], "height": size[0], "pictures": count, "every": every and not counts.get("untimed"),
             "faces": faces[:MOST], "more": max(0, len(faces) - MOST)}
 
 
