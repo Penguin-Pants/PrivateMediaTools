@@ -1177,7 +1177,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       } else {
         msg = "Couldn't decode this video — your browser's <video> doesn't support its codec or container.";
       }
-      if (universalReady && triedTranscode) {
+      if (lean) {
+        notify(msg + " Try the full Frame Extractor package.", true);
+      } else if (universalReady && triedTranscode) {
         msg += " The universal decoder also couldn't produce a playable file.";
         notify(msg, true);
       } else {
@@ -1192,6 +1194,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     // app never uses the network. It is the single-threaded core, because the
     // multi-threaded one needs SharedArrayBuffer, which browsers do not give to a
     // page opened from disk.
+    // A single-file copy can opt out without a build step.
+    const lean = location.protocol === "file:" && /\/lean\.html$/i.test(location.pathname);
+    if (lean) {
+      universalBtn.hidden = true;
+      universalBtn.classList.add("hidden");
+      universalState.textContent = "Lean copy. Browser codecs only. Some frame times and metadata require the full package.";
+    }
     const DECODER_SRC = "decoder/ffmpeg-core.pack.js";
     let decoderFiles = null;    // { js, wasm } blobs once loaded
     let universalReady = false; // true once the decoder is loaded
@@ -1215,6 +1224,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
 
     async function ensureDecoder() {
+      if (lean) throw new Error("this operation requires the full Frame Extractor package");
       if (universalReady) return;
       await loadScript(DECODER_SRC);
       const packed = window.FE_DECODER;

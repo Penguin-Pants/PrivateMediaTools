@@ -772,6 +772,16 @@ async function main() {
       await notice(page, /do not have all metadata of the movie: .*fragmented/);
     });
 
+    const lean = path.join(tmp, "lean.html");
+    fs.copyFileSync(path.join(__dirname, "..", "index.html"), lean);
+    await test("lean copy runs without a decoder folder", { page: pathToFileURL(lean).href }, async (page) => {
+      assert.ok(await page.locator("#universalBtn").isHidden());
+      assert.match(await page.textContent("#universalState"), /Browser codecs only/);
+      await load(page, small);
+      await page.click("#extractBtn");
+      await page.locator("#grid img").first().waitFor();
+    });
+
     const alone = path.join(tmp, "index.html");
     fs.copyFileSync(path.join(__dirname, "..", "index.html"), alone);
     await test("a missing decoder folder gives a clear error", { page: pathToFileURL(alone).href }, async (page) => {
