@@ -12,3 +12,5 @@ The owner asked for a tool that adds a PNG or SVG logo to a folder of images, wi
 | W-006 | 2026-12-22 | HDR gain maps and depth data stay. Bulk Speed Pixelator removes them. | There they can show a face. A logo hides nothing. |
 | W-007 | 2026-12-22 | In a job, the source is the covered copy. The result goes in `watermarked/` and in its own field. | Other tools do not cover, correct or check a picture that already has a logo. |
 | W-008 | 2026-12-22 | A new run replaces earlier copies. | A changed logo or size must not make a second set of files. |
+
+A01. Job photos require approval for the exact source stamp. Standalone folders remain independent. Existing watermarked copies do not update automatically.

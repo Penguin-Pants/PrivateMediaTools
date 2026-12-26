@@ -261,7 +261,7 @@ function opened(folder) {
     Object.assign(document.createElement("li"), { textContent: name })));
   $("pick").textContent = "Choose a different folder";
   $("result").hidden = $("openOutput").hidden = true;
-  if (!folder.photos.length) showError(`This ${folder.job ? "job" : "folder"} has no JPG, PNG or HEIC photos.`);
+  if (!folder.photos.length && !folder.note) showError(`This ${folder.job ? "job" : "folder"} has no JPG, PNG or HEIC photos.`);
   show(0);
 }
 
