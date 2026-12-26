@@ -153,9 +153,13 @@ class Launcher:
         threading.Thread(target=self.run, args=(self.task, name), daemon=True).start()
 
     def run(self, task, name):
+        def begin_commit():
+            with self.lock:
+                task["committing"] = True
+
         try:
             folder, job = jobs.create_job(self.root, name, self.files, self.problems,
-                                          task["progress"], self.cancel.is_set)
+                                          task["progress"], self.cancel.is_set, begin_commit)
             self.sources, self.files, self.problems = [], [], []
             result = {"state": "done", "folder": folder.name, "copied": len(job["items"]),
                       "failed": sum(p["kind"] == "failed" for p in job["problems"]),
@@ -232,7 +236,11 @@ class Launcher:
         elif action == "create":
             self.create(body.get("name", ""))
         elif action == "cancel":
-            self.cancel.set()
+            with self.lock:
+                if self.busy() and not self.task.get("committing"):
+                    self.cancel.set()
+                else:
+                    raise JobError("The import has finished copying. Check the job result.")
         elif action == "choose-root":
             self.choose_root()
         elif action == "choose-program":

@@ -92,7 +92,7 @@ def scan(sources, root):
     return files, problems
 
 
-def create_job(root, name, files, problems, progress=None, cancelled=lambda: False):
+def create_job(root, name, files, problems, progress=None, cancelled=lambda: False, begin_commit=lambda: None):
     """Make a job folder and copy files into it. Returns (folder, job)."""
     name = job_name(name)
     if not files:
@@ -145,6 +145,8 @@ def create_job(root, name, files, problems, progress=None, cancelled=lambda: Fal
                 job["problems"].append(problem(path, entry["size"], "failed", reason_for(err)))
             expected += 2 * entry["size"]
             progress["done"] = expected
+        begin_commit()
+        step(0)
         job["state"] = "ready"
         write_json(folder / "job.json", job)
         return folder, job

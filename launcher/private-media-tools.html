@@ -195,6 +195,7 @@ function renderTask(task) {
   result.hidden = !task || running;
   if (!task) return;
   if (running) {
+    $("cancel").disabled = !!task.committing;
     const p = task.progress;
     $("runTitle").textContent = `Copy and check files for ${task.name}`;
     const part = p.total ? p.done / p.total : 0;
