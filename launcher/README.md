@@ -87,3 +87,5 @@ node tests/back.e2e.cjs
 ```
 
 The last three tests need Node.js and Playwright with Chromium. `frames.e2e.cjs` also needs FFmpeg.
+
+Use local drives for jobs. The launcher checks the configured and resolved drive and warns about possible sync folders. These checks cannot identify every sync client. Check the folder before importing.
