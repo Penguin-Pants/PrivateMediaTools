@@ -151,7 +151,7 @@ async function main() {
     await page.context().close();
 
     // The saved boxes cannot be read: the folder opens with a message.
-    const [file] = fs.readdirSync(home);
+    const file = fs.readdirSync(home).find(name => name.endsWith(".json"));
     fs.renameSync(path.join(home, file), path.join(work, "kept.json"));
     fs.mkdirSync(path.join(home, file));
     page = await open(["--pick", folder]);
