@@ -22,7 +22,7 @@ The launcher copies each photo and video, reads the copy again and compares it w
 - Supported: JPG, JPEG, PNG, HEIC, HEIF, MP4 and MOV.
 - Two files with the same name are both copied. The second one gets a number.
 - If a file cannot be copied, the job shows it. The other files are still copied.
-- **Cancel** deletes the new job folder. Your files stay. If a copy cannot be deleted, the page shows the folder.
+- **Cancel** is available until the final job record starts saving. An accepted cancellation deletes the new job folder. Your files stay. If a copy cannot be deleted, the page shows the folder.
 - The check can read from the memory of the computer, not from the disk. It finds copy errors, but not each disk error.
 
 Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a larger drive. Do not use a folder that a cloud service synchronizes.

@@ -153,6 +153,21 @@ class CreateTests(Case):
                 self.make()
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_cancel_after_final_verified_copy(self):
+        source = self.put("a.jpg")
+        event = threading.Event()
+        copy = jobs.copy_verified
+
+        def late_cancel(*args):
+            result = copy(*args)
+            event.set()
+            return result
+
+        with mock.patch.object(jobs, "copy_verified", late_cancel), self.assertRaises(jobs.Cancelled):
+            self.make(cancelled=event.is_set)
+        self.assertFalse((self.root / "Party").exists())
+        self.assertEqual(source.read_bytes(), JPEG)
+
     def test_cancel_removes_only_the_new_job(self):
         self.put("a.jpg")
         self.make("First")
