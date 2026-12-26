@@ -1,11 +1,9 @@
 import { Repair } from "./repair.js";
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const IMAGE_LOAD_TIMEOUT_MS = 60_000;
 
 const params = new URLSearchParams(location.search);
 const bgParam = params.get("bg");
-const srcParam = params.get("src");
 
 // The launcher gives its port and token. The link can lead to this computer only.
 const LAUNCHER = /^(\d{1,5})\.([\w-]+)$/.exec(new URLSearchParams(location.search).get("launcher"));
@@ -49,7 +47,7 @@ function setBusy(busy) {
   repair.setBusy(busy);
 }
 
-// source: a File, the address of an image, or a photo of the job.
+// source: a File or a photo of the job.
 async function process(source, name, item) {
   if (source.size > MAX_FILE_BYTES) {
     setStatus(`failed: file too large (max ${MAX_FILE_BYTES / (1024 * 1024)}MB)`);
@@ -60,11 +58,6 @@ async function process(source, name, item) {
   setBusy(true);
   try {
     let image = source;
-    if (typeof source === "string") {
-      const response = await fetch(source, { signal: AbortSignal.timeout(IMAGE_LOAD_TIMEOUT_MS) });
-      if (!response.ok) throw new Error(`could not load the image (HTTP ${response.status})`);
-      image = await response.blob();
-    }
     // A copy in memory, because an edge repair needs the photo again and the file can move or change.
     if (!item) image = new Blob([await image.arrayBuffer()]);
     setStatus("processing…");
@@ -266,8 +259,4 @@ else {
   folderRequest("").then(({ fixed }) => {
     if (fixed) note.textContent = `Save puts the cutout in ${fixed}.`;
   }, () => {});
-}
-if (srcParam) {
-  setStatus("loading image…");
-  process(srcParam, baseName(srcParam));
 }
