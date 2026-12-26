@@ -94,6 +94,52 @@ async function test() {
     assert.equal(await page.locator('#export-log li').count(), 6);
     assert.match(await page.locator('#export-log').textContent(), /test_natural_2\.png/);
 
+    // More than one ZIP: the page shows the progress, and no ZIP can be downloaded before the last photo is done.
+    const mayLeave = () => page.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    assert.equal(await mayLeave(), true, 'no warning after the download');
+    await page.evaluate(() => {
+      const { prototype } = RlcZip.Volume;
+      window.realFits = prototype.fits;
+      prototype.fits = function () { return this.central.length < 4; };
+      window.steps = [];
+      const note = () => window.steps.push({
+        text: document.querySelector('#export-status').textContent, value: document.querySelector('#export-progress').value,
+        max: document.querySelector('#export-progress').max, shown: document.querySelector('#export-progress').checkVisibility(),
+        ready: document.querySelectorAll('#downloads button:enabled').length,
+        waiting: document.querySelectorAll('#downloads button:disabled').length,
+        locked: ['save-zip', 'save-folder'].every((id) => document.getElementById(id).disabled),
+      });
+      window.stepsObserver = new MutationObserver(note);
+      window.stepsObserver.observe(document.querySelector('#export-status'), { childList: true });
+    });
+    await page.getByRole('button', { name: 'Export ZIP' }).click();
+    await page.getByText('Export run complete. 0 outputs failed. Download all 2 ZIP files.').first().waitFor();
+    const steps = await page.evaluate(() => { window.stepsObserver.disconnect(); return window.steps; });
+    const making = steps.filter(({ text }) => text.startsWith('Making the ZIP'));
+    assert.deepEqual(making.map(({ text }) => text), [1, 2, 3, 4, 5, 6].map((n) => 'Making the ZIP: photo ' + n + ' of 6.'));
+    assert.deepEqual(making.map(({ value }) => value), [0, 1, 2, 3, 4, 5]);
+    assert.ok(making.every(({ shown, max, ready, waiting, locked }) => shown && max === 6 && !ready && waiting === 1 && locked));
+    assert.equal(await page.locator('#export-progress').evaluate((bar) => bar.value), 6);
+    assert.equal(await page.locator('#downloads button').count(), 2);
+    assert.equal(await mayLeave(), false, 'a warning, because the ZIP files are not downloaded');
+    for (const part of [1, 2]) {
+      const event = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'Download ZIP ' + part }).click();
+      assert.equal((await event).suggestedFilename(), 'red-light-corrected-0' + part + '.zip');
+      assert.equal(await mayLeave(), part === 2);
+    }
+
+    // Cancel gives no part of a ZIP. Retry makes it with all photos.
+    await page.getByRole('button', { name: 'Export ZIP' }).click();
+    await page.getByText('Making the ZIP: photo 2 of 6.').first().waitFor();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByText('Export cancelled.').first().waitFor();
+    assert.equal(await page.locator('#downloads button').count(), 0);
+    await page.getByRole('button', { name: 'Retry incomplete exports' }).click();
+    await page.getByText('Download all 2 ZIP files.').first().waitFor();
+    assert.equal(await page.locator('#export-log li').filter({ hasText: 'in the ZIP' }).count(), 6);
+    await page.evaluate(() => { RlcZip.Volume.prototype.fits = window.realFits; });
+
     await page.locator('#format').selectOption('image/jpeg');
     await page.getByRole('button', { name: 'Export ZIP' }).click();
     await button.waitFor();

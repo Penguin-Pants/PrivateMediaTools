@@ -29,7 +29,7 @@
       return response.json();
     };
     if ((await ask('check')).folder) return;
-    say('Waiting for the folder window. Choose the folder that holds ' + file.name + '. If you do not see the window, press Alt+Tab. Cancel closes it.');
+    sayExport('Waiting for the folder window. Choose the folder that holds ' + file.name + '. If you do not see the window, press Alt+Tab. Cancel closes it.');
     const { folder, reason } = await ask('choose');
     if (folder) return;
     throw new Error(reason === 'wrong'
@@ -369,36 +369,52 @@
     return result.path;
   }
 
-  async function handoff(volume, part, signal) {
-    if (!volume.central.length) return;
-    signal.throwIfAborted();
-    const blob = volume.finish();
-    const button = byId('download');
-    button.textContent = 'Download ZIP ' + part;
-    button.hidden = false;
-    say('ZIP ' + part + ' is ready to download.');
-    try {
-      await new Promise((resolve, reject) => {
-        const abort = () => reject(new DOMException('Cancelled', 'AbortError'));
-        signal.addEventListener('abort', abort, { once: true });
-        button.onclick = () => {
-          signal.removeEventListener('abort', abort);
-          const link = document.createElement('a');
-          const url = objectURL(blob);
-          link.href = url;
-          link.download = 'red-light-corrected-' + String(part).padStart(2, '0') + '.zip';
-          document.body.append(link);
-          link.click();
-          link.remove();
-          setTimeout(() => revoke(url), 30000);
-          resolve();
-        };
-      });
-    } finally {
-      button.hidden = true;
-      button.onclick = null;
-    }
+  // The export panel is below the photos, so it shows the progress next to its buttons too.
+  function sayExport(message) {
+    say(message);
+    byId('export-status').textContent = message;
+    byId('export-activity').hidden = false;
   }
+
+  function showExport(message, done, count) {
+    sayExport(message);
+    byId('export-progress').max = count;
+    byId('export-progress').value = byId('progress').value = done;
+  }
+
+  function clearDownloads() {
+    for (const { dataset } of byId('downloads').children) revoke(dataset.url);
+    byId('downloads').replaceChildren();
+    byId('export-activity').hidden = true;
+  }
+
+  function downloadButton(text) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'primary';
+    button.textContent = text;
+    byId('downloads').append(button);
+    return button;
+  }
+
+  function offerDownload({ volume, jobs }, part) {
+    const button = downloadButton('Download ZIP ' + part);
+    const url = objectURL(volume.finish());
+    button.dataset.url = url;
+    button.onclick = () => {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'red-light-corrected-' + String(part).padStart(2, '0') + '.zip';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      for (const job of jobs) logExport(job, 'handed off to Chrome', job.notes);
+    };
+  }
+
+  // A ZIP that was not downloaded is work that the user can lose, like an adjustment that was not exported.
+  const canLoseWork = () => unsaved
+    || Boolean(lastExport?.jobs.some((job) => job.status !== 'saved' && job.status !== 'handed off to Chrome'));
 
   function planExport() {
     const photos = scoped(byId('export-scope').value).filter((photo) => photo.status === 'ready');
@@ -415,8 +431,12 @@
   async function performExport(plan, jobs, chooseFolder = false) {
     const controller = begin(jobs.length);
     const { signal } = controller;
-    let staged = [];
-    let volume = new RlcZip.Volume();
+    byId('export-progress').value = 0;
+    const zips = []; // each { volume, jobs }. The user gets them together, when the last photo is done.
+    const toZip = !plan.direct;
+    const waiting = toZip ? downloadButton('Download ZIP') : null;
+    if (waiting) waiting.disabled = true;
+    const doing = toZip ? 'Making the ZIP: photo ' : 'Preparing output ';
     try {
       const launcher = await launcherOutput;
       if (chooseFolder && !launcher) {
@@ -430,7 +450,7 @@
         // A closed window stops the run. This photo and the next ones stay incomplete, so Retry can finish them.
         if (plan.direct && launcher && !job.photo.file.inJob) await ensureOutput(job.photo.file, signal);
         logExport(job, 'Rendering');
-        say('Preparing output ' + (index + 1) + ' of ' + jobs.length + '.');
+        showExport(doing + (index + 1) + ' of ' + jobs.length + '.', index, jobs.length);
         try {
           const { blob, warnings, taken } = await runWorker({
             action: 'export', file: job.photo.file, fingerprint: job.photo.fingerprint,
@@ -446,33 +466,31 @@
             await saveFile(plan.destination, job.name, blob);
             logExport(job, 'saved', ('The file date is the export date. ' + job.notes).trim());
           } else {
-            if (!volume.fits(job.name, blob) && staged.length) {
-              await handoff(volume, plan.part++, signal);
-              for (const item of staged) logExport(item, 'handed off to Chrome', item.notes);
-              staged = [];
-              volume = new RlcZip.Volume();
-            }
-            await volume.add(job.name, blob, date);
+            if (!zips.at(-1)?.volume.fits(job.name, blob)) zips.push({ volume: new RlcZip.Volume(), jobs: [] });
+            const zip = zips.at(-1);
+            await zip.volume.add(job.name, blob, date);
             signal.throwIfAborted();
-            staged.push(job);
-            logExport(job, 'staged', job.notes);
+            zip.jobs.push(job);
+            logExport(job, 'in the ZIP', job.notes);
           }
         } catch (error) {
           logExport(job, error.name === 'AbortError' ? 'cancelled' : 'failed', error.message);
         }
-        byId('progress').value = index + 1;
+        byId('progress').value = byId('export-progress').value = index + 1;
       }
-      if (staged.length) {
-        await handoff(volume, plan.part++, signal);
-        for (const job of staged) logExport(job, 'handed off to Chrome', job.notes);
-      }
+      signal.throwIfAborted();
+      const ready = zips.filter((zip) => zip.jobs.length);
+      waiting?.remove();
+      for (const zip of ready) offerDownload(zip, plan.part++);
       const failed = jobs.filter((job) => job.status === 'failed').length;
-      say(signal.aborted ? 'Export cancelled.' : 'Export run complete. ' + failed + ' outputs failed.');
+      showExport('Export run complete. ' + failed + ' outputs failed.' + (ready.length > 1 ? ' Download all ' + ready.length + ' ZIP files.'
+        : ready.length ? ' The ZIP is ready to download.' : ''), jobs.length, jobs.length);
     } catch (error) {
-      for (const item of staged) logExport(item, signal.aborted ? 'cancelled' : 'failed', error.message);
-      say(error.name === 'AbortError' ? 'Export cancelled.' : 'Export could not start or finish. ' + error.message);
+      waiting?.remove();
+      for (const job of zips.flatMap((zip) => zip.jobs)) logExport(job, signal.aborted ? 'cancelled' : 'failed', error.message);
+      sayExport(error.name === 'AbortError' ? 'Export cancelled.' : 'Export could not start or finish. ' + error.message);
     } finally {
-      unsaved = jobs.some((job) => job.status !== 'saved' && job.status !== 'handed off to Chrome');
+      unsaved = false;
       end();
     }
   }
@@ -485,6 +503,7 @@
       return;
     }
     byId('export-log').replaceChildren();
+    clearDownloads();
     lastExport = { jobs, part: 1, destination: null, direct };
     void performExport(lastExport, jobs, direct);
   }
@@ -567,7 +586,7 @@
     event.preventDefault();
     if (!state.busy) importFiles(event.dataTransfer.files, false);
   });
-  const mayClear = () => !unsaved || confirm('Some adjustments are not exported yet. Remove these photos and their adjustments from the page?');
+  const mayClear = () => !canLoseWork() || confirm('Some adjustments are not exported yet. Remove these photos and their adjustments from the page?');
   byId('job-next').onclick = () => {
     if (state.photos.length + Math.min(jobFiles.length, jobBatch) <= jobBatch || mayClear()) void nextJobPhotos();
   };
@@ -584,6 +603,7 @@
     lastExport = null;
     unsaved = false;
     byId('export-log').replaceChildren();
+    clearDownloads();
     byId('progress').hidden = true;
     select(null);
     end();
@@ -669,7 +689,7 @@
     savedPreferences('Preset deleted.');
   };
   window.addEventListener('beforeunload', (event) => {
-    if (state.busy || unsaved) event.preventDefault();
+    if (state.busy || canLoseWork()) event.preventDefault();
   });
   window.addEventListener('pagehide', (event) => {
     if (event.persisted) return;

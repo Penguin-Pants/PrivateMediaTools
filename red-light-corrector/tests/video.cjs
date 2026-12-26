@@ -417,7 +417,7 @@ async function test() {
     for (const name of ['IMG_1_natural.jpg', 'IMG_1_natural (2).jpg']) {
       await page.getByRole('button', { name: 'Save to folder' }).click();
       await page.locator('#export-log').filter({ hasText: name }).waitFor();
-      await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      await page.locator('#status', { hasText: /Export run complete\. 0 outputs failed\./ }).waitFor();
       const saved = await readFile(join(outputFolder, name));
       assert.ok(saved.includes(phone.note), 'The maker note must stay.');
       assert.equal(saved.includes('OLD PREVIEW'), false);
@@ -447,7 +447,7 @@ async function test() {
     await page.getByRole('checkbox', { name: 'Check IMG_1.jpg' }).check();
     await page.getByRole('checkbox', { name: 'Balanced' }).check();
     await page.getByRole('button', { name: 'Save to job' }).click();
-    await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+    await page.locator('#status', { hasText: /Export run complete\. 0 outputs failed\./ }).waitFor();
     let items = await readItems();
     assert.partialDeepStrictEqual(items[0], { current: 'edited/IMG_1_natural.jpg', covered: null, status: 'new', boxes: [],
       corrected: { from: 'originals/IMG_1.jpg', to: 'edited/IMG_1_natural.jpg' } });
@@ -465,7 +465,7 @@ async function test() {
     await page.getByRole('checkbox', { name: 'Natural', exact: true }).uncheck();
     await page.getByRole('checkbox', { name: 'Aggressive' }).check();
     await page.getByRole('button', { name: 'Save to job' }).click();
-    await page.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+    await page.locator('#status', { hasText: /Export run complete\. 0 outputs failed\./ }).waitFor();
     assert.deepEqual((await readdir(join(job, 'edited'))).sort(), ['IMG_1_aggressive.jpg', 'IMG_1_balanced.jpg']);
 
     await page.getByRole('link', { name: 'Video' }).click();
@@ -533,7 +533,7 @@ async function test() {
       await view.locator('#files').setInputFiles(photo);
       await view.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'));
       await view.getByRole('button', { name: 'Save to folder' }).click();
-      await view.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      await view.locator('#status', { hasText: /Export run complete\. 0 outputs failed\./ }).waitFor();
       assert.equal(opened, 3, 'the folder of the video is the folder of the photo, so no new window');
       assert.deepEqual((await readdir(join(root, 'redlightcorrector'))).sort(), ['IMG_1_natural.jpg', 'red_corrected.mp4']);
 
@@ -543,19 +543,19 @@ async function test() {
       await view.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Analysis complete.'));
       reply = null;
       await view.getByRole('button', { name: 'Save to folder' }).click();
-      await view.getByText('No folder was chosen. Nothing was saved.', { exact: false }).waitFor();
+      await view.locator('#status', { hasText: /No folder was chosen\. Nothing was saved\./ }).waitFor();
       assert.equal(opened, 4);
       const mayLeave = () => view.evaluate(() => dispatchEvent(new Event('beforeunload', { cancelable: true })));
       assert.equal(await mayLeave(), false, 'a warning, because the photo is not saved');
       // The page names the wait for the window. Cancel closes the window, so Retry opens a new one.
       reply = 'wait';
       await view.getByRole('button', { name: 'Save to folder' }).click();
-      await view.getByText('Waiting for the folder window. Choose the folder that holds IMG_8.jpg.', { exact: false }).waitFor();
+      await view.locator('#status', { hasText: /Waiting for the folder window\. Choose the folder that holds IMG_8\.jpg\./ }).waitFor();
       await view.getByRole('button', { name: 'Cancel' }).click();
-      await view.getByText('Export cancelled.', { exact: true }).waitFor();
+      await view.locator('#status', { hasText: /Export cancelled\./ }).waitFor();
       reply = folderB;
       await view.getByRole('button', { name: 'Retry incomplete exports' }).click();
-      await view.getByText('Export run complete. 0 outputs failed.', { exact: true }).waitFor();
+      await view.locator('#status', { hasText: /Export run complete\. 0 outputs failed\./ }).waitFor();
       assert.equal(opened, 6);
       assert.equal(await mayLeave(), true, 'no warning after the save');
       assert.deepEqual(await readdir(join(folderB, 'redlightcorrector')), ['IMG_8_natural.jpg']);
