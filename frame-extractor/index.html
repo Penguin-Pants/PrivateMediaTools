@@ -1348,6 +1348,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     function chooseFile(file) {   // this file is not in the job
       if (!file) return;
       jobLoad++; jobMovie.value = "";
+      formatEl.querySelector('[value="image/webp"]').disabled = false;
       saveJobBtn.classList.add("hidden"); downloadSelBtn.classList.add("primary"); saveFolderBtn.classList.remove("hidden");
       loadFile(file);
     }
@@ -1408,6 +1409,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const blob = await response.blob();
         if (load !== jobLoad) return;
         jobItem = id;
+        formatEl.querySelector('[value="image/webp"]').disabled = true;
+        if (formatEl.value === "image/webp") formatEl.value = "image/jpeg";
         loadFile(new File([blob], item.name, { type: /\.mov$/i.test(item.name) ? "video/quicktime" : "video/mp4", lastModified: item.modified }));
         saveJobBtn.classList.remove("hidden"); downloadSelBtn.classList.remove("primary"); saveFolderBtn.classList.add("hidden");
       } catch (e) { if (load === jobLoad) notify(e.message, true); }

@@ -240,7 +240,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(data, (self.source / "b.mov").read_bytes())
         save = f"/api/frame?{address}&date=1600000001500&name="
         for name in ("b_frame.jpg", "b_frame%20(2).jpg"):
-            response, data = self.request("POST", save + "b_frame.jpg", b"picture")
+            response, data = self.request("POST", save + "b_frame.jpg", b"\xff\xd8\xffpicture")
             self.assertEqual((response.status, json.loads(data)["file"]), (200, "edited/" + name.replace("%20", " ")))
         self.assertEqual((folder / "edited/b_frame.jpg").stat().st_mtime, 1_600_000_001.5)
         frame = jobfile.read_job(folder)["items"][-1]
@@ -248,7 +248,7 @@ class ServerTests(unittest.TestCase):
         for method, path in (("GET", "/api/movie?" + address), ("POST", save + "x.jpg")):
             self.assertEqual(self.request(method, path, b"x", **{"X-Launcher-Token": "wrong"})[0].status, 401)
             self.assertEqual(self.request(method, path, b"x", Host="example.com")[0].status, 403)
-        for name in ("..%2Fx.jpg", "x.exe", ".jpg", "a%3Ab.jpg", ""):
+        for name in ("..%2Fx.jpg", "x.exe", "x.webp", "x.png", ".jpg", "a%3Ab.jpg", ""):
             self.assertEqual(self.request("POST", save + name, b"x" * 100_000)[0].status, 409, name)
         self.assertEqual(self.request("POST", save.replace(item["id"], "other") + "x.jpg", b"x")[0].status, 409)
         self.assertEqual(sorted(p.name for p in (folder / "edited").iterdir()), ["b_frame (2).jpg", "b_frame.jpg"])

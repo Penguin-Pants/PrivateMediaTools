@@ -79,11 +79,54 @@ PHOTOSHOP_PREFIX = b"Photoshop 3.0\0"
 
 def image_type(name):
     lower = name.lower()
+    if lower.endswith(".webp"):
+        return "webp"
     if lower.endswith(".png"):
         return "png"
     if lower.endswith((".heic", ".heif")):
         return "heif"
     return "jpeg"
+
+
+def copy_reason(path):
+    kind = image_type(path.name)
+    if kind == "webp":
+        return "WebP"
+    if kind == "heif":
+        header = pillow_heif.open_heif(path)
+        if header.info.get("bit_depth", 8) > 8:
+            return "High bit depth HEIC"
+        if "A" in header.mode:
+            return "HEIC with transparency"
+    return None
+
+
+def prepare_copy(photos, key):
+    """Keep the original item and all its edits. Start a fresh review for the PNG."""
+    if not isinstance(photos, JobPhotos) or not copy_reason(photos.paths[key]):
+        raise JobError("This job photo does not require conversion.")
+    source = photos.paths[key]
+    snapshot = photos.items[key]
+    temp = jobfile.temporary(photos.folder, "edited", ".png")
+
+    def add(job, item, file):
+        if item != snapshot:
+            raise JobError("The photo changed. Reopen the job.")
+        item["selected"] = False
+        job["items"].append(jobfile.new_item("photo", file, made_from=key))
+
+    try:
+        with Image.open(source) as image:
+            if getattr(image, "is_animated", False) and image.format == "WEBP":
+                raise JobError("Animated WebP cannot be converted to one photo.")
+            if image.format == "WEBP":
+                image = ImageOps.exif_transpose(image)
+            pixels = image.convert("RGBA" if "A" in image.mode else "RGB")
+            pixels.info.clear()
+            pixels.save(temp)
+        jobfile.change_item(photos.folder, key, snapshot["current"], add, temp, "edited", source.stem + ".png")
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def list_images(folder):
@@ -616,6 +659,8 @@ def encode_copy(src, fmt, boxes):
         return save_jpeg(Path(src).read_bytes(), boxes)
     if fmt == "png":
         return save_png(Path(src).read_bytes(), boxes)
+    if fmt == "webp":
+        raise ValueError("Convert this WebP to PNG first.")
     return save_heif(src, boxes)
 
 
@@ -726,6 +771,12 @@ class Handler(BaseHTTPRequestHandler):
         photos = open_photos(path, srv.boxes_dir)
         session = secrets.token_hex(8)
         files = [{**file, "type": image_type(file["name"])} for file in photos.listing()]
+        if isinstance(photos, JobPhotos):
+            for file in files:
+                try:
+                    file["convert"] = copy_reason(photos.paths[file["id"]])
+                except (OSError, ValueError):
+                    file["blocked"] = True
         srv.state = (session, photos)
         return {"job": isinstance(photos, JobPhotos), "folder": photos.title, "out": photos.out.name, "files": files, "session": session,
                 "warning": photos.warning, "people": photos.people.summary(), "recognition": people.available()}
@@ -870,6 +921,15 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError, JobError) as err:
                     reply["error"] = f"The job could not be opened. {err}"
             self.send_json(200, reply)
+        elif url.path == "/api/prepare":
+            photo = self.photo_path(url)
+            if photo is None:
+                return
+            try:
+                prepare_copy(*photo)
+                self.send_json(200, self.open_photos(photo[0].folder))
+            except (OSError, ValueError, JobError) as err:
+                self.send_json(400, {"error": str(err)})
         elif url.path == "/api/boxes":
             photo = self.photo_path(url)
             if photo is None:

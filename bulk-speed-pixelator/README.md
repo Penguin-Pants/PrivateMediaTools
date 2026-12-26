@@ -102,3 +102,7 @@ node tests/resume.e2e.cjs
 node tests/people.e2e.cjs
 ```
 The end-to-end tests need Node and Playwright with Chromium. They use `.venv/bin/python`; set `PYTHON` to use another Python with the packages installed.
+
+### Job working copies
+
+For a WebP frame or high bit depth or transparent HEIC, you can make a local 8-bit PNG before editing. This keeps transparency but can lose colour and HDR detail. The copy has no source metadata. The original item remains in the job, deselected. Review the PNG separately. Cancel skips the item in this session.

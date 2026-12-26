@@ -223,8 +223,24 @@ async function openFolder() {
   if (!res.cancelled) openPhotos(res);
 }
 
-function openPhotos(res) {
-  const files = res.files.filter((f) => IMAGE_EXT.test(f.name));
+async function openPhotos(res) {
+  const skipped = [];
+  for (const f of res.files) {
+    if (f.blocked || f.convert) {
+      if (f.convert && confirm(`${f.name} (${f.convert}). Create a local 8-bit SDR PNG? Colour and HDR detail can change. Metadata is removed. The original and its edits stay in the job, deselected. Review the new copy from the start. Cancel to skip.`)) {
+        try {
+          const query = new URLSearchParams({ session: res.session, id: f.id });
+          res = await (await api("/api/prepare?" + query, { method: "POST" })).json();
+          continue;
+        } catch (err) {
+          alert(err.message);
+        }
+      }
+      skipped.push(f.name);
+    }
+  }
+  if (skipped.length) alert("These photos still need review and will be skipped here: " + skipped.join(", "));
+  const files = res.files.filter((f) => !f.convert && !f.blocked && IMAGE_EXT.test(f.name));
   if (!files.length) {
     setView("start");
     $("startMsg").textContent = `This ${res.job ? "job" : "folder"} has no .jpg, .jpeg, .png or .heic files.`;
