@@ -727,6 +727,7 @@
             <div id="lanes" role="group" aria-label="Tracked coverage by face"></div>
             <div id="playhead" aria-hidden="true" hidden><i></i></div>
           </div>
+          <div id="returned" aria-label="Returned by Final Check"></div>
           <div id="manual"></div>
           <div class="row between">
             <div class="row">
@@ -1298,6 +1299,8 @@
       $("strip").replaceChildren(note, span);
       $("strip").title = explain(general);
       $("playhead").hidden = !count && !general.length;
+      $("returned").replaceChildren(...(info.returned || []).map(n =>
+        jumpButton(n, "Final Check · " + stamp(n))));
       $("manual").replaceChildren(...Object.entries(info.manual).map(([n, boxes]) =>
         jumpButton(+n, "Frame " + (+n + 1) + " · " + boxes + (boxes === 1 ? " drawn box" : " drawn boxes"))));
       movePlayhead(frame);

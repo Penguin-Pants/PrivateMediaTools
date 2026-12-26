@@ -1,5 +1,6 @@
 """One private, local editing session on loopback."""
 
+import bisect
 import errno
 import json
 import os
@@ -11,6 +12,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 try:
@@ -267,6 +269,47 @@ def job_file(folder, item_id=None, path=None):
     raise jobfile.JobError(
         "This is not the current file of a video in the job. Choose the video from the job."
     )
+
+
+def returned_frames(clip):
+    """Match returned times to presentation timestamps, including variable frame rates."""
+    if not clip.job or not clip.pts:
+        return []
+    folder, key, current = clip.job
+    try:
+        job = jobfile.open_ready(folder)
+        item = next(i for i in jobfile.items(job, "video") if i["id"] == key)
+        check = item.get("check")
+        if not isinstance(check, dict) or not check.get("sent") or item.get("status") != "new":
+            return []
+        finished = item.get("covered") or current
+        stat = jobfile.resolve(folder, finished).stat()
+        if (
+            current != item.get("current")
+            or check.get("sourceFile") != current
+            or clip.stamp != clip.signature()
+            or check.get("sourceStamp") != "-".join(map(str, clip.stamp))
+            or check.get("file") != finished
+            or check.get("stamp") != f"{stat.st_size}-{stat.st_mtime_ns}-{stat.st_ino}"
+        ):
+            return []
+    except (OSError, StopIteration, jobfile.JobError):
+        return []
+    ticks = clip.pts
+    base = float(Fraction(video(clip.info)["time_base"]))
+    frames = set()
+    for face in check.get("faces") or []:
+        if not isinstance(face, dict) or face.get("covered"):
+            continue
+        seconds = face.get("time")
+        if type(seconds) not in (int, float) or not 0 <= seconds <= (ticks[-1] - ticks[0]) * base + 0.001:
+            continue
+        target = ticks[0] + seconds / base
+        n = min(len(ticks) - 1, bisect.bisect_left(ticks, target))
+        if n and target - ticks[n - 1] < ticks[n] - target:
+            n -= 1
+        frames.add(n)
+    return sorted(frames)
 
 
 def chosen_job(path):
@@ -714,6 +757,7 @@ def command(action: str, e: Edit):
                 ],
                 "canUndoTrack": bool(c.corrections),
                 "times": c.pts,
+                "returned": returned_frames(c),
                 "base": video(c.info)["time_base"],
                 "tracks": [(min(t), max(t)) for t in c.tracks],
                 "trackRanges": c.coverage(),

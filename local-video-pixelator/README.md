@@ -127,3 +127,5 @@ retry assembly once without repeating pixelation. After a failure, **Save
 diagnostic report** downloads a local JSON file. It can include frame counts,
 timing values and differences. It excludes names, paths, tags, images and sound.
 Review it before sharing.
+
+Open a returned job video to jump to visible faces reported by Final Check. Links require a new check with matching source and output revisions. Review the surrounding frames before export.
