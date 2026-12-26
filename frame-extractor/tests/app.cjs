@@ -254,6 +254,12 @@ async function main() {
       assert.equal(await page.evaluate(() => window.stranger.dirs.size), 0, "a wrong folder gets no subfolder");
 
       await page.evaluate(() => { window.answer = window.holder; });
+      const first = page.locator("#grid input[type=checkbox]").first();
+      await first.uncheck();
+      await page.click("#saveFolderBtn");
+      await page.waitForFunction(() => /^Saved/.test(document.querySelector("#status").textContent));
+      assert.equal(await page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))), false);
+      await first.check();
       await page.click("#saveFolderBtn");
       await page.waitForFunction(() => /^Saved \d+ frames in the folder frameextractor/.test(document.querySelector("#status").textContent));
       assert.equal(await page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true }))), true, "no warning about frames that are in the folder");
