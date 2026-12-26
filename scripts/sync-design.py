@@ -33,7 +33,7 @@ FILES = {
     "local-video-pixelator/jobfile.py": "job-format/jobfile.py",
     "bulk-speed-pixelator/jobfile.py": "job-format/jobfile.py",
     "sorter/jobfile.py": "job-format/jobfile.py",
-    "sorter/jobs.py": "launcher/jobs.py",
+    "sorter/jobs.py": "launcher/copy_media.py",
     "final-check/jobfile.py": "job-format/jobfile.py",
     "batch-watermark/jobfile.py": "job-format/jobfile.py",
     "launcher/dates.py": "job-format/dates.py",

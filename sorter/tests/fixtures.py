@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
 
 import analysis  # noqa: E402,F401 - adds HEIC to Pillow
+import jobfile
 import jobs  # noqa: E402
 
 
@@ -37,7 +38,19 @@ def save(path, im, taken=None, subsec=None, offset="+01:00", **options):
 
 
 def make_job(root, name, files):
-    return jobs.create_job(root, name, *jobs.scan(files, root))[0]
+    folder = root / name
+    for sub in jobs.FOLDERS:
+        (folder / sub).mkdir(parents=True)
+    items = []
+    for path in sorted(files[0].iterdir(), key=jobs.natural):
+        kind = jobs.KINDS.get(path.suffix.lower())
+        if kind:
+            current = "originals/" + path.name
+            size, digest = jobs.copy_verified(path, folder / current)
+            items.append(jobfile.new_item(kind, current, {"file": current, "size": size, "sha256": digest}))
+    jobfile.write_json(folder / "job.json", {"format": jobfile.FORMAT, "version": 1,
+                                             "state": "ready", "name": name, "items": items})
+    return folder
 
 
 def page_job(root):
