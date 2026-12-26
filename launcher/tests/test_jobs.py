@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import copy_media
 import dates  # noqa: E402
 import jobfile  # noqa: E402
 import jobs  # noqa: E402
@@ -120,7 +121,7 @@ class CreateTests(Case):
                     file.write(b"\0")
             return real_open(path, mode, *args, **options)
 
-        with mock.patch.object(jobs, "open", damage, create=True):
+        with mock.patch.object(copy_media, "open", damage, create=True):
             folder, job = self.make()
         self.assertEqual([i["current"] for i in job["items"]], ["originals/b.jpg"])
         self.assertEqual([(p["kind"], p["reason"]) for p in job["problems"]],
