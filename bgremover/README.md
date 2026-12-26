@@ -10,9 +10,9 @@ BGremover has two parts:
 
 ## Setup
 
-Requires [Node.js](https://nodejs.org) 20.15 or later. Setup is the only step that needs a network connection. It downloads a model file of about 224 MB.
+Requires [Node.js](https://nodejs.org) 20.15 or later. Setup is the only step that needs a network connection. It reports the exact size of each model file in bytes after checksum verification.
 
-**Windows:** double-click `Start BGremover.cmd`. The first start does the setup. Later starts only open the app, unless an update or an interrupted setup makes the setup necessary again.
+**Windows:** run the commands below before first use and after updates. Then double-click `Start BGremover.cmd`. Startup only checks local files.
 
 **All systems:**
 
