@@ -413,6 +413,23 @@ def restore_timing(source, target, indices, stop):
         return restored
 
 
+def remove_art(data, kind, header):
+    """Remove iTunes artwork without changing neighbouring tags or their offsets."""
+    if b"covr" not in data or kind not in (b"udta", b"meta", b"ilst"):
+        return data
+    # ISO meta has four flag bytes. QuickTime also permits an unversioned meta.
+    start = header
+    if kind == b"meta" and data[start:start + 4] == bytes(4):
+        start += 4
+    result = bytearray(data)
+    for child in parse(data, start):
+        if child.kind == b"covr":
+            result[child.start:child.end] = struct.pack(">I4s", child.size, b"free") + bytes(child.size - 8)
+        elif (kind, child.kind) in ((b"udta", b"meta"), (b"meta", b"ilst")):
+            result[child.start:child.end] = remove_art(data[child.start:child.end], child.kind, child.header)
+    return bytes(result)
+
+
 def tags_of(file, parent, stop):
     """Return the tag boxes of a movie or track. Only previews of the unedited picture are left out."""
     result = b""
@@ -423,6 +440,7 @@ def tags_of(file, parent, stop):
             raise MovieError("Oversized tag box")
         stop()
         data = read(file, box.start, box.size)
+        data = remove_art(data, box.kind, box.header)
         if box.kind != b"meta" and JPEG in data:
             data = without_previews(data, box)
         result += data
@@ -436,7 +454,7 @@ def without_previews(data, box):
         kept = b"".join(
             data[child.start : child.end]
             for child in parse(data, box.header)
-            # Cover art is in "meta". It is a tag, not a preview that a camera made.
+            # Artwork was cleared before this preview pass.
             if child.kind == b"meta" or JPEG not in data[child.start : child.end]
         )
     except MovieError:
