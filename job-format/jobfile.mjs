@@ -79,6 +79,7 @@ async function locked(folder, work) {
     windowsHide: true, env: { ...process.env, PMT_GUARD: join(folder, '.job.guard') },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
+  const closed = new Promise(resolve => guard.once('close', resolve));
   const failure = () => new JobError('Cannot lock this job. Close other tools and try again.');
   guard.stdin.on('error', () => {}); // exit is checked before the commit
   try {
@@ -99,6 +100,7 @@ async function locked(folder, work) {
     }));
   } finally {
     guard.stdin.end();
+    await closed;
   }
 }
 
