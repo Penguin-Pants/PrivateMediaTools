@@ -174,7 +174,15 @@ class Checker:
                 raise Stopped
 
         try:
+            source = None
+            if files.is_job and item.get("kind") == "video":
+                try:
+                    source = stamp(files.path(item["current"]))
+                except (OSError, JobError, KeyError):
+                    pass  # The finished copy can still be checked without jump links.
             result = reader.check(path, every, stop, lambda part: running.update(part=part))
+            if source:
+                result.update(sourceStamp=source, sourceFile=item["current"])
             if stamp(path) != now:
                 return  # a tool replaced the file. Examine the new one.
         except Stopped:

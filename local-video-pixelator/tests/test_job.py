@@ -97,6 +97,19 @@ class JobTests(unittest.TestCase):
         self.assertEqual((self.item()["status"], self.item()["covered"]), ("clear", None))
         self.assertEqual(self.names("covered"), [])
 
+    def test_returned_times_require_the_same_source(self):
+        clip = self.open()
+        stamp = "-".join(map(str, clip.signature()))
+        item = self.items[0]
+        item["check"] = dict(sent=True, file=item["current"], stamp=stamp,
+                             sourceFile=item["current"], sourceStamp=stamp,
+                             faces=[{"time": 0.31}, {"time": 0.3}, {"time": 0.5, "covered": True}])
+        self.write()
+        self.assertEqual(app.returned_frames(clip), [3])
+        item["check"]["sourceStamp"] = "changed"
+        self.write()
+        self.assertEqual(app.returned_frames(clip), [])
+
     def test_a_replaced_video_is_not_marked_as_checked(self):
         clip = self.open()
         clip.path.write_bytes((self.folder / "originals/b.mov").read_bytes())
