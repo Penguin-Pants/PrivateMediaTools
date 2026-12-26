@@ -71,7 +71,37 @@ def read_job(folder):
 
 
 @contextlib.contextmanager
+def windows_guard(path):
+    """Lock a stable byte range. Windows releases it when the last handle closes."""
+    if os.name != "nt":
+        yield
+        return
+    import msvcrt
+    deadline = time.monotonic() + LOCK_WAIT
+    with open(path, "a+b") as guard:
+        guard.seek(0)
+        while True:
+            try:
+                msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError as err:
+                if time.monotonic() >= deadline:
+                    raise JobError("Another tool is changing this job. Try again.") from err
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            msvcrt.locking(guard.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+@contextlib.contextmanager
 def locked(folder):
+    with windows_guard(Path(folder) / ".job.guard"), token_lock(folder) as check:
+        yield check
+
+
+@contextlib.contextmanager
+def token_lock(folder):
     """Hold job.lock. Yields a function that fails if another program took the lock."""
     path = Path(folder) / "job.lock"
     owner = secrets.token_hex(16)

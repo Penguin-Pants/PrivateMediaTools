@@ -116,7 +116,7 @@ class ServerTests(unittest.TestCase):
         return self.call(action, status, id=item_id, stamp=self.items()[item_id]["stamp"], **more)
 
     def test_every_finished_file_is_checked(self):
-        before = {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file() and p.name != "job.json"}
+        before = {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file() and p.name not in ("job.json", ".job.guard")}
         items = self.wait()
         self.assertEqual({k: i["state"] for k, i in items.items()},
                          {"one": "checked", "two": "checked", "three": "new", "four": "checked", "five": "failed"})
@@ -125,7 +125,7 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(x * 1600 > 900 and y * 1200 > 380)
         face = items["four"]["check"]["faces"][0]
         self.assertTrue(0.9 <= face["from"] <= 1.2 and 1.7 <= face["to"] <= 2.0, face)
-        self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file() and p.name != "job.json"})
+        self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file() and p.name not in ("job.json", ".job.guard")})
         self.assertTrue(all(i["later"] == 7 for i in self.saved().values()))
 
         # The results stay in the job, so the next start does not examine the files again.

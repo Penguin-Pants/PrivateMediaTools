@@ -215,7 +215,7 @@ class JobFileTests(Case):
             thread.join()
         job = jobs.read_job(self.folder)  # also proves that unknown fields stay
         self.assertEqual(sum(key.startswith("tool_") for key in job), 30)
-        self.assertEqual({p.name for p in self.folder.iterdir()}, {"covered", "edited", "job.json", "originals", "share"})
+        self.assertEqual({p.name for p in self.folder.iterdir() if p.name != ".job.guard"}, {"covered", "edited", "job.json", "originals", "share"})
 
     def test_old_lock_is_removed_and_new_lock_is_respected(self):
         lock = self.folder / "job.lock"
