@@ -733,6 +733,17 @@ class HttpTest(ServerTest):
         self.assertEqual(status, 400)
         self.assertEqual(json.loads(body), {"error": "bad boxes"})
 
+    def test_two_folder_sessions_merge_different_photos(self):
+        stores = [ps.open_photos(self.folder, self.folder / "app-data") for _ in range(2)]
+        names = ["IMG_2.jpg", "IMG_10.JPG"]
+        threads = [threading.Thread(target=store.set_boxes, args=(name, [PRIVATE], False))
+                   for store, name in zip(stores, names)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(set(stores[0].read()), set(names))
+
     def test_folder_boxes_survive_a_restart(self):
         files = self.open()
         self.assertEqual([(f["boxes"], f["done"]) for f in files.values()], [(None, False)] * 6)
@@ -761,7 +772,7 @@ class HttpTest(ServerTest):
         os.utime(self.folder / "Zebra.PNG", (1, 1))
         file = self.open()["Zebra.PNG"]
         self.assertEqual((file["boxes"], file["done"], file["saved"]), (None, False, True))
-        store = next((self.folder / "app-data").iterdir())
+        store = next((self.folder / "app-data").glob("*.json"))
         store.write_text("{")
         self.assertIsNone(self.open()["IMG_2.jpg"]["boxes"])
         self.assertEqual(self.post("/api/boxes", "IMG_2.jpg", {"boxes": [PRIVATE]})[0], 200)
@@ -769,7 +780,7 @@ class HttpTest(ServerTest):
     def test_folder_opens_if_the_boxes_cannot_be_read(self):
         self.open()
         self.post("/api/boxes", "Zebra.PNG", {"boxes": [PRIVATE]})
-        store = next((self.folder / "app-data").iterdir())
+        store = next((self.folder / "app-data").glob("*.json"))
         store.unlink()
         store.mkdir()
         reply = json.loads(self.request("POST", "/api/pick", headers=self.token())[2])

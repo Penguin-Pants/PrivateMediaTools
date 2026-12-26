@@ -66,10 +66,10 @@ class FolderPhotos:
 
     def set_boxes(self, name, boxes, done):
         """Save the boxes. done means that the user finished this photo with these boxes."""
-        with self.lock:
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock, jobfile.windows_guard(self.file.with_suffix(".guard")):
             photos = self.read()
             photos[name] = {"photo": self.stamp(name), "boxes": boxes, "done": done}
-            self.file.parent.mkdir(parents=True, exist_ok=True)
             temp = self.file.with_name(f".{self.file.stem}-{secrets.token_hex(6)}")
             try:
                 with open(temp, "x", encoding="utf-8") as file:
@@ -86,7 +86,7 @@ class FolderPhotos:
         self.saved.add(name)
         try:
             self.set_boxes(name, boxes, True)
-        except OSError as err:  # the copy is complete, so do not stop the user
+        except (OSError, jobfile.JobError) as err:  # the copy is complete, so do not stop the user
             return f"The copy is saved, but its boxes are not: {err}"
         return None
 
