@@ -173,6 +173,14 @@ class ServerCoreTest(unittest.TestCase):
             self.assertEqual(str(ctx.exception), "bad boxes")
         self.assertEqual(ps.validate_boxes([FACE_BOX]), [FACE_BOX])
 
+    def test_reject_empty_and_mixed_invalid_masks(self):
+        image = Image.new("RGB", (20, 20))
+        edge = dict(FACE_BOX, x=-5, y=0, w=10, h=10, shape="rect")
+        self.assertEqual(ps.pixelate(image, [edge])[1].getbbox(), (0, 0, 5, 10))
+        for boxes in ([], [dict(edge, x=20)], [edge, dict(edge, y=-10)]):
+            with self.assertRaises(ValueError):
+                ps.pixelate(image, boxes)
+
     def test_pixelation_rule(self):
         src = numpy.asarray(Image.open(self.folder / "Zebra.PNG"))
         out = numpy.asarray(Image.open(self.save("Zebra.PNG", [{"x": 10, "y": 10, "w": 120, "h": 60, "n": 12,

@@ -166,7 +166,7 @@ def pixelate(src_img, boxes):
         x0, y0 = max(0, math.floor(x)), max(0, math.floor(y))
         x1, y1 = min(src_img.width, math.ceil(x + w)), min(src_img.height, math.ceil(y + h))
         if x1 <= x0 or y1 <= y0:
-            continue
+            raise ValueError("A face box is outside this photo. Check the boxes again.")
         small = src_img.crop((x0, y0, x1, y1)).resize((sw, sh), Image.Resampling.BOX)
         big = small.resize((x1 - x0, y1 - y0), Image.Resampling.NEAREST)
         box_mask = Image.new("L", big.size, 255 if box["shape"] == "rect" else 0)
@@ -174,6 +174,8 @@ def pixelate(src_img, boxes):
             ImageDraw.Draw(box_mask).ellipse((0, 0, big.width - 1, big.height - 1), fill=255)
         out.paste(big, (x0, y0), box_mask)  # replaces every band, alpha included
         mask.paste(255, (x0, y0), box_mask)  # union; never clear earlier boxes
+    if mask.getbbox() is None:
+        raise ValueError("No pixels were covered. Check the boxes again.")
     return out, mask
 
 
