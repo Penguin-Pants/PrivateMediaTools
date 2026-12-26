@@ -965,3 +965,31 @@ class StartTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkingCopyTests(unittest.TestCase):
+    def test_existing_webp(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "edited").mkdir()
+            source = folder / "edited/frame.webp"
+            Image.new("RGBA", (16, 16), (90, 45, 50, 128)).save(source)
+            before = source.read_bytes()
+            item = ps.jobfile.new_item("photo", "edited/frame.webp")
+            job = dict(format=ps.jobfile.FORMAT, version=1, state="ready", items=[item])
+            (folder / "job.json").write_text(json.dumps(job))
+            photos = ps.JobPhotos(folder, lambda boxes: boxes, ps.write_copy)
+            ps.prepare_copy(photos, item["id"])
+            original, copy = ps.jobfile.read_job(folder)["items"]
+            self.assertFalse(original["selected"])
+            self.assertEqual(source.read_bytes(), before)
+            self.assertEqual((copy["status"], copy["made_from"]), ("new", item["id"]))
+            with Image.open(folder / copy["current"]) as image:
+                self.assertEqual((image.format, image.mode), ("PNG", "RGBA"))
+
+    def test_heic_header(self):
+        with mock.patch.object(pillow_heif, "open_heif") as read:
+            for depth, mode, needed in [(10, "RGB", True), (8, "RGBA", True), (8, "RGB", False)]:
+                read.return_value.info = {"bit_depth": depth}
+                read.return_value.mode = mode
+                self.assertEqual(bool(ps.copy_reason(Path("sample.heic"))), needed)
