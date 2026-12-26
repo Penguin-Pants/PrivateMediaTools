@@ -572,3 +572,17 @@ class ToolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StorageTests(unittest.TestCase):
+    def test_refuse_network_before_resolving(self):
+        with mock.patch.object(launcher_server, "drive_type", return_value=4), \
+                mock.patch.object(Path, "resolve") as resolve:
+            with self.assertRaises(jobs.JobError):
+                launcher_server.local_folder(Path.cwd())
+            resolve.assert_not_called()
+
+    def test_check_resolved_drive(self):
+        with mock.patch.object(launcher_server, "drive_type", side_effect=[3, 4]):
+            with self.assertRaises(jobs.JobError):
+                launcher_server.local_folder(Path.cwd())

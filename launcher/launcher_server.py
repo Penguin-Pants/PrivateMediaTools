@@ -51,10 +51,45 @@ def settings_path():
     return Path(base or Path.home() / ".local/share") / "PrivateMediaTools" / "settings.json"
 
 
+def drive_type(path):
+    if os.name != "nt":
+        return 3
+    import ctypes
+    return ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor))
+
+
+def local_folder(path):
+    """Reject network and unknown drives before and after junction resolution."""
+    path = Path(path).absolute()
+    if path.anchor.startswith(chr(92) * 2) or drive_type(path) not in (2, 3, 6):
+        raise JobError("Choose a local drive for private jobs.")
+    try:
+        resolved = path.resolve()
+    except (OSError, RuntimeError) as err:
+        raise JobError("The jobs folder cannot be checked. Choose another local folder.") from err
+    if resolved.anchor.startswith(chr(92) * 2) or drive_type(resolved) not in (2, 3, 6):
+        raise JobError("The jobs folder leads to another drive. Choose a local folder.")
+    return path
+
+
 def is_synced(path):
-    """Return True if the path looks like a cloud folder. Jobs must stay on this computer."""
-    return any(re.match(r"(onedrive|dropbox|google ?drive|my drive|icloud)", part, re.IGNORECASE)
-               for part in Path(path).parts)
+    """Cloud names and Windows offline, recall and pin attributes are warning signs."""
+    if any(re.match(r"(onedrive|dropbox|google ?drive|my drive|icloud)", part, re.IGNORECASE)
+           for part in Path(path).parts):
+        return True
+    if os.name == "nt":
+        try:
+            resolved = local_folder(path).resolve()
+            for parent in (resolved, *resolved.parents):
+                try:
+                    attrs = parent.stat().st_file_attributes
+                except FileNotFoundError:
+                    continue
+                if attrs & (0x1000 | 0x40000 | 0x80000 | 0x100000 | 0x400000):
+                    return True
+        except (JobError, OSError):
+            return True
+    return False
 
 
 def open_folder(path):
@@ -98,8 +133,12 @@ class Launcher:
             raise JobError("The setting could not be saved. It applies until you close the launcher.") from err
 
     def state(self):
+        try:
+            listing = jobs.list_jobs(local_folder(self.root))
+        except JobError:
+            listing = []
         return {
-            "root": str(self.root), "synced": is_synced(self.root), "jobs": jobs.list_jobs(self.root),
+            "root": str(self.root), "synced": is_synced(self.root), "jobs": listing,
             "tools": tools.TOOLS, "program": self.settings.get("program"), "task": self.task, "starts": self.starts,
             "draft": {
                 "sources": [str(s) for s in self.sources],
@@ -115,7 +154,7 @@ class Launcher:
             added = [Path(p) for p in found if Path(p) not in self.sources]
             if added:
                 sources = self.sources + added
-                self.files, self.problems = jobs.scan(sources, self.root)
+                self.files, self.problems = jobs.scan(sources, local_folder(self.root))
                 self.sources = sources
 
     def clear(self):
@@ -133,7 +172,7 @@ class Launcher:
         if found:
             with self.lock:
                 self.not_busy()
-                self.save("jobs", found[0])
+                self.save("jobs", str(local_folder(found[0])))
                 # The jobs folder is never a source, so the list can change.
                 self.files, self.problems = jobs.scan(self.sources, self.root)
 
@@ -145,6 +184,7 @@ class Launcher:
     def create(self, name):
         with self.lock:
             self.not_busy()
+            local_folder(self.root)
             name = jobs.job_name(name)
             if not self.files:
                 raise JobError("Add at least one supported photo or video.")
@@ -158,7 +198,7 @@ class Launcher:
                 task["committing"] = True
 
         try:
-            folder, job = jobs.create_job(self.root, name, self.files, self.problems,
+            folder, job = jobs.create_job(local_folder(self.root), name, self.files, self.problems,
                                           task["progress"], self.cancel.is_set, begin_commit)
             self.sources, self.files, self.problems = [], [], []
             result = {"state": "done", "folder": folder.name, "copied": len(job["items"]),
@@ -178,9 +218,9 @@ class Launcher:
         task["state"] = state
 
     def job(self, name):
-        if name not in {j["folder"] for j in jobs.list_jobs(self.root)}:
+        if name not in {j["folder"] for j in jobs.list_jobs(local_folder(self.root))}:
             raise JobError("This job was not found. It can be moved or deleted.")
-        return self.root / name
+        return local_folder(self.root / name)
 
     def movies(self, name):
         """List the videos of a job for the Frame Extractor page."""
@@ -218,7 +258,7 @@ class Launcher:
 
     def open_job(self, name):
         """Open a job folder. An empty name opens the jobs folder."""
-        folder = self.job(name) if name else self.root
+        folder = self.job(name) if name else local_folder(self.root)
         try:
             if not name:
                 folder.mkdir(parents=True, exist_ok=True)
