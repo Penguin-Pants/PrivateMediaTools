@@ -1,5 +1,9 @@
 # Frame Extractor (single file)
 
+## Optional smaller copy for Windows
+
+First test your usual files with the browser decoder. For a smaller standalone copy, copy only `index.html` to another folder and name the copy `lean.html`. Open it from disk. Keep that name to disable decoder requests. This saves 16.35 MB per copy. Some phone MOV files, exact frame times and metadata need the decoder. Keep the full package for those files.
+
 Extract individual frames from a video — entirely in your browser. One `index.html` plus a `decoder` folder. No installation, no server, no uploads.
 
 ## Privacy guarantee
