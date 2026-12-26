@@ -218,6 +218,9 @@ class Clip:
         self.manual.setdefault(start, []).append(seed)
         self.changed()
 
+    def has_artwork(self):
+        return any(s.get("disposition", {}).get("attached_pic") for s in self.info["streams"])
+
     def has_edits(self):
         return any(k not in self.disabled for k in range(len(self.tracks))) or any(
             self.manual.values()
@@ -895,17 +898,18 @@ def encode_with(clip, path, block, stop, progress, codec, layout, static_hdr=())
         mux(submit(None))
 
 
+def edited_streams(info):
+    return [s for s in info["streams"] if not s.get("disposition", {}).get("attached_pic")]
+
+
 def remux(clip, encoded, target, stop, physical=False, rehearsal=False):
     v = video(clip.info)
     # Keep the primary video in its original slot, including files with audio first.
-    maps = ["-map", "1:v:0", "-map", "0", "-map", "-0:v:0"]
-    if v["index"]:
-        maps = []
-        for s in clip.info["streams"]:
-            maps.extend(["-map", "1:v:0" if s == v else f"0:{s['index']}"])
-    for stream in clip.info["streams"]:
-        i = stream["index"]
-        maps.extend([f"-map_metadata:s:{i}", f"0:s:{i}"])
+    maps = []
+    for stream in edited_streams(clip.info):
+        maps.extend(["-map", "1:v:0" if stream == v else f"0:{stream['index']}"])
+    for i, stream in enumerate(edited_streams(clip.info)):
+        maps.extend([f"-map_metadata:s:{i}", f"0:s:{stream['index']}"])
     tag = {"dvh1": "hvc1", "dvhe": "hev1"}.get(
         v["codec_tag_string"], v["codec_tag_string"]
     )
@@ -1129,8 +1133,11 @@ def timing_difference(clip, target, index, stop):
 def verify_copied(clip, target, stop):
     original = payloads(clip.path, stop)
     copied = payloads(target, stop)
+    mapping = {s["index"]: i for i, s in enumerate(edited_streams(clip.info))}
     for index, (count, content, timing) in original.items():
-        other = copied.get(index)
+        if index not in mapping:
+            continue
+        other = copied.get(mapping[index])
         if not other or other[:2] != (count, content):
             clip.diagnostic.update(
                 expected_packets=count, copied_packets=other[0] if other else 0
@@ -1203,7 +1210,8 @@ def verify(clip, target, stop, reencoded, block=32):
             for s in data["streams"]
         ]
 
-    if tracks(clip.info) != tracks(after):
+    expected_info = {**clip.info, "streams": edited_streams(clip.info)}
+    if tracks(expected_info) != tracks(after) or edited_streams(after) != after["streams"]:
         raise Notice(
             f"Stream layout changed from {tracks(clip.info)} to {tracks(after)}",
             "Some audio, captions or other tracks changed. The copy was not saved. Try another source copy.",
@@ -1465,6 +1473,8 @@ def export(clip, block, stop, progress, folder=None, publish=None):
                     progress(0.8 * dst.tell() / stat.st_size)
             stage(progress, stop, "Verifying tracks and frames")
             progress(0.85)
+            if clip.has_artwork():
+                quicktime.clear_copy_artwork(target, stop)
             uncertain = verify(clip, target, stop, False, block)
         progress(0.96)
         stage(progress, stop, "Comparing metadata and dates")
@@ -1474,7 +1484,8 @@ def export(clip, block, stop, progress, folder=None, publish=None):
         clip.report.compare(clip.path, target, final, stop)
         stop()
         final_info = probe(target, stop)
-        clip.report.stream_tags(clip.info, final_info)
+        before = {**clip.info, "streams": edited_streams(clip.info)}
+        clip.report.stream_tags(before, final_info)
         if uncertain:
             clip.report["Review:Inconclusive mosaic frames"] = [None, uncertain]
         if clip.review():

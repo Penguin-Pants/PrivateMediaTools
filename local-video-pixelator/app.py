@@ -415,7 +415,7 @@ def run_queue():
 
 def save_job(clip, block, progress):
     """Save the copy in the job. Without a box, only mark the video as checked. Returns the message."""
-    if not clip.has_edits():
+    if not clip.has_edits() and not clip.has_artwork():
         clip.check_source()
         jobfile.set_clear(*clip.job)
         return "Marked as checked in the job. All faces remain visible, so there is no covered copy."
@@ -526,6 +526,8 @@ def work(action, block, frame=0, end=None, item=None):
                     entry.state = "saved"
         if action == "open" or clip.job:
             pass
+        elif not clip.has_edits() and clip.has_artwork():
+            message = "Saved without cover art. All faces in the video remain visible."
         elif not clip.has_edits():
             message = "Saved an unchanged copy in the pixelated folder. All faces remain visible."
         else:
@@ -715,6 +717,7 @@ def command(action: str, e: Edit):
                 "canUndoTrack": bool(c.corrections),
                 "times": c.pts,
                 "base": video(c.info)["time_base"],
+                "artwork": c.has_artwork(),
                 "tracks": [(min(t), max(t)) for t in c.tracks],
                 "trackRanges": c.coverage(),
                 "disabled": list(c.disabled),
