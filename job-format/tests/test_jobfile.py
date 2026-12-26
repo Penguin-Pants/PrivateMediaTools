@@ -60,9 +60,9 @@ class SaveTests(Case):
         save = lambda item, data: jobfile.save_covered(self.folder, item["id"], item["current"], self.output(data=data), "A.jpg")  # noqa: E731
         save(self.a, b"1")
         self.assertEqual(save(self.b, b"2")["covered"], "covered/A (2).jpg")
-        self.assertEqual(save(self.a, b"3")["covered"], "covered/A.jpg")
-        self.assertEqual(save(self.b, b"4")["covered"], "covered/A (2).jpg")
-        self.assertEqual([(self.folder / "covered" / n).read_bytes() for n in self.names("covered")], [b"4", b"3"])
+        self.assertEqual(save(self.a, b"3")["covered"], "covered/A (3).jpg")
+        self.assertEqual(save(self.b, b"4")["covered"], "covered/A.jpg")
+        self.assertEqual([(self.folder / "covered" / n).read_bytes() for n in self.names("covered")], [b"3", b"4"])
 
     def test_a_file_of_the_user_is_not_replaced(self):
         (self.folder / "covered/a.jpg").write_bytes(b"mine")
@@ -108,7 +108,7 @@ class SaveTests(Case):
         self.assertEqual((self.names("covered"), self.item(self.a)), (["a.jpg"], made))
         self.assertEqual((self.folder / "covered/a.jpg").read_bytes(), b"1")
         (self.folder / "covered/a.jpg").unlink()  # the user deleted it
-        self.assertEqual((save(b"3")["covered"], self.names("covered")), ("covered/a.jpg", ["a.jpg"]))
+        self.assertEqual((save(b"3")["covered"], self.names("covered")), ("covered/a (2).jpg", ["a (2).jpg"]))
 
     def test_files_change_only_under_the_lock(self):
         save = lambda data, name="a.jpg": jobfile.save_covered(self.folder, self.a["id"], self.a["current"], self.output(data=data), name)  # noqa: E731
@@ -130,7 +130,21 @@ class SaveTests(Case):
                 seen.append((self.folder / "job.lock").exists()), run(source, target))), \
                 mock.patch.object(jobfile, "write_json", side_effect=OSError(28, "full")), self.assertRaises(OSError):
             save(b"5", "b.jpg")
-        self.assertEqual(seen, [True] * 5)
+        self.assertEqual(seen, [True] * 3)
+        self.assertEqual(self.names("covered"), ["b.jpg"])
+
+    def test_interrupted_publication_keeps_last_committed_revision(self):
+        save = lambda data: jobfile.save_covered(self.folder, self.a["id"], self.a["current"], self.output(data=data), "a.jpg")
+        first = save(b"first")
+
+        def interrupt(*args):
+            self.assertEqual((self.folder / first["covered"]).read_bytes(), b"first")
+            self.assertEqual(self.names("covered"), ["a (2).jpg", "a.jpg"])
+            raise OSError("interrupted")
+
+        with mock.patch.object(jobfile, "write_json", interrupt), self.assertRaises(OSError):
+            save(b"next")
+        self.assertEqual(jobfile.open_ready(self.folder)["items"][0], first)
 
     def test_a_linked_work_folder_is_refused(self):
         temp = self.output("edited")

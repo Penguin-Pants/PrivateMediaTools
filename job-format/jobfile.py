@@ -234,19 +234,19 @@ def files_of(item):
     return {n for n in named if isinstance(n, str) and re.fullmatch(r"(edited|covered)/(?!\.\.?$)[^/\\:\x00]+", n)}
 
 
-def change_item(folder, item_id, current, change, temp=None, area=None, name=None, own=None):
+def change_item(folder, item_id, current, change, temp=None, area=None, name=None):
     """Call change(job, item, file) in one locked step and return the item.
 
     current: the file that the tool opened. The step fails if the item has a different one now. None skips this check.
     temp, area, name: the finished output. It gets a free name in area, and file is its path in the job.
-    own: the earlier output of this item. Output with the same name replaces it.
+    Publish a different path so the previous job record always remains readable.
     Files of the item in edited/ and covered/ that no item uses after the step are deleted.
     """
     folder = Path(folder)
-    before, result, made, kept = set(), None, None, None
+    before, result, made = set(), None, None
 
     def step(job):
-        nonlocal made, before, result, kept
+        nonlocal made, before, result
         for work in WORK:
             work_folder(folder, work)
         result = next((i for i in items(job) if i["id"] == item_id), None)
@@ -254,35 +254,21 @@ def change_item(folder, item_id, current, change, temp=None, area=None, name=Non
             raise JobError(CHANGED)
         before, file = files_of(result), None
         if temp is not None:
-            stem, ext = os.path.splitext(name)
-            again = own and re.fullmatch(re.escape(f"{area}/{stem}") + r"( \(\d+\))?" + re.escape(ext), own, re.IGNORECASE)
-            others = set().union(*(files_of(i) for i in items_all(job) if i is not result))
-            if again and own not in others:
-                file = own
-                # Keep the earlier output until job.json is written.
-                aside = folder / area / f".old-{secrets.token_hex(8)}{ext}"
-                with contextlib.suppress(FileNotFoundError):
-                    replace(folder / file, aside)
-                    kept = aside
-                os.rename(temp, folder / file)
-                made = folder / file
-            else:
-                used = {n.casefold() for n in os.listdir(folder / area)}
-                used |= {Path(f).name.casefold() for f in others | before if f.startswith(area + "/")}
-                file = f"{area}/{free_name(name, used)}"
-                made = folder / file
-                os.rename(temp, made)
+            used = {n.casefold() for n in os.listdir(folder / area)}
+            for entry in items_all(job):
+                used.update(Path(f).name.casefold() for f in files_of(entry) if f.startswith(area + "/"))
+            file = f"{area}/{free_name(name, used)}"
+            os.rename(temp, folder / file)
+            made = folder / file
         change(job, result, file)
 
     def undo():
-        if kept:
-            replace(kept, folder / own)
-        elif made:
+        if made:
             made.unlink(missing_ok=True)
 
     def clean(job):
         unused = [folder / f for f in before - set().union(*(files_of(i) for i in items_all(job)))]
-        for path in [kept, *unused] if kept else unused:
+        for path in unused:
             with contextlib.suppress(OSError):
                 path.unlink()
 
@@ -297,12 +283,10 @@ def items_all(job):
 
 def save_covered(folder, item_id, current, temp, name):
     """Move the pixelated copy to covered/. It replaces the earlier copy of the same item."""
-    covered = next((i.get("covered") for i in items(read_job(folder)) if i["id"] == item_id), None)
-
     def change(job, item, file):
         item.update(covered=file, status="covered")
 
-    return change_item(folder, item_id, current, change, temp, "covered", name, covered)
+    return change_item(folder, item_id, current, change, temp, "covered", name)
 
 
 def set_clear(folder, item_id, current):

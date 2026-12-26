@@ -877,8 +877,8 @@ class JobTest(ServerTest):
         file = self.start()["opened"]["files"][0]
         self.assertEqual((file["done"], file["saved"], file["boxes"]), (False, True, [PRIVATE]))
         self.post("/api/save", "one", {"boxes": [PRIVATE]})
-        self.assertEqual(self.job()["one"]["covered"], "covered/a.jpg")  # the same file, not a (2)
-        self.assertNotEqual(sha(self.folder / "covered" / "a.jpg"), old)
+        self.assertEqual(self.job()["one"]["covered"], "covered/a (2).jpg")
+        self.assertNotEqual(sha(self.folder / "covered" / "a (2).jpg"), old)
         self.post("/api/boxes", "one", {"boxes": [], "checked": True})
         item = self.job()["one"]
         self.assertEqual((item["status"], item["covered"], item["boxes"]), ("clear", None, []))
