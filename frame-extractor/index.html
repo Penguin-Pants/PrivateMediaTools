@@ -986,7 +986,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     let running = false;
     let run = { cancelled: true };   // the current extraction; each one has its own object
     let triedTranscode = false;   // guards against re-transcoding the same file
-    let unsaved = false;          // the page has frames that the user did not save
     let extractedFrames = [];     // [{ name, blob, url, time, score, picked, checkbox, card }]
 
     function setStatus(msg) { status.textContent = msg; }
@@ -1424,7 +1423,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           await launcher("/api/frame?" + new URLSearchParams({ job: jobName, item, name: frame.name, date: frame.date }), { method: "POST", body: frame.blob });
           frame.saved = true; count++;
         }
-        unsaved = false;
         setStatus(`Saved ${count} frames in the job.`);
       } catch (e) {
         setStatus(`Saved ${count} of ${frames.length} frames.`);
@@ -1475,7 +1473,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           try { await writer.write(frame.blob); await writer.close(); } catch (e) { await writer.abort().catch(() => {}); throw e; }
           frame.folder = true; count++;
         }
-        unsaved = false;
         setStatus(`Saved ${count} frames in the folder frameextractor.`);
       } catch (e) {
         setStatus(`Saved ${count} of ${frames.length} frames.`);
@@ -1747,7 +1744,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     function addFrame(frame, selected) {
       renderFrameCard(frame, selected);   // thumbnail + checkbox + per-frame Download
-      extractedFrames.push(frame); unsaved = true;
+      extractedFrames.push(frame);
     }
 
     // Each task returns its last message, or nothing if it was cancelled.
@@ -1870,7 +1867,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       dl.type = "button"; dl.textContent = "Download";
       dl.addEventListener("click", () => {
         downloadBlob(frame.blob, frame.name);
-        setStatus("Downloaded " + frame.name);
+        setStatus("Download requested for " + frame.name);
       });
       const detail = document.createElement("p");
       frame.detail = detail;
@@ -1891,7 +1888,6 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       const kept = extractedFrames.filter(keep);
       for (const f of extractedFrames) if (!kept.includes(f)) { URL.revokeObjectURL(f.url); f.card.remove(); }
       extractedFrames = kept;
-      if (!kept.length) unsaved = false;
       results.classList.add("hidden");
     }
 
@@ -1918,7 +1914,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     function downloadBlob(blob, filename) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = filename; unsaved = false;
+      a.href = url; a.download = filename;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
@@ -1939,7 +1935,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         (meta) => setStatus(`Zipping… ${meta.percent.toFixed(0)}%`)
       );
       downloadBlob(blob, filename);
-      setStatus(`${frames.length} frames → ${filename} (${(blob.size/1048576).toFixed(1)} MB)`);
+      setStatus(`${frames.length} frames → download requested for ${filename} (${(blob.size/1048576).toFixed(1)} MB)`);
     }
 
     // --- download controls (per-frame, selected, or all) ---
@@ -1949,7 +1945,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     downloadSelBtn.addEventListener("click", () => {
       const sel = selectedFrames();
       if (!sel.length) { setStatus("No frames selected."); return; }
-      if (sel.length === 1) { downloadBlob(sel[0].blob, sel[0].name); setStatus("Downloaded " + sel[0].name); return; }
+      if (sel.length === 1) { downloadBlob(sel[0].blob, sel[0].name); setStatus("Download requested for " + sel[0].name); return; }
       zipFrames(sel, "frames_selected.zip");
     });
     selectAllBtn.addEventListener("click", () => {
@@ -1995,7 +1991,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     findBtn.addEventListener("click", () => startPicked(findBtn, findSharpest));
     addFrameBtn.addEventListener("click", () => startPicked(addFrameBtn, addShown));
 
-    window.addEventListener("beforeunload", (e) => { if (running || savingJob || unsaved) e.preventDefault(); });
+    window.addEventListener("beforeunload", (e) => { if (running || savingJob || extractedFrames.some((f) => !f.saved && !f.folder)) e.preventDefault(); });
 
     window.__fe = { video, get url(){ return currentURL; }, get loaded(){ return loaded; }, setStatus, planTimestamps };
   })();
