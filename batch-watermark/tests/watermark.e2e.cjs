@@ -34,8 +34,11 @@ async function main() {
   const svg = python("import fixtures; print(fixtures.SVG)");
   fs.mkdirSync(path.join(job, "originals"), { recursive: true });
   fs.copyFileSync(path.join(photos, "IMG_2.jpg"), path.join(job, "originals", "IMG_2.jpg"));
+  const revision = python("import os,sys; s=os.stat(sys.argv[1]); print(f'{s.st_size}-{s.st_mtime_ns}-{s.st_ino}')", path.join(job, "originals", "IMG_2.jpg"));
   fs.writeFileSync(path.join(job, "job.json"), JSON.stringify({ format: "private-media-tools-job", version: 1, name: "Garden party",
-    state: "ready", items: [{ id: "a", kind: "photo", current: "originals/IMG_2.jpg", covered: null, selected: true, status: "new" }] }));
+    state: "ready", items: [{ id: "a", kind: "photo", current: "originals/IMG_2.jpg", covered: null, selected: true, status: "approved",
+      check: { file: "originals/IMG_2.jpg", stamp: revision, faces: [] } },
+      { id: "b", kind: "photo", current: "originals/other.jpg", status: "new" }] }));
 
   const browser = await chromium.launch();
   const open = async (url) => {
@@ -135,7 +138,7 @@ print(json.dumps(out))`, path.join(photos, "watermarked")));
   const second = await open(await start(data, ["--pick", photos], job));
   await second.waitForFunction(() => document.getElementById("name").textContent === "IMG_2.jpg" && document.getElementById("stageText").hidden);
   check((await text(second, "#folder")).startsWith("Job: Garden party"), "a job opens at once");
-  check((await text(second, "#note")).includes("not checked for faces"), "the job warns about unchecked faces");
+  check((await text(second, "#note")).includes("without current approval"), "the job warns about unchecked faces");
   check(await second.evaluate(() => S.settings.size === 30 && S.logo.width === 3000), "the last logo and settings are ready");
   await second.click("#run");
   await second.waitForSelector("#result:not([hidden])");

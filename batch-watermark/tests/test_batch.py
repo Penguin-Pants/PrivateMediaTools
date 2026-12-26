@@ -130,6 +130,11 @@ class JobTests(Case):
             items.append({**jobfile.new_item("photo", f"originals/{name}"), "id": name[0], "own field": 1})
         (job / "covered" / "a.jpg").write_bytes(fx.jpeg(Image.new("RGB", (200, 100), "black"), exif=fx.exif()))
         items[0].update(covered="covered/a.jpg", status="covered", boxes=[])
+        for item in items[:2]:
+            source = item["covered"] or item["current"]
+            st = (job / source).stat()
+            item.update(status="approved", check={"file": source, "faces": [],
+                        "stamp": f"{st.st_size}-{st.st_mtime_ns}-{st.st_ino}"})
         items[2]["selected"] = False
         items.append(jobfile.new_item("video", "originals/v.mp4"))
         jobfile.write_json(job / "job.json", {"format": jobfile.FORMAT, "version": 1, "state": "ready", "name": "Garden party", "items": items})
@@ -141,7 +146,7 @@ class JobTests(Case):
         originals = {p.name: p.read_bytes() for p in (job / "originals").iterdir()}
         photos = batch.open_photos(job / "originals")  # a subfolder opens the job too
         self.assertTrue(photos.job)
-        self.assertIn("1 of 2 photos", photos.note)
+        self.assertIsNone(photos.note)
         self.assertEqual(finish(batch.Run(photos, stamp()))["saved"], 2)
         after = jobfile.read_job(job)["items"]
         self.assertEqual([i.pop("watermarked", None) for i in after], ["watermarked/a.jpg", "watermarked/b.jpg", None, None])
@@ -156,6 +161,15 @@ class JobTests(Case):
         finish(batch.Run(photos, stamp()))
         self.assertEqual(sorted(p.name for p in (job / "watermarked").iterdir()), ["a.jpg", "b.jpg"])
         self.assertFalse((job / "job.lock").exists())
+
+    def test_never_publish_stale_or_sent_back_approvals(self):
+        job = self.make()
+        opened = batch.open_photos(job)
+        jobfile.update_job(job, lambda data: data["items"][0].update(status="new"))
+        with open(job / "originals/b.jpg", "ab") as file:
+            file.write(b"changed")
+        self.assertEqual(finish(batch.Run(opened, stamp()))["saved"], 0)
+        self.assertEqual(len(batch.open_photos(job).skipped), 2)
 
     def test_other_files_and_changed_items_are_safe(self):
         job = self.make()

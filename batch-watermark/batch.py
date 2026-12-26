@@ -79,13 +79,31 @@ class Job:
     def __init__(self, folder):
         job = jobfile.open_ready(folder)
         self.folder, self.title, self.out = Path(folder), f"Job: {job.get('name') or Path(folder).name}", Path(folder) / OUT
-        self.sources, self.paths, self.skipped, new = {}, {}, [], 0
+        self.sources, self.paths, self.skipped = {}, {}, []
         for item in jobfile.items(job, "photo"):
             source = self.source(item)
-            self.sources[item["id"]], self.paths[item["id"]] = source, jobfile.resolve(folder, source)
-            new += item.get("status", "new") == "new"
-        self.note = (f"{new} of {len(self.paths)} photos are not checked for faces yet. Cover the faces first, "
-                     "because the watermark goes on the covered copy.") if new else None
+            path = jobfile.resolve(folder, source)
+            stamp = self.approval(item, path)
+            if stamp is None:
+                self.skipped.append(path.name)
+                continue
+            self.sources[item["id"]], self.paths[item["id"]] = (source, stamp), path
+        self.note = (f"Skipped {len(self.skipped)} photos without current approval. Review them in Final Check."
+                     if self.skipped else None)
+
+    @staticmethod
+    def approval(item, path):
+        check = item.get("check")
+        if (item.get("status") != "approved" or not isinstance(check, dict) or check.get("sent")
+                or check.get("requested") or check.get("file") != Job.source(item)
+                or not isinstance(check.get("faces"), list)):
+            return None
+        try:
+            info = path.stat()
+        except OSError:
+            return None
+        stamp = f"{info.st_size}-{info.st_mtime_ns}-{info.st_ino}"
+        return stamp if check.get("stamp") == stamp else None
 
     @staticmethod
     def source(item):
@@ -94,6 +112,8 @@ class Job:
     def existing(self):
         found = 0
         for item in jobfile.items(jobfile.read_job(self.folder), "photo"):
+            if item["id"] not in self.paths:
+                continue
             with contextlib.suppress(JobError):
                 found += bool(item.get(OUT)) and jobfile.resolve(self.folder, item[OUT]).is_file()
         return found
@@ -105,7 +125,7 @@ class Job:
         def change(job):
             nonlocal made, kept
             item = next((i for i in jobfile.items(job) if i["id"] == key), None)
-            if item is None or self.source(item) != self.sources[key]:
+            if item is None or (self.source(item), self.approval(item, self.paths[key])) != self.sources[key]:
                 raise JobError(jobfile.CHANGED)
             others = {i.get(OUT) for i in jobfile.items_all(job) if i is not item}
             name, own = self.paths[key].name, item.get(OUT)

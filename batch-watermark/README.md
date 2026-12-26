@@ -41,7 +41,7 @@ Not supported, with a message for each photo: PNG with 16 bits per color, animat
 
 ## Work on a job
 
-Select a job in the [launcher](../launcher/README.md) and open the tool. It uses the covered copy of each photo, or the current file if there is no covered copy. Copies go in the `watermarked` folder of the job. Do this step last: a copy does not change when you cover or correct the photo later.
+Select a job in the [launcher](../launcher/README.md) and open the tool. Only photos with a current Final Check approval qualify. The tool lists skipped photos and checks approval again before publication. It uses the covered copy of each approved photo, or the current file if there is no covered copy. Copies go in the `watermarked` folder of the job. Do this step last: a copy does not change when you cover or correct the photo later.
 
 ## Files
 
