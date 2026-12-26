@@ -1,25 +1,15 @@
-"""Job folders: the verified import. jobfile.py has the format and the safe changes.
-
-sorter/jobs.py is an exact copy. After a change, run: python3 scripts/sync-design.py
-"""
+"""Job import and listing."""
 import datetime
-import errno
-import hashlib
 import os
 import re
-import secrets
 import shutil
 from pathlib import Path
 
-import dates
+from copy_media import FOLDERS, KINDS, copy_verified, is_full, natural, reason_for
 from jobfile import FORMAT, VERSION, JobError, free_name, new_item, read_job, update_job, write_json
 
-FOLDERS = ("originals", "edited", "covered", "share")
-KINDS = {".jpg": "photo", ".jpeg": "photo", ".png": "photo", ".heic": "photo", ".heif": "photo",
-         ".mp4": "video", ".mov": "video"}
 SYSTEM_FILES = {"thumbs.db", "desktop.ini", ".ds_store"}
 MOVIE_ATOMS = {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"}
-CHUNK = 4 * 1024 * 1024
 SPARE_SPACE = 200 * 1024 * 1024
 
 
@@ -60,28 +50,8 @@ def content_error(path, ext):
     return None if good else f"The content does not match the file type {ext}."
 
 
-def reason_for(err):
-    if isinstance(err, JobError):
-        return str(err)
-    if isinstance(err, PermissionError):
-        return "Access was denied. Another program can have the file open."
-    if isinstance(err, FileNotFoundError):
-        return "The file was not found. It can be moved, or its drive can be disconnected."
-    if is_full(err):
-        return "The drive is full."
-    return "The file could not be read or copied."
-
-
-def is_full(err):
-    return isinstance(err, OSError) and (err.errno == errno.ENOSPC or getattr(err, "winerror", None) in (39, 112))
-
-
 def problem(path, size, kind, reason):
     return {"source": str(path), "size": size, "kind": kind, "reason": reason}
-
-
-def natural(path):
-    return [int(p) if p.isdigit() else p.casefold() for p in re.split(r"(\d+)", str(path))]
 
 
 def scan(sources, root):
@@ -122,46 +92,7 @@ def scan(sources, root):
     return files, problems
 
 
-# ---------- Verified copy ----------
-
-def set_times(path, st):
-    """Copy the file dates. Windows also gets the creation date."""
-    dates.set_dates(path, dates.created_ns(st), st.st_atime_ns, st.st_mtime_ns)
-
-
-def copy_verified(source, target, step=lambda count: None):
-    """Copy source, read the copy again and compare. Returns (size, sha256). Never replaces target."""
-    temp = target.with_name(f".partial-{secrets.token_hex(8)}")
-    try:
-        with open(source, "rb") as src, open(temp, "xb") as dst:
-            before = os.fstat(src.fileno())
-            digest = hashlib.sha256()
-            while chunk := src.read(CHUNK):
-                dst.write(chunk)
-                digest.update(chunk)
-                step(len(chunk))
-            dst.flush()
-            os.fsync(dst.fileno())
-        after = os.stat(source)
-        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-            raise JobError("The file changed during the copy. Try again.")
-        copied = hashlib.sha256()
-        with open(temp, "rb") as file:
-            while chunk := file.read(CHUNK):
-                copied.update(chunk)
-                step(len(chunk))
-        if copied.digest() != digest.digest():
-            raise JobError("The copy is not equal to the source. Check the drive.")
-        set_times(temp, before)
-        if os.path.lexists(target):
-            raise FileExistsError(errno.EEXIST, "exists", str(target))
-        os.rename(temp, target)
-        return before.st_size, digest.hexdigest()
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-def create_job(root, name, files, problems, progress=None, cancelled=lambda: False):
+def create_job(root, name, files, problems, progress=None, cancelled=lambda: False, begin_commit=lambda: None):
     """Make a job folder and copy files into it. Returns (folder, job)."""
     name = job_name(name)
     if not files:
@@ -214,6 +145,8 @@ def create_job(root, name, files, problems, progress=None, cancelled=lambda: Fal
                 job["problems"].append(problem(path, entry["size"], "failed", reason_for(err)))
             expected += 2 * entry["size"]
             progress["done"] = expected
+        begin_commit()
+        step(0)
         job["state"] = "ready"
         write_json(folder / "job.json", job)
         return folder, job

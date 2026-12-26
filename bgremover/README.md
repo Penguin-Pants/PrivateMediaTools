@@ -10,9 +10,9 @@ BGremover has two parts:
 
 ## Setup
 
-Requires [Node.js](https://nodejs.org) 20.15 or later. Setup is the only step that needs a network connection. It downloads a model file of about 224 MB.
+Requires [Node.js](https://nodejs.org) 20.15 or later. Setup is the only step that needs a network connection. It reports the exact size of each model file in bytes after checksum verification.
 
-**Windows:** double-click `Start BGremover.cmd`. The first start does the setup. Later starts only open the app, unless an update or an interrupted setup makes the setup necessary again.
+**Windows:** run the commands below before first use and after updates. Then double-click `Start BGremover.cmd`. Startup only checks local files.
 
 **All systems:**
 
@@ -64,11 +64,7 @@ Select a job in the [launcher](../launcher/README.md) and open BGremover there. 
 
 **Automated use**
 
-Add query parameters to the URL to process an image without clicking anything:
-- `?src=<image-url>` loads and processes that image on page load. An image on another server needs a network connection.
-- `&bg=white`, `&bg=black`, `&bg=<css-colour-name>` or `&bg=<hex-without-the-hash>` fills the background with a solid colour instead of leaving it transparent.
-
-Example: `http://localhost:3000/index.html?src=https://example.com/photo.jpg&bg=white`
+Use a local file or a job. Remote image URLs are ignored. Add `?bg=white`, `?bg=black` or a CSS colour name or hex value without the hash to fill the background.
 
 The page exposes a fixed set of elements and behaviour for automation:
 - The cutout renders into `canvas#cv`.

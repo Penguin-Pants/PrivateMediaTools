@@ -270,21 +270,17 @@ def start_red_light(report, repo, tool, name, job):
         return
     program = node()
 
-    def build_and_open():
-        if not red_light_is_current(folder):
-            # Needs a network connection. If it fails, the window shows why and an older build still starts.
-            build = console([program, "packaging/build.mjs"], folder)
-            follow(report, build, lambda: False)
-        if not (dist / name).is_file():
-            return
-        report.update(new_report(tool, job))
+    if not (dist / name).is_file() or not red_light_is_current(folder):
+        raise JobError("Set up Red Light Corrector first. In its folder run node packaging/build.mjs.")
+
+    def launch():
         if follow(report, console([program, "launch.mjs"], dist), lambda: serves(origin, title)):
             try:
                 open_running(origin + name, job)
             except JobError:
                 open_page(page_address(origin + name, "closed"))  # the page shows that the job is not open
 
-    threading.Thread(target=build_and_open, daemon=True).start()
+    threading.Thread(target=launch, daemon=True).start()
 
 
 STARTERS = {

@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import copy_media
 import dates  # noqa: E402
 import jobfile  # noqa: E402
 import jobs  # noqa: E402
@@ -120,7 +121,7 @@ class CreateTests(Case):
                     file.write(b"\0")
             return real_open(path, mode, *args, **options)
 
-        with mock.patch.object(jobs, "open", damage, create=True):
+        with mock.patch.object(copy_media, "open", damage, create=True):
             folder, job = self.make()
         self.assertEqual([i["current"] for i in job["items"]], ["originals/b.jpg"])
         self.assertEqual([(p["kind"], p["reason"]) for p in job["problems"]],
@@ -151,6 +152,21 @@ class CreateTests(Case):
             with self.assertRaisesRegex(jobs.JobError, "free space"):
                 self.make()
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_cancel_after_final_verified_copy(self):
+        source = self.put("a.jpg")
+        event = threading.Event()
+        copy = jobs.copy_verified
+
+        def late_cancel(*args):
+            result = copy(*args)
+            event.set()
+            return result
+
+        with mock.patch.object(jobs, "copy_verified", late_cancel), self.assertRaises(jobs.Cancelled):
+            self.make(cancelled=event.is_set)
+        self.assertFalse((self.root / "Party").exists())
+        self.assertEqual(source.read_bytes(), JPEG)
 
     def test_cancel_removes_only_the_new_job(self):
         self.put("a.jpg")

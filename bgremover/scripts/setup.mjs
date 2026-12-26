@@ -10,7 +10,7 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -96,7 +96,8 @@ async function main() {
     console.log(`${file}: checking or downloading`);
     const url = `https://huggingface.co/${MODEL_ID}/resolve/${MODEL_REVISION}/${file}`;
     const downloaded = await installFile(url, path.join(MODELS_DIR, MODEL_ID, file), sha256);
-    console.log(`${file}: ${downloaded ? "downloaded and verified" : "already installed"}`);
+    const { size } = await stat(path.join(MODELS_DIR, MODEL_ID, file));
+    console.log(`${file} (${size} bytes): ${downloaded ? "downloaded and verified" : "already installed"}`);
   }
   console.log("Setup is complete. BGremover now works without a network connection.");
 }

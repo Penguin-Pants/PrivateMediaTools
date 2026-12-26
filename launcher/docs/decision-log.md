@@ -29,3 +29,5 @@
 | L-025 | 2026-12-23 | **No job. I choose files in the tool.** is always the default. A new job and the job of the last tool are not selected. This replaces a part of L-013. | The owner asked for it. A tool gets a job only if the user selects one. |
 | L-026 | 2026-12-23 | The launcher follows each tool that it starts and shows an error below the name of the tool. The output of a tool goes to a temporary file that Windows deletes when the tool ends. | A tool crashed and the launcher still said that it was starting. A file also works after the launcher closed, a pipe does not. |
 | L-027 | 2026-12-23 | A Python tool prints the address of its page before it opens the page. The launcher uses this line as the sign that the tool works. | All these tools already print it, so they need no new code. |
+
+Startup checks local files only. Install dependencies explicitly before opening a job so an update cannot initiate downloads during editing.
