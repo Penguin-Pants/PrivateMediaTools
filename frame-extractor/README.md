@@ -101,3 +101,5 @@ Trade-offs: transcoding is slower than native decoding, and the converted video 
 
 ## Credit
 Inspired by the privacy model of https://frame-extractor.com — this version removes its third-party error tracking and CDN scripts for a truly zero-network build.
+
+Job playback and metadata reads use local byte ranges. Switching movies cancels earlier reads. The universal decoder needs the complete movie and can use more memory.
