@@ -206,13 +206,10 @@ function filesOf(item) {
   return named.filter((file) => typeof file === 'string' && /^(edited|covered)\/(?!\.\.?$)[^/\\:\0]+$/.test(file));
 }
 
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 // Calls change(job, item, file) in one locked step. See change_item in jobfile.py for the parameters.
-async function changeItem(folder, id, current, change, { temp, area, name, own }) {
+async function changeItem(folder, id, current, change, { temp, area, name }) {
   let before = [];
   let made;
-  let kept; // the earlier output, until job.json is written
   let item;
   const step = async (value) => {
     for (const work of WORK) await workFolder(folder, work);
@@ -223,33 +220,22 @@ async function changeItem(folder, id, current, change, { temp, area, name, own }
     before = filesOf(item);
     const others = value.items.filter((entry) => entry !== item).flatMap(filesOf);
     const { name: stem, ext } = parse(name);
-    const again = own && new RegExp('^' + escaped(area + '/' + stem) + '( \\(\\d+\\))?' + escaped(ext) + '$', 'i').test(own);
-    let file;
-    if (again && !others.includes(own)) {
-      file = own;
-      const aside = join(folder, area, '.old-' + random(8) + ext);
-      await replace(join(folder, file), aside).then(() => { kept = aside; }, (error) => { if (error.code !== 'ENOENT') throw error; });
-      await rename(temp, join(folder, file));
-      made = join(folder, file);
-    } else {
-      const named = [...others, ...before].filter((entry) => entry.startsWith(area + '/')).map((entry) => basename(entry));
-      const used = new Set([...await readdir(join(folder, area)), ...named].map((entry) => entry.toLowerCase()));
-      let free = name;
-      for (let number = 2; used.has(free.toLowerCase()); number += 1) free = stem + ' (' + number + ')' + ext;
-      file = area + '/' + free;
-      made = join(folder, area, free);
-      await rename(temp, made);
-    }
+    const named = [...others, ...before].filter((entry) => entry.startsWith(area + '/')).map((entry) => basename(entry));
+    const used = new Set([...await readdir(join(folder, area)), ...named].map((entry) => entry.toLowerCase()));
+    let free = name;
+    for (let number = 2; used.has(free.toLowerCase()); number += 1) free = stem + ' (' + number + ')' + ext;
+    const file = area + '/' + free;
+    await rename(temp, join(folder, file));
+    made = join(folder, file);
     change(value, item, file);
   };
   const undo = async () => {
-    if (kept) await replace(kept, join(folder, own));
-    else if (made) await rm(made, { force: true }).catch(() => {});
+    if (made) await rm(made, { force: true }).catch(() => {});
   };
   const clean = async (job) => {
     const used = new Set(job.items.flatMap(filesOf));
     const unused = before.filter((entry) => !used.has(entry)).map((entry) => join(folder, entry));
-    for (const path of kept ? [kept, ...unused] : unused) await rm(path, { force: true }).catch(() => {});
+    for (const path of unused) await rm(path, { force: true }).catch(() => {});
   };
   // Another tool can use the same names as soon as the lock is free, so both run before that.
   await updateJob(folder, step, clean, undo);
@@ -266,7 +252,6 @@ const correction = (from, to, resized) => ({ from, to, ...(resized && { resized:
 // Moves a corrected file to edited/ and makes it the current file of the item.
 // keepBoxes: the picture has the same size and rotation as the file that the correction started from.
 export async function saveCorrected(folder, id, current, temp, name, keepBoxes = false) {
-  const found = jobItems(await readJob(folder)).find((item) => item.id === id);
   let result;
   await changeItem(folder, id, current, (job, item, file) => {
     const from = correctionSource(item);
@@ -275,7 +260,7 @@ export async function saveCorrected(folder, id, current, temp, name, keepBoxes =
     if (!keepBoxes || (resized && to === item.current)) item.boxes = null;
     Object.assign(item, { current: file, covered: null, status: 'new', corrected: correction(from, file, !keepBoxes) });
     result = item;
-  }, { temp, area: 'edited', name, own: found?.corrected?.to });
+  }, { temp, area: 'edited', name });
   return result;
 }
 

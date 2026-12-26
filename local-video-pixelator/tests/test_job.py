@@ -70,7 +70,7 @@ class JobTests(unittest.TestCase):
         return sorted(p.name for p in (self.folder / folder).iterdir())
 
     def test_export_goes_to_covered(self):
-        for _ in range(2):  # the second export replaces the first one
+        for name in ("a.mp4", "a (2).mp4"):
             clip = self.open()
             clip.manual = {0: [BOX]}
             app.work("export", 32)
@@ -78,12 +78,12 @@ class JobTests(unittest.TestCase):
             item = self.item()
             self.assertEqual(
                 (item["status"], item["covered"], item["current"]),
-                ("covered", "covered/a.mp4", "originals/a.mp4"),
+                ("covered", "covered/" + name, "originals/a.mp4"),
             )
-        covered = self.folder / "covered/a.mp4"
+        covered = self.folder / item["covered"]
         self.assertNotEqual(covered.read_bytes(), self.original)
         self.assertEqual(covered.stat().st_mtime, 1_600_000_000)
-        self.assertEqual(self.names("covered"), ["a.mp4"])
+        self.assertEqual(self.names("covered"), ["a (2).mp4"])
         self.assertEqual(self.names("originals"), ["a.mp4", "b.mov"])
         self.assertEqual(
             (self.folder / "originals/a.mp4").read_bytes(), self.original

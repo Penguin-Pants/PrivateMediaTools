@@ -20,7 +20,7 @@ job-name/
 
 1. Never write, rename or delete a file in `originals/`. Do not add files or subfolders there.
 2. Open the file that `current` names. Do not search the folders.
-3. Write output to a temporary name in the target folder. Rename it when it is complete. Then change `job.json`.
+3. Write output to a temporary name in the target folder. Rename it to a free name when it is complete, including repeat exports. Then change `job.json`. Retire the earlier copy only after commit. On restart use the last committed record. An interruption can leave an extra file. Never adopt or delete an unreferenced file on a folder scan.
 4. Never replace the output file of another item. If the name is in use, add ` (2)`, then ` (3)` before the extension. Compare names without case.
 5. Keep all metadata in the output.
 6. Keep every field that you do not know when you write `job.json`. Do not write a job with a `version` above the one you know.
@@ -125,7 +125,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 | Approves a finished file | Set `status: "approved"`. |
 | Sends a finished file back | Set `status: "new"` and `check.sent`. Keep `covered` and `boxes`. Bulk Speed Pixelator outlines the visible faces of `check.faces`. The user picks the ones to cover. |
 | Adds a logo | Write to `watermarked/`. Set `watermarked`. Do not change `current`, `covered`, `status` or `boxes`. |
-| Saves boxes | Set `boxes`. If the item has a copy or was clear, also set `status: "new"`, because the copy does not have these boxes. Keep `covered`, so that the next copy replaces the same file. |
+| Saves boxes | Set `boxes`. If the item has a copy or was clear, also set `status: "new"`, because the copy does not have these boxes. Keep `covered`, so the previous result remains available until the new copy commits. |
 
 ## Change job.json safely
 

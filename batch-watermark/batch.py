@@ -100,39 +100,36 @@ class Job:
 
     def finish(self, key, temp):
         """Give the copy its name and write it in job.json, in one locked step."""
-        made = kept = None
+        made = old = None
 
         def change(job):
-            nonlocal made, kept
+            nonlocal made, old
             item = next((i for i in jobfile.items(job) if i["id"] == key), None)
             if item is None or self.source(item) != self.sources[key]:
                 raise JobError(jobfile.CHANGED)
-            others = {i.get(OUT) for i in jobfile.items_all(job) if i is not item}
-            name, own = self.paths[key].name, item.get(OUT)
-            stem, ext = os.path.splitext(name)
+            previous = item.get(OUT)
+            others = {str(i.get(OUT)).casefold() for i in jobfile.items_all(job) if i is not item}
+            used = {n.casefold() for n in os.listdir(self.out)} | {f.rsplit("/", 1)[-1] for f in others}
+            stem, ext = os.path.splitext(self.paths[key].name)
             pattern = re.escape(f"{OUT}/{stem}") + r"( \(\d+\))?" + re.escape(ext)
-            if not (isinstance(own, str) and re.fullmatch(pattern, own) and own not in others):
-                used = {n.casefold() for n in os.listdir(self.out)} | {str(f).rsplit("/", 1)[-1].casefold() for f in others}
-                own = f"{OUT}/{jobfile.free_name(name, used)}"
-            target = self.folder / own
-            if target.exists():  # keep the earlier copy until job.json is written
-                aside = temp.with_name(f".old-{secrets.token_hex(8)}")
-                jobfile.replace(target, aside)
-                kept = aside
+            if isinstance(previous, str) and re.fullmatch(pattern, previous):
+                used.add(previous.rsplit("/", 1)[-1].casefold())
+                if previous.casefold() not in others:
+                    old = self.folder / previous
+            name = jobfile.free_name(self.paths[key].name, used)
+            target = self.out / name
+            os.rename(temp, target)
             made = target
-            jobfile.replace(temp, target)
-            item[OUT] = own
+            item[OUT] = f"{OUT}/{name}"
 
         def undo():
-            if kept:
-                jobfile.replace(kept, made)
-            elif made:
+            if made:
                 made.unlink(missing_ok=True)
 
         def clean(job):
-            if kept:
+            if old:
                 with contextlib.suppress(OSError):
-                    kept.unlink()
+                    old.unlink()
         jobfile.update_job(self.folder, change, clean, undo)
 
 
