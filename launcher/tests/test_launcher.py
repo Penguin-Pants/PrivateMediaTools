@@ -323,7 +323,7 @@ class ToolTests(unittest.TestCase):
             with self.assertRaisesRegex(jobs.JobError, "Node.js"):
                 tools.start("red-video", None, self.repo)
 
-    @unittest.skipIf(os.name == "nt", "the Windows start file does the setup")
+    @unittest.skipIf(os.name == "nt", "Windows checks setup in the start script")
     def test_background_tool_asks_for_its_setup(self):
         with mock.patch.object(tools, "serves", return_value=False), mock.patch.object(tools, "spawn") as spawn, \
                 mock.patch.object(tools.shutil, "which", return_value="node"), mock.patch.object(tools.subprocess, "run") as check:
@@ -369,11 +369,14 @@ class ToolTests(unittest.TestCase):
             self.assertTrue(opened.wait(5))
         return calls, page
 
-    def test_red_light_photos_build_start_and_open(self):
+    def test_red_light_requires_explicit_setup(self):
         folder, dist = self.red_light()
         os.utime(dist / "SHA256SUMS.txt", (500, 500))
+        with self.assertRaisesRegex(jobs.JobError, "packaging/build.mjs"):
+            self.start_red_light(False)
+        (dist / "SHA256SUMS.txt").touch()
         calls, page = self.start_red_light(False)
-        self.assertEqual(calls, [("packaging/build.mjs", folder), ("launch.mjs", dist)])
+        self.assertEqual(calls, [("launch.mjs", dist)])
         page.assert_called_once_with("http://127.0.0.1:18749/index.html", None)
         calls, page = self.start_red_light(True)
         self.assertEqual(calls, [])
@@ -482,7 +485,8 @@ class ToolTests(unittest.TestCase):
                 self.wait_for(report, state)
         with mock.patch.object(tools, "console", return_value=mock.Mock(poll=lambda: 0)), \
                 mock.patch.object(tools, "serves", return_value=False), mock.patch.object(tools.shutil, "which", return_value="node"):
-            (self.repo / "red-light-corrector").mkdir()
+            _, dist = self.red_light()
+            (dist / "video.html").touch()
             report = tools.start("red-video", None, self.repo)
             self.wait_for(report, "stopped")
         self.assertIn("Red Light Corrector: videos stopped before its page opened. Its window showed the error.", report["message"])

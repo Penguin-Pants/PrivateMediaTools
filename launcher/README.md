@@ -34,10 +34,10 @@ Jobs go in `Private Media Jobs` in your user folder. Use **Change folder** for a
 | Media Sorter | Its [Python packages](../sorter/README.md). They are part of the packages for Bulk Speed Pixelator. |
 | Local Video Pixelator | Click **Choose program** once and select `Local Video Pixelator.exe`. An older download ignores the job. Get a new one. A source setup in `.venv` also works. |
 | Bulk Speed Pixelator | Its [Python packages](../bulk-speed-pixelator/README.md) |
-| Red Light Corrector | Node.js 22 or later. The first start builds the app and needs a network connection. It builds again after an update. Videos also need [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
+| Red Light Corrector | Node.js 22 or later. Run `node packaging/build.mjs` in the tool folder before first use and after updates. For offline setup pass the local pinned libheif archive as the last argument. Videos also need [FFmpeg](../red-light-corrector/docs/user-guide.md#correct-videos). |
 | Frame Extractor | Nothing |
 | Final Check | Its [Python packages](../final-check/README.md) |
-| BGremover | Node.js 20 or later. The first start downloads the model (about 340 MB). On macOS and Linux, run `npm ci` and `npm run setup` in its folder first. |
+| BGremover | Node.js 20.15 or later. Complete [BGremover setup](../bgremover/README.md#setup) before opening a job. Setup shows verified sizes. |
 | Batch Watermark | Its [Python packages](../batch-watermark/README.md) |
 
 Each tool shows **Back to launcher** on every screen. The launcher opens in the same tab with **No job** selected. Select the job again to continue with it. The browser asks first if you can lose work. A tool that you start without the launcher does not show the link.
