@@ -181,3 +181,25 @@ test('a page gets a job by its id only', async () => {
   await write([item('a')], { state: 'importing' });
   await assert.rejects(jobs.list(id, 'photo'), /did not finish/);
 });
+
+test('Windows guard protects a paused Python writer with an old token', { skip: process.platform !== 'win32' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const child = spawn('python', ['-B', '-c', `import os, sys, jobfile
+with jobfile.locked(sys.argv[1]):
+    os.utime(os.path.join(sys.argv[1], 'job.lock'), (1, 1))
+    print("ready", flush=True)
+    input()`, folder], { stdio: ['pipe', 'pipe', 'inherit'] });
+  try {
+    await once(child.stdout, 'data');
+    let entered = false;
+    const pending = updateJob(folder, () => { entered = true; });
+    await new Promise(resolve => setTimeout(resolve, 1800));
+    assert.equal(entered, false);
+    child.stdin.write('done\n');
+    await pending;
+    assert.equal(entered, true);
+  } finally {
+    child.kill();
+  }
+});

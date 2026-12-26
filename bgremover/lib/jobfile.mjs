@@ -2,6 +2,7 @@
 //
 // The source is job-format/jobfile.mjs. Each tool has an exact copy, because each tool must work alone.
 // Change the source, then run: python3 scripts/sync-design.py
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, parse, relative, sep } from 'node:path';
@@ -51,7 +52,57 @@ export async function readJob(folder) {
 }
 
 // Holds job.lock during work(check). check fails if another program took the lock.
+// Node has no built-in Windows byte-range lock. Hold the same byte as
+// msvcrt.locking in Python. EOF releases it even when the parent exits.
+const guardScript = `
+$ErrorActionPreference = 'Stop'
+$file = [IO.File]::Open($env:PMT_GUARD, 'OpenOrCreate', 'ReadWrite', 'ReadWrite')
+try {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while ($true) {
+    try { $file.Lock(0, 1); break }
+    catch [IO.IOException] {
+      if ($clock.ElapsedMilliseconds -ge ${LOCK_WAIT}) { throw }
+      Start-Sleep -Milliseconds 50
+    }
+  }
+  [Console]::WriteLine('ready')
+  [Console]::Out.Flush()
+  [void][Console]::ReadLine()
+} finally { $file.Dispose() }
+`;
+
 async function locked(folder, work) {
+  if (process.platform !== 'win32') return tokenLock(folder, work);
+  const exe = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const guard = spawn(exe, ['-NoProfile', '-NonInteractive', '-Command', guardScript], {
+    windowsHide: true, env: { ...process.env, PMT_GUARD: join(folder, '.job.guard') },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  const failure = () => new JobError('Cannot lock this job. Close other tools and try again.');
+  guard.stdin.on('error', () => {}); // exit is checked before the commit
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { guard.kill(); reject(failure()); }, LOCK_WAIT + 10000);
+      const fail = () => { clearTimeout(timer); reject(failure()); };
+      guard.once('error', fail);
+      guard.once('exit', fail);
+      let output = '';
+      guard.stdout.on('data', chunk => {
+        output += chunk;
+        if (output.includes('ready')) { clearTimeout(timer); resolve(); }
+      });
+    });
+    return await tokenLock(folder, check => work(async () => {
+      await check();
+      if (guard.exitCode !== null || guard.signalCode !== null) throw failure();
+    }));
+  } finally {
+    guard.stdin.end();
+  }
+}
+
+async function tokenLock(folder, work) {
   const path = join(folder, 'job.lock');
   const owner = random(16);
   const deadline = Date.now() + LOCK_WAIT;

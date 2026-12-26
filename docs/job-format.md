@@ -129,7 +129,7 @@ Video face tracks have a box for each frame. They do not go in `job.json`. Local
 
 ## Change job.json safely
 
-Two tools can be open on one job. Do these steps for each change:
+Two tools can be open on one job. On Windows, acquire an exclusive OS lock on byte zero of the persistent empty file `.job.guard` before inspecting or removing a token. Keep it through commit, rollback, cleanup and token release. Python uses msvcrt and Node uses a local Windows PowerShell helper. Windows releases the lock on exit. Never delete the guard. Update all running tools together before relying on this protection. Do these steps for each change:
 
 1. Create `job.lock` in the job folder. The call must fail if the file exists (`O_EXCL` in Python, flag `wx` in Node.js). Write a random value in it.
 2. If it exists, wait 50 ms and try again. If its modified time is more than 30 seconds old, a tool stopped during a write. Delete it and try again. Stop after 40 seconds with an error.
