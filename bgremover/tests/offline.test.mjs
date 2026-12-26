@@ -359,7 +359,9 @@ test("the browser app makes a cutout with no network", { timeout: 300_000 }, asy
       },
     );
     const page = await context.newPage();
-    await page.goto(origin);
+    await page.goto(origin + "/?src=https://example.invalid/test.png");
+    assert.deepEqual(outside, []);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType("resource").some(r => r.name.includes("/cutout"))), false);
     const look = await page.evaluate(async () => {
       await document.fonts.ready;
       const style = getComputedStyle(document.documentElement);

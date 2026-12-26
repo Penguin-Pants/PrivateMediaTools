@@ -64,11 +64,7 @@ Select a job in the [launcher](../launcher/README.md) and open BGremover there. 
 
 **Automated use**
 
-Add query parameters to the URL to process an image without clicking anything:
-- `?src=<image-url>` loads and processes that image on page load. An image on another server needs a network connection.
-- `&bg=white`, `&bg=black`, `&bg=<css-colour-name>` or `&bg=<hex-without-the-hash>` fills the background with a solid colour instead of leaving it transparent.
-
-Example: `http://localhost:3000/index.html?src=https://example.com/photo.jpg&bg=white`
+Use a local file or a job. Remote image URLs are ignored. Add `?bg=white`, `?bg=black` or a CSS colour name or hex value without the hash to fill the background.
 
 The page exposes a fixed set of elements and behaviour for automation:
 - The cutout renders into `canvas#cv`.
