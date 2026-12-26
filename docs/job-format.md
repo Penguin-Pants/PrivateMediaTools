@@ -177,3 +177,5 @@ The numbers are SFace vectors of faces of people that the user marked, to find a
 ## Privacy
 
 `job.json` holds source paths, file names and face positions. `people.json` holds face vectors. Both stay in the job folder. No tool sends it anywhere. Do not commit a job folder to a repository.
+
+For video, optional check fields `decoded` and `untimed` count decoded pictures and missing timestamps. `requested: true` means a full scan is outstanding. The old result cannot be approved.

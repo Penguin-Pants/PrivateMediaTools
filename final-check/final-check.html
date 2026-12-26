@@ -100,7 +100,7 @@
     <details id="covered" hidden><summary></summary>
       <p class="muted">The detector still sees a face under the blocks. For a stronger cover, use larger blocks.</p>
       <ul class="finds"></ul></details>
-    <div id="depth" class="stack" hidden><p class="muted"></p><button type="button" id="every">Check every picture</button></div>
+    <div id="depth" class="stack" hidden><p class="muted"></p><button type="button" id="every">Check every picture</button><button type="button" id="sample" hidden>Return to sampling</button></div>
   </aside>
 </main>
 
@@ -247,9 +247,18 @@ function draw() {
     $("depth").hidden = !video || item.state === "sent" || item.state === "new";
     $("depth").firstChild.textContent = !item.check ? "" : item.check.every ? "Every picture of this video was checked."
       : "Five pictures of each second were checked. A face that shows for a shorter time can be missed.";
+    if (video && item.check?.requested) $("depth").firstChild.textContent = item.state === "failed"
+      ? "Full scan incomplete. Approval is blocked." : "Full scan requested. Approval is blocked.";
+    if (video && item.check?.decoded != null) {
+      const { decoded, pictures, untimed } = item.check;
+      $("depth").firstChild.textContent += ` Last result: ${decoded} decoded, ${pictures} examined, ${decoded - pictures} skipped (${untimed} without time).`;
+    }
     if (face === null && video && item.check?.faces.length) choose(0); else show();
   }
-  $("every").hidden = item.part !== null || !item.check || item.check.every;
+  const retry = item.state === "failed" && item.check?.requested;
+  $("sample").hidden = !retry;
+  $("every").textContent = retry ? "Retry full scan" : "Check every picture";
+  $("every").hidden = !retry && (item.part !== null || !item.check || item.check.every || item.check.requested);
   buttons();
 }
 
@@ -260,6 +269,7 @@ function message() {
   else if (item.state === "sent") note(box, "", "Sent back", `Open ${tool} from the launcher.` + (n ? item.kind === "video"
     ? " Cover the faces at the times on this page. Then export the video again." : " The visible faces have an outline there. Click the ones to cover. Then save the photo again." : ""));
   else if (item.state === "new") note(box, "", "Not ready", `Cover the faces in ${tool} first. Then this file can be checked.`);
+  else if (item.check?.requested) note(box, "warning", "Full scan", item.state === "failed" ? "The scan did not finish. Retry or choose sampling." : "Wait for the result.");
   else if (item.state === "failed") note(box, "danger", "Error", "This file could not be read. It can be damaged, moved or open in another program.");
   else if (!item.check) note(box, "", "Please wait", "The detector did not examine this file yet.");
   else if (n) note(box, "warning", plural(n, "visible face"), "People who may stay visible show here too. The detector can miss other faces.");
@@ -373,12 +383,13 @@ function buttons() {
   $("back").hidden = !job || !["checked", "waiting", "failed", "approved"].includes(item?.state);
   $("back").disabled = busy || !item?.stamp;
   $("zoom").hidden = item?.state === "failed";
-  for (const b of [$("undo"), $("every"), ...document.querySelectorAll(".open")]) b.disabled = busy;
+  for (const b of [$("undo"), $("every"), $("sample"), ...document.querySelectorAll(".open")]) b.disabled = busy;
 }
 const press = (b) => { if (!b.hidden && !b.disabled) b.click(); };
 $("approve").onclick = () => act("approve", { id: item.id, stamp: item.stamp }, true);
 $("back").onclick = () => act("send-back", { id: item.id, stamp: item.stamp, wrong: [...wrong] }, true);
 $("undo").onclick = () => act("undo", { show: state.undo });
+$("sample").onclick = () => act("sample", { id: item.id });
 $("every").onclick = () => act("every", { id: item.id });
 for (const b of document.querySelectorAll(".open")) b.onclick = () => act("open");
 

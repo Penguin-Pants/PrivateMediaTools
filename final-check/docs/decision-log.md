@@ -12,3 +12,5 @@
 | F-008 | 2026-12-22 | Results stay in `job.json`. They belong to the size, date and file number of the checked file. | A long video is examined once. A copy gets the date of the photo, so size and date alone do not show a new file. |
 | F-009 | 2026-12-22 | An approved file is not copied to `share/`. | The next step of the plan makes the share copies. |
 | F-010 | 2026-12-23 | A photo goes back with its boxes unchanged. The visible faces stay in `check.faces`, and the photo tool shows them as outlines to pick from. | The user covers only some faces, never all. A box for each visible face would cover people who may stay visible. |
+
+Full scans remain optional. An incomplete requested scan blocks approval until a successful retry or an explicit return to sampling.

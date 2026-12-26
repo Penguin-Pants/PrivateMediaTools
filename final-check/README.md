@@ -71,3 +71,5 @@ node tests/check.e2e.cjs
 ```
 
 The second test needs Node.js and Playwright with Chromium. All test files are drawings.
+
+A full scan withdraws the previous approval. If decoding fails or a picture has no timestamp, retry or explicitly return to sampling. The last result shows how many pictures were decoded, examined and skipped.
