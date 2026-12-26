@@ -35,7 +35,13 @@ def valid(item, path):
     if not isinstance(check, dict) or check.get("sent") or not isinstance(check.get("faces"), list):
         return None
     try:
-        return check if check.get("stamp") == stamp(path) else None
+        if check.get("stamp") != stamp(path):
+            return None
+        # Older full checks have no coverage counts. Expose both recovery actions
+        # even if decoding fails before a new result can be written.
+        if check.get("every") and "decoded" not in check:
+            return {**check, "requested": True}
+        return check
     except OSError:
         return None
 
@@ -142,7 +148,7 @@ class Checker:
                 continue
             self.failed.pop(item["id"], None)
             check = valid(item, path)
-            if check is None or check.get("requested") or (check.get("every") and "decoded" not in check):
+            if check is None or check.get("requested"):
                 return item, path, now
         return None
 
@@ -290,7 +296,7 @@ class Checker:
 
     def approve(self, item_id, seen):
         def change(item, check):
-            if not check or check.get("requested") or (check.get("every") and "decoded" not in check):
+            if not check or check.get("requested"):
                 raise JobError("This file is not checked yet.")
             item["status"] = "approved"
         self.decide(item_id, seen, change)
