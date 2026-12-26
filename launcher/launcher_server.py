@@ -10,7 +10,7 @@ import os
 import queue
 import re
 import secrets
-import shutil
+import hmac
 import subprocess
 import sys
 import threading
@@ -38,7 +38,7 @@ FRAMES = Path(__file__).resolve().parents[1] / "frame-extractor"
 FRAME_FILES = {"/" + tools.FRAMES: "text/html; charset=utf-8",
                "/frame-extractor/decoder/ffmpeg-core.pack.js": "text/javascript; charset=utf-8"}
 FRAME_CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; "
-             "img-src blob: data:; media-src blob:; font-src data:; worker-src blob:; connect-src 'self' blob:; "
+             "img-src blob: data:; media-src 'self' blob:; font-src data:; worker-src blob:; connect-src 'self' blob:; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 FRAME_NAME = re.compile(r'[^<>:"/\\|?*\x00-\x1f.][^<>:"/\\|?*\x00-\x1f]{0,220}\.(png|jpg|webp)')
 MAX_FRAME = 512 * 1024 * 1024
@@ -106,6 +106,7 @@ class Launcher:
         self.settings_file = Path(settings)
         self.pick, self.open_folder, self.start_tool = pick, open_folder, start
         self.lock = threading.Lock()
+        self.clip_key = secrets.token_bytes(32)
         self.cancel = threading.Event()
         self.sources, self.files, self.problems = [], [], []
         self.task = None
@@ -222,6 +223,11 @@ class Launcher:
             raise JobError("This job was not found. It can be moved or deleted.")
         return local_folder(self.root / name)
 
+    def clip_token(self, name, item_id, info):
+        # The video element cannot send the launcher header. Grant read access to one revision only.
+        data = json.dumps([name, item_id, info.st_ino, info.st_size, info.st_mtime_ns]).encode()
+        return hmac.digest(self.clip_key, data, "sha256").hex()
+
     def movies(self, name):
         """List the videos of a job for the Frame Extractor page."""
         folder, found = self.job(name), []
@@ -229,7 +235,7 @@ class Launcher:
             entry = {"id": item["id"], "name": str(item.get("current")).rsplit("/", 1)[-1], "missing": True}
             with contextlib.suppress(OSError, JobError):
                 stat = jobfile.resolve(folder, item.get("current")).stat()
-                entry.update(missing=False, size=stat.st_size, modified=stat.st_mtime_ns / 1e6)
+                entry.update(missing=False, clip=self.clip_token(name, item["id"], stat), size=stat.st_size, modified=stat.st_mtime_ns / 1e6)
             found.append(entry)
         return {"name": folder.name, "items": found}
 
@@ -312,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
         self.head(status, kind, len(body), csp)
         self.wfile.write(body)
 
-    def head(self, status, kind, length, csp=CSP):
+    def head(self, status, kind, length, csp=CSP, extra=None):
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(length))
@@ -320,6 +326,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", csp)
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
         self.end_headers()
 
     def send_json(self, status, value):
@@ -345,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
         return values.get("job", ""), values.get("item", ""), values
 
     def send_movie(self):
-        job, item, _ = self.query()
+        job, item, values = self.query()
         try:
             _, path = self.server.launcher.movie(job, item)
             file = open(path, "rb")
@@ -353,8 +361,36 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(409, {"error": str(err) if isinstance(err, JobError) else "The video could not be read."})
             return
         with file:
-            self.head(200, "application/octet-stream", os.fstat(file.fileno()).st_size)
-            shutil.copyfileobj(file, self.wfile, 1024 * 1024)
+            info = os.fstat(file.fileno())
+            if "clip" in values and not secrets.compare_digest(
+                    values["clip"].encode(), self.server.launcher.clip_token(job, item, info).encode()):
+                self.send_json(401, {"error": "The video changed. Open the job again."})
+                return
+            size = info.st_size
+            first, last = 0, size - 1
+            headers = {"Accept-Ranges": "bytes"}
+            requested = self.headers.get("Range")
+            if requested is not None:
+                match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", requested)
+                if match and match[1]:
+                    first = int(match[1])
+                    if match[2]:
+                        last = min(last, int(match[2]))
+                elif match and match[2]:
+                    first = max(0, size - int(match[2]))
+                else:
+                    first = size
+                if first > last:
+                    self.head(416, "text/plain", 0, extra={"Content-Range": f"bytes */{size}"})
+                    return
+                headers["Content-Range"] = f"bytes {first}-{last}/{size}"
+            left = last - first + 1
+            self.head(206 if requested else 200, "video/mp4", left, extra=headers)
+            file.seek(first)
+            with contextlib.suppress(ConnectionError):
+                while left and (part := file.read(min(left, 1024 * 1024))):
+                    self.wfile.write(part)
+                    left -= len(part)
         self.server.last_ping = time.monotonic()
 
     def receive_frame(self, length):
@@ -393,7 +429,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, (FRAMES.parent / path[1:]).read_bytes(), FRAME_FILES[path], FRAME_CSP)
             return
         if self.path.startswith("/api/movie?"):
-            if self.right_token():
+            clip = self.query()[2].get("clip", "")
+            if re.fullmatch("[0-9a-f]{64}", clip) or self.right_token():
                 self.send_movie()
             return
         if self.path in ("/", "/" + PAGE):

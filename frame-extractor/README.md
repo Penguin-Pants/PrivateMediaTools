@@ -107,3 +107,5 @@ Trade-offs: transcoding is slower than native decoding, and the converted video 
 Inspired by the privacy model of https://frame-extractor.com — this version removes its third-party error tracking and CDN scripts for a truly zero-network build.
 
 Closing the tab warns if any remaining frame lacks a confirmed folder or job save. A browser download request cannot confirm that a file was written.
+
+Job playback and metadata reads use local byte ranges. Switching movies cancels earlier reads. The universal decoder needs the complete movie and can use more memory.

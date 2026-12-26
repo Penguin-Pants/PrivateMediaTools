@@ -238,6 +238,13 @@ class ServerTests(unittest.TestCase):
         address = f"job=Party&item={item['id']}"
         response, data = self.request("GET", "/api/movie?" + address)
         self.assertEqual(data, (self.source / "b.mov").read_bytes())
+        clip = "/api/movie?" + address + "&clip=" + found["items"][0]["clip"]
+        response, part = self.request("GET", clip, Range="bytes=2-6", **{"X-Launcher-Token": ""})
+        self.assertEqual((response.status, part), (206, data[2:7]))
+        self.assertEqual(response.getheader("Content-Range"), f"bytes 2-6/{len(data)}")
+        self.assertEqual(self.request("GET", clip, Range="bytes=-4")[1], data[-4:])
+        self.assertEqual(self.request("GET", clip, Range="bytes=7-2")[0].status, 416)
+        self.assertEqual(self.request("GET", clip + "x", **{"X-Launcher-Token": ""})[0].status, 401)
         save = f"/api/frame?{address}&date=1600000001500&name="
         for name in ("b_frame.jpg", "b_frame%20(2).jpg"):
             response, data = self.request("POST", save + "b_frame.jpg", b"picture")

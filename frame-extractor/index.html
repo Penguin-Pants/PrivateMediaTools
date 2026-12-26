@@ -1013,7 +1013,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       closePicker();
       if (currentURL) URL.revokeObjectURL(currentURL);
       played = blob;
-      video.src = currentURL = URL.createObjectURL(blob);   // <-- local only, no upload
+      video.src = currentURL = blob.clipURL || URL.createObjectURL(blob);   // <-- local only, no upload
     }
 
     // There is one <video>, so only one task at a time can move it.
@@ -1271,7 +1271,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     // Runs one ffmpeg or ffprobe command on the file. Resolves with the output as
     // a blob, or with null if another file replaced this one.
     // Each job gets a new worker, because WebAssembly memory never shrinks.
-    function runDecoder(file, job) {
+    async function runDecoder(file, job) {
+      // Only the optional wasm decoder needs a complete local File.
+      if (file.clipURL) file = await file.materialise();
       return new Promise((resolve, reject) => {
         const source = URL.createObjectURL(new Blob([`(${decoderWorker})()`], { type: "text/javascript" }));
         const worker = new Worker(source);
@@ -1356,7 +1358,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     });
     function chooseFile(file) {   // this file is not in the job
       if (!file) return;
-      jobLoad++; jobMovie.value = "";
+      jobLoad++; jobMovie.value = ""; movieRead?.abort();
       saveJobBtn.classList.add("hidden"); downloadSelBtn.classList.add("primary"); saveFolderBtn.classList.remove("hidden");
       loadFile(file);
     }
@@ -1382,7 +1384,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     async function launcher(path, options) {
       let response;
-      try { response = await fetch(path, { ...options, headers: { "X-Launcher-Token": location.hash.slice(1) } }); }
+      try { response = await fetch(path, { ...options, headers: { ...options?.headers, "X-Launcher-Token": location.hash.slice(1) } }); }
       catch (e) { throw new Error("The launcher is closed. Open Private Media Tools and start Frame Extractor again."); }
       if (!response.ok) throw new Error((await response.json()).error);
       return response;
@@ -1407,17 +1409,41 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       } catch (e) { notify(e.message, true); }
     }
 
+    let movieRead;
+    function jobSource(item, url, signal) {
+      const type = /[.]mov$/i.test(item.name) ? "video/quicktime" : "video/mp4";
+      let full;
+      return {
+        name: item.name, type, size: item.size, lastModified: item.modified, clipURL: url,
+        slice(start, end = item.size) {
+          return { async arrayBuffer() {
+            const limit = Math.min(end, item.size);
+            if (start >= limit) return new ArrayBuffer(0);
+            const response = await launcher(url, { signal, headers: { Range: `bytes=${start}-${limit - 1}` } });
+            if (response.status !== 206) throw new Error("Cannot read the requested video range.");
+            return response.arrayBuffer();
+          } };
+        },
+        materialise() {
+          return full ??= launcher(url, { signal }).then(r => r.blob())
+            .then(blob => new File([blob], item.name, { type, lastModified: item.modified }));
+        }
+      };
+    }
+
     jobMovie.addEventListener("change", async () => {
       const id = jobMovie.value, item = jobMovies.get(id), load = ++jobLoad;
       if (!item) return;
       stopRun();
+      movieRead?.abort();
+      const { signal } = movieRead = new AbortController();
       notify("Opening " + item.name + "…");
       try {
-        const response = await launcher("/api/movie?" + new URLSearchParams({ job: jobName, item: id }));
-        const blob = await response.blob();
+        const url = "/api/movie?" + new URLSearchParams({ job: jobName, item: id, clip: item.clip });
+        await launcher(url, { signal, headers: { Range: "bytes=0-0" } });
         if (load !== jobLoad) return;
         jobItem = id;
-        loadFile(new File([blob], item.name, { type: /\.mov$/i.test(item.name) ? "video/quicktime" : "video/mp4", lastModified: item.modified }));
+        loadFile(jobSource(item, url, signal));
         saveJobBtn.classList.remove("hidden"); downloadSelBtn.classList.remove("primary"); saveFolderBtn.classList.add("hidden");
       } catch (e) { if (load === jobLoad) notify(e.message, true); }
     });
