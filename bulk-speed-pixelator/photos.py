@@ -168,8 +168,6 @@ class JobPhotos:
             item.update(covered=file, status="covered", boxes=boxes)
 
         def place(temp):
-            job = jobfile.read_job(self.folder)
-            own = next((i.get("covered") for i in jobfile.items(job) if i["id"] == key), None)
             self.items[key] = jobfile.change_item(self.folder, key, current, change, temp, "covered",
-                                                  self.paths[key].name, own)
+                                                  self.paths[key].name)
         self.write_copy(self.paths[key], self.out, boxes, place)

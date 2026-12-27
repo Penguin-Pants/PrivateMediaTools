@@ -58,3 +58,5 @@ node tests/watermark.e2e.cjs
 ```
 
 The second test needs Node.js and Playwright with Chromium. Set `PYTHON` to the Python with the packages.
+
+In a job, a repeat save can use a numbered name. Use the record in job.json to identify the current output. Interrupted saves can leave extra copies.

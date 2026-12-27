@@ -45,8 +45,8 @@ test('a second correction starts from the first input and leaves one file', asyn
   assert.deepEqual((await get('a')).boxes, []);
   assert.equal(correctionSource(await get('a')), 'originals/a.jpg');
   await saveCorrected(folder, 'a', 'edited/a_natural.jpg', await output('2'), 'a_natural.jpg');
-  assert.deepEqual(await names('edited'), ['a_natural.jpg']);
-  await saveCorrected(folder, 'a', 'edited/a_natural.jpg', await output('3'), 'a_strong.jpg');
+  assert.deepEqual(await names('edited'), ['a_natural (2).jpg']);
+  await saveCorrected(folder, 'a', 'edited/a_natural (2).jpg', await output('3'), 'a_strong.jpg');
   assert.deepEqual(await names('edited'), ['a_strong.jpg']);
   assert.equal(await readFile(join(folder, 'edited/a_strong.jpg'), 'utf8'), '3');
   assert.equal(correctionSource(await get('a')), 'originals/a.jpg');

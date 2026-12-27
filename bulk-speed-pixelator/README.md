@@ -78,7 +78,7 @@ Face data is a list of 128 numbers for each example, not a picture. In a job it 
 - Going back preserves your boxes. The tool never adds or removes a box by itself. Boxes from an earlier version stay as you saved them.
 - If the detector is unavailable, you can still draw boxes manually.
 - The tool lists `.jpg`, `.jpeg`, `.png`, `.heic` and `.heif` files in the folder. Subfolders are ignored.
-- Edited photos go to a `pixelated` subfolder (`covered` in a job) with the same file name and format. Originals are never changed. Skipped photos are not copied.
+- Edited photos go to a `pixelated` subfolder (`covered` in a job) in the original format. Repeat job exports can use numbered names. Originals are never changed. Skipped photos are not copied.
 - JPEG copies re-encode only the 8x8 blocks under a box, with the original quality settings. PNG copies are lossless.
 - On supported HEIC grids the tool re-encodes only tiles touched by a box. Untouched tiles keep their original compressed bytes. Pixels elsewhere in an edited tile can change slightly. For single-image HEICs and unsupported layouts the tool re-encodes the full image. It aims for a similar file size. Exact sizes vary.
 - Copies keep EXIF including Date taken and GPS location. Anyone who gets a copy can see where it was taken. HEIC orientation is normalized for upright display.

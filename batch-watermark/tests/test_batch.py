@@ -159,7 +159,7 @@ class JobTests(Case):
         photos = batch.open_photos(job)
         self.assertEqual(photos.existing(), 2)
         finish(batch.Run(photos, stamp()))
-        self.assertEqual(sorted(p.name for p in (job / "watermarked").iterdir()), ["a.jpg", "b.jpg"])
+        self.assertEqual(sorted(p.name for p in (job / "watermarked").iterdir()), ["a (2).jpg", "b (2).jpg"])
         self.assertFalse((job / "job.lock").exists())
 
     def test_never_publish_stale_or_sent_back_approvals(self):
