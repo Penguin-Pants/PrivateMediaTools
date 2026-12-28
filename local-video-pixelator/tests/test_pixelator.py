@@ -250,6 +250,31 @@ class ExportTests(unittest.TestCase):
         self.assertTrue(clip.preview(1, 16).startswith(b"\xff\xd8"))
         return clip
 
+    def test_edited_mp4_discards_portrait_artwork(self):
+        path = self.root / "art.mp4"
+        art = self.root / "portrait.jpg"
+        cv2.imwrite(str(art), synthetic_face())
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x240:r=10:d=1", "-i", art,
+               "-map", "0", "-map", "1", "-c:v:0", "libx264", "-c:v:1", "copy",
+               "-disposition:v:1", "attached_pic", "-metadata", "title=Keep me", path)
+        self.assertIn(art.read_bytes(), path.read_bytes())
+        clip = self.edited(path)
+        export(clip, 16, noop, noop)
+        data = (self.root / "pixelated" / path.name).read_bytes()
+        self.assertNotIn(art.read_bytes(), data)
+        self.assertNotIn(b"covr", data)
+        self.assertIn(b"Keep me", data)
+
+        # A standalone export with all boxes disabled must also remove the portrait.
+        (self.root / "pixelated" / path.name).unlink()
+        clip.manual.clear()
+        original = path.read_bytes()
+        export(clip, 16, noop, noop)
+        plain = (self.root / "pixelated" / path.name).read_bytes()
+        self.assertNotIn(art.read_bytes(), plain)
+        self.assertIn(b"Keep me", plain)
+        self.assertEqual(original, path.read_bytes())
+
     def test_vfr_audio_timecode_and_metadata(self):
         path = self.root / "with space.MOV"
         ffmpeg(

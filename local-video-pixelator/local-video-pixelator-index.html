@@ -1428,6 +1428,8 @@
         const warning = info.issues.length ? "Check the amber marks for missed faces. " : "";
         if (!confirm(selected
           ? warning + "Only the selected tracks and drawn boxes will be pixelated. Save this video?"
+          : info.artwork
+            ? "Save a copy without cover art? All faces in the video will remain visible."
           : files[index].job
             ? "No faces or boxes are selected. Mark this video as checked in the job, with all faces visible?"
             : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
