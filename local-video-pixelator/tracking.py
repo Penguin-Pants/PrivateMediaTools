@@ -14,6 +14,8 @@ import numpy as np
 HOLD = 4
 GAP_SECONDS = 2.0
 ALIKE = 0.5  # Least likeness to the last sighting. Walls stay below it.
+FAR = 0.5  # Distance from the background, in box sizes, that only a head moves.
+SAME = 5.0  # Most gray change of a background above that of the whole picture.
 LEFT_SECONDS = 1.0  # A box that lies still on the background for this long ends.
 MODELS = Path(__file__).resolve().parent / "models"
 SCAN_SIDE = 1920  # Longest side for detection. Finds faces from about 40 px in 4K.
@@ -170,6 +172,18 @@ def background(previous, current):
     return cv2.estimateAffinePartial2D(corners[good], moved[good])[0]
 
 
+def unchanged(previous, current, motion, box):
+    """Tell if the picture under a box only moves with the background."""
+    lft, top, right, bottom = region(current, box)
+    if min(right - lft, bottom - top) < 6:
+        return False
+    size = current.shape[1], current.shape[0]
+    was = cv2.warpAffine(previous, motion, size, borderMode=cv2.BORDER_REPLICATE)
+    change = cv2.absdiff(was, current)
+    # Grain and camera shake change the whole picture, so they raise the limit.
+    return change[top:bottom, lft:right].mean() < SAME + change.mean()
+
+
 def overlap(a, b):
     x, y, w, h = a
     u, v, s, t = b
@@ -225,6 +239,7 @@ class Active:
     velocity: tuple = (0.0, 0.0)
     face: np.ndarray | None = None  # A finer look at the last sighting.
     place: tuple = (0.0, 0.0)  # Movement against the background, in box sizes.
+    far: float = 0.0  # Largest distance of place from its start.
     strange: float | None = None  # Since when the box does not look like the face.
     still: tuple | None = None  # Time and place where it came to rest since then.
 
@@ -290,7 +305,7 @@ class Tracker:
             face=appearance(self.history[-1][2] if self.history else None, box, 24),
         )
 
-    def _left(self, state, old, followed, motion, now, gray):
+    def _left(self, state, old, followed, motion, now, previous, gray):
         """Tell if the face is gone and its box only follows the background."""
         look = appearance(gray, state.box, 24)
         if state.face is None or look is None:
@@ -300,11 +315,13 @@ class Tracker:
             return False
         if state.strange is None:
             state.strange = now
-            state.place = 0.0, 0.0
+            state.place, state.far = (0.0, 0.0), 0.0
             state.still = now, state.place
-        if motion is None:
+        if motion is None or not (
+            followed or unchanged(previous, gray, motion, state.box)
+        ):
+            # No proof that the box lies on the background. The hold time applies.
             state.still = now, state.place
-        # A held box follows nothing, so its place in the picture tells nothing.
         elif followed:
             height, width = gray.shape
             x, y, w, h = old
@@ -314,12 +331,13 @@ class Tracker:
                 state.place[0] + (X + W / 2 - cx / width) / W,
                 state.place[1] + (Y + H / 2 - cy / height) / H,
             )
+            state.far = max(state.far, hypot(*state.place))
             (x, y), (X, Y) = state.place, state.still[1]
             if hypot(x - X, y - Y) > 0.25:
                 state.still = now, state.place
         # A head that turned away still moves against the background. Keep its box.
         return now - state.still[0] >= LEFT_SECONDS or (
-            now - state.strange >= GAP_SECONDS and hypot(*state.place) < 1
+            now - state.strange >= GAP_SECONDS and state.far < FAR
         )
 
     def add(self, i, boxes, gray=None, seconds=None):
@@ -489,7 +507,7 @@ class Tracker:
                 if k in assigned:
                     self.active[k].face = appearance(gray, box, 24)
                 else:
-                    for name in ("face", "place", "strange", "still"):
+                    for name in ("face", "place", "far", "strange", "still"):
                         setattr(self.active[k], name, getattr(state, name))
                 track[i] = pad(box)
             else:
@@ -500,7 +518,13 @@ class Tracker:
             motion = background(previous, gray)
             for k in unseen:
                 if self._left(
-                    self.active[k], before[k], k in predictions, motion, now, gray
+                    self.active[k],
+                    before[k],
+                    k in predictions,
+                    motion,
+                    now,
+                    previous,
+                    gray,
                 ):
                     self.warn(k, i, i, "Track lost", "background")
                     del self.active[k]

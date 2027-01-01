@@ -547,7 +547,9 @@ class LeavingFaces(unittest.TestCase):
         for n, size in ((1, (60, 90)), (2, (10, 8)), (3, (10, 8)))
     )
 
-    def track(self, picture, place=lambda i: (200, 160), count=60, **options):
+    def track(
+        self, picture, place=lambda i: (200, 160), count=60, seen=range(10), **options
+    ):
         tracker = Tracker(**options)
         for i in range(count):
             x, y = place(i)
@@ -556,8 +558,8 @@ class LeavingFaces(unittest.TestCase):
             if face is not None:
                 image[y : y + 80, x : x + 64] = face
             h, w = image.shape
-            seen = [(x / w, y / h, 64 / w, 80 / h)] if i < 10 else []
-            tracker.add(i, seen, image, i / 10)
+            found = [(x / w, y / h, 64 / w, 80 / h)] if i in seen else []
+            tracker.add(i, found, image, i / 10)
         return tracker, tracker.finish(count)
 
     def test_a_box_ends_soon_after_the_face_left(self):
@@ -581,7 +583,29 @@ class LeavingFaces(unittest.TestCase):
             part = min(1, max(0, (i - 10) / 12))
             return cv2.addWeighted(self.FIRST, 1 - part, self.SECOND, part, 0)
 
-        move = lambda i: (60 + 6 * i, 160)
-        _, tracks = self.track(turning, move, 50)
-        self.assertEqual(max(tracks[0]), 49)
-        self.assertEqual(tracks, self.track(turning, move, 50, leave=False)[1])
+        for name, move in (
+            ("one way", lambda i: (60 + 6 * i, 160)),
+            ("back and forth", lambda i: (200 + round(40 * np.sin(i / 4)), 160)),
+        ):
+            with self.subTest(name):
+                _, tracks = self.track(turning, move, 50)
+                self.assertEqual(max(tracks[0]), 49)
+                self.assertEqual(tracks, self.track(turning, move, 50, leave=False)[1])
+
+    def test_a_face_behind_an_object_is_covered_when_it_returns(self):
+        plain = np.full_like(self.FIRST, 90)
+        # Hidden for 1.5 seconds. The detector finds it again 0.3 seconds late.
+        hidden = range(12, 27)
+        _, tracks = self.track(
+            lambda i: plain if i in hidden else self.FIRST,
+            count=40,
+            seen=[*range(10), *range(30, 40)],
+        )
+        for i in set(range(40)) - set(hidden):
+            self.assertTrue(
+                any(
+                    x * 560 <= 210 and (x + w) * 560 >= 254
+                    for x, _, w, _ in (t[i] for t in tracks if i in t)
+                ),
+                f"uncovered at {i}",
+            )
