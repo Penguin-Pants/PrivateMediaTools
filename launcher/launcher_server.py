@@ -337,10 +337,20 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, status, value):
         self.reply(status, json.dumps(value).encode())
 
+    def skip_body(self):
+        """Read the body of a refused request. An unread body resets the connection, and Windows can then drop the answer."""
+        try:
+            left = min(int(self.headers.get("Content-Length") or 0), MAX_FRAME)
+        except ValueError:
+            return
+        while left > 0 and (part := self.rfile.read(min(left, 1024 * 1024))):
+            left -= len(part)
+
     def right_host(self):
         # Another website must not reach this server through its own host name.
         if self.headers.get("Host") == f"127.0.0.1:{self.server.server_address[1]}":
             return True
+        self.skip_body()
         self.send_json(403, {"error": "forbidden"})
         return False
 
@@ -349,6 +359,7 @@ class Handler(BaseHTTPRequestHandler):
         if secrets.compare_digest(token, self.server.token.encode()):
             self.server.last_ping = time.monotonic()
             return True
+        self.skip_body()
         self.send_json(401, {"error": "This page is from an earlier start. Close it and open the launcher again."})
         return False
 
@@ -446,20 +457,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
-        # Read the body before any answer: an unread body resets the connection, and Windows can then drop the answer.
+        # Each path reads the body before any answer, see skip_body.
+        if not self.right_host() or not self.right_token():
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
         if self.path.startswith("/api/frame?") and 0 < length <= MAX_FRAME:
-            if self.right_host() and self.right_token():
-                self.receive_frame(length)
+            self.receive_frame(length)
             return
         data = self.rfile.read(max(0, min(length, 10 * MAX_BODY)))
-        if not self.right_host():
-            return
-        if not self.right_token():
-            return
         srv = self.server
         try:
             if not 0 <= length <= MAX_BODY:
