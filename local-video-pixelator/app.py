@@ -511,6 +511,8 @@ def work(action, block, frame=0, end=None, item=None):
         if action == "open":
             message = (
                 "Scan complete. Check which faces are selected."
+                if len(clip.tracks) > len(clip.possible)
+                else "Scan complete. No clear faces found. Check the possible faces."
                 if clip.tracks
                 else "Scan complete. No faces found. Use Add box to cover a face."
             )

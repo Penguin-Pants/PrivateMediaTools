@@ -117,13 +117,13 @@ class QueueTests(unittest.TestCase):
 
     def test_a_saved_scan_is_equal_to_a_new_scan(self):
         def view(clip):
-            found = clip.tracks, clip.possible, clip.review()
+            found = clip.tracks, clip.possible, clip.disabled, clip.review()
             return clip.pts, found, clip.timeline, clip.info
 
         self.detect.return_value = [(*FACE, True), (0.7, 0.7, 0.1, 0.1, False)]
         first = self.open(self.items[0]["id"])
         expected = view(first)
-        self.assertEqual(first.possible, {1})
+        self.assertEqual((first.possible, first.disabled), ({1}, {1}))
         for issue in first.issues:
             issue.pop("evidence")  # internal note, never shown
         again = self.open(self.items[0]["id"])
@@ -131,6 +131,15 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(view(again), expected)
         self.assertEqual((again.status, again.saved), ("Ready", False))
         self.assertTrue(again.preview(3, 32))
+
+    def test_only_possible_faces_start_visible(self):
+        self.detect.return_value = [(*FACE, False)]
+        clip = self.open(self.items[0]["id"])
+        self.assertIn("No clear faces found", app.job["message"])
+        self.assertEqual(clip.boxes(0), [])
+        app.command("cover", app.Edit(tracks={0}))
+        again = self.open(self.items[0]["id"])  # The choice of the user stays.
+        self.assertEqual((again.disabled, len(again.boxes(0))), (set(), 1))
 
     def test_videos_from_the_file_dialog(self):
         # Two videos of the job and one from another folder.

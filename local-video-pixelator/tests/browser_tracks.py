@@ -724,6 +724,20 @@ def many(e):
     # Fast clicks arrive in order.
     page.evaluate("noFaces.click();allFaces.disabled=false;allFaces.click()")
     disabled(0)
+    # The export question counts the possible faces that stay visible.
+    page.click("#coverPossible")
+    disabled(71)
+    page.evaluate("window.asked=[];window.confirm=t=>{asked.push(t);return false};0")
+    page.click("#export")
+    assert "71 possible faces stay visible. Only" in page.evaluate("asked[0]")
+    page.click("#noFaces")
+    disabled(73)
+    page.click("#export")
+    assert "71 possible faces stay visible. No faces" in page.evaluate("asked[1]")
+    page.click("#allFaces")
+    disabled(0)
+    page.click("#export")
+    assert "possible" not in page.evaluate("asked[2]")
     # Without a clear face, the page says where to look.
     clip.possible = set(range(73))
     clip.changed()

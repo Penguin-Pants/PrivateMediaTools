@@ -301,6 +301,7 @@ class Clip:
         self.timeline = quicktime.timeline(self.path, stop)
         self.tracks = tracker.finish(len(self.pts))
         self.issues, self.possible = tracker.issues, tracker.possible
+        self.disabled = set(self.possible)  # The user decides which ones to cover.
         self.changed()
         self.status = "Ready"
 

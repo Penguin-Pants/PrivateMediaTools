@@ -37,7 +37,7 @@ def exercise(page, url, path):
     text("#title", "Preview")
     text("#hint", "stays on this device")
     text("#status", "begin")
-    text("#tracks", "All detected faces")
+    text("#tracks", "Clear faces start selected")
 
     def delayed_pick():
         time.sleep(1)

@@ -110,7 +110,7 @@ def load_scan(c, stop):
     c.timeline = quicktime.timeline(c.path, stop)
     c.pts, c.tracks = saved.pts, saved.tracks
     c.issues = [r.model_dump() for r in saved.issues]
-    c.possible = saved.possible
+    c.possible, c.disabled = saved.possible, set(saved.possible)
     c.changed()
     c.scanned = True
     c.status = "Ready"

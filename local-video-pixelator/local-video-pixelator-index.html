@@ -818,7 +818,7 @@
         <div id="columns" aria-hidden="true" hidden></div>
         <div id="tracks" tabindex="-1">
           <p>
-            All detected faces start selected. Clear a checkbox to leave that face visible.
+            Clear faces start selected. Possible faces start visible. Select each face that you want to cover.
           </p>
         </div>
       </aside>
@@ -1535,12 +1535,14 @@
       if (action === "export") {
         const selected = info.tracks.some((_, k) => !info.disabled.includes(k)) ||
           Object.keys(info.manual).length > 0;
-        const warning = info.issues.length ? "Check the amber marks for missed faces. " : "";
+        const open = info.possible.filter((k) => info.disabled.includes(k)).length;
+        const warning = (info.issues.length ? "Check the amber marks for missed faces. " : "") +
+          (open ? count(open, "possible face stays", "possible faces stay") + " visible. " : "");
         if (!confirm(selected
           ? warning + "Only the selected tracks and drawn boxes will be pixelated. Save this video?"
-          : files[index].job
+          : warning + (files[index].job
             ? "No faces or boxes are selected. Mark this video as checked in the job, with all faces visible?"
-            : "No faces or boxes are selected. Save an unchanged copy with all faces visible?")) return;
+            : "No faces or boxes are selected. Save an unchanged copy with all faces visible?"))) return;
       }
       if (
         action === "open" &&

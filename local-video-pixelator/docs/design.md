@@ -30,7 +30,7 @@ This file holds only the rules that are special to this tool.
 ## Layout
 
 - The video, its controls and the seek bar are one block (`.player`). The controls are directly under the video. The block stays in view while the lanes and the face list scroll. Below 960 px width or 570 px height it scrolls with the page.
-- Faces without one clear look are in a closed list, **Possible faces**. Their lanes show only while the list is open.
+- Faces without one clear look are in a closed list, **Possible faces**. They start without pixelation, by decision of the user (2027-01-01). Their lanes show only while the list is open.
 
 ## Components
 

@@ -156,7 +156,7 @@ class Possible(unittest.TestCase):
                 boxes = tracking.detect(large(score), picture)
                 self.assertEqual(boxes, [(*FACE, expected)])
 
-    def test_possible_faces_start_covered_and_change_together(self):
+    def test_faces_change_together(self):
         clip = Clip(Path("unused"), pts=list(range(5)), status="Ready")
         clip.info = {"streams": [{"codec_type": "video", "time_base": "1/30"}]}
         clip.tracks = [dict.fromkeys(range(5), FACE) for _ in range(4)]

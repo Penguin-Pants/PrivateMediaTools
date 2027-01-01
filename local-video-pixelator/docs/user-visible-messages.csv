@@ -26,7 +26,7 @@ local-video-pixelator-index.html · size,Block setting,{size} px,Low,{size} px,V
 local-video-pixelator-index.html · block,Minimum end,Fine,Low,Fine,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · block,Maximum end,Coarse,Low,Coarse,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · faces,Track section,Face tracks,Low,Face tracks,VERIFIED,Chrome and Edge · tests/browser_messages.py
-local-video-pixelator-index.html · tracks,Before scan,Detected faces will appear here. Turn off a track to leave that face visible.,High,All detected faces start selected. Clear a checkbox to leave that face visible.,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · tracks,Before scan,Detected faces will appear here. Turn off a track to leave that face visible.,High,Clear faces start selected. Possible faces start visible. Select each face that you want to cover.,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · limit,Set tracking limit,Track through frame,Low,Track through frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · undoTrack,Correction complete,Undo tracked box,Low,Undo tracked box,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · jump,Review navigation,Jump to next problem,Low,Jump to next problem,VERIFIED,Chrome and Edge · tests/browser_messages.py
