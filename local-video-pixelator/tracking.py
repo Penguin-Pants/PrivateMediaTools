@@ -13,6 +13,8 @@ import numpy as np
 
 HOLD = 4
 GAP_SECONDS = 2.0
+ALIKE = 0.5  # Least likeness to the last sighting. Walls stay below it.
+LEFT_SECONDS = 1.0  # A box that lies still on the background for this long ends.
 MODELS = Path(__file__).resolve().parent / "models"
 SCAN_SIDE = 1920  # Longest side for detection. Finds faces from about 40 px in 4K.
 small_face_lock = Lock()  # The scan queue and an open video share one detector.
@@ -138,15 +140,34 @@ def match_patch(previous, current, box):
     )
 
 
-def appearance(gray, box):
+def appearance(gray, box, side=8):
     if gray is None:
         return None
     lft, top, right, bottom = region(gray, box)
     if min(right - lft, bottom - top) < 6:
         return None
     return cv2.resize(
-        gray[top:bottom, lft:right], (8, 8), interpolation=cv2.INTER_AREA
+        gray[top:bottom, lft:right], (side, side), interpolation=cv2.INTER_AREA
     ).astype(np.float32)
+
+
+def likeness(a, b):
+    """Compare two appearances without their brightness, from -1 to 1."""
+    a, b = a - a.mean(), b - b.mean()
+    size = float(np.linalg.norm(a) * np.linalg.norm(b))
+    return float((a * b).sum()) / size if size else 0.0
+
+
+def background(previous, current):
+    """Estimate how the whole picture moves, for example with the camera."""
+    corners = cv2.goodFeaturesToTrack(previous, 200, 0.01, 12)
+    if corners is None:
+        return None
+    moved, ok, _ = cv2.calcOpticalFlowPyrLK(previous, current, corners, None)
+    good = ok.ravel().astype(bool)
+    if good.sum() < 8:
+        return None
+    return cv2.estimateAffinePartial2D(corners[good], moved[good])[0]
 
 
 def overlap(a, b):
@@ -202,10 +223,15 @@ class Active:
     detected: float
     look: np.ndarray | None
     velocity: tuple = (0.0, 0.0)
+    face: np.ndarray | None = None  # A finer look at the last sighting.
+    place: tuple = (0.0, 0.0)  # Movement against the background, in box sizes.
+    strange: float | None = None  # Since when the box does not look like the face.
+    still: tuple | None = None  # Time and place where it came to rest since then.
 
 
 class Tracker:
-    def __init__(self):
+    def __init__(self, leave=True):
+        self.leave = leave  # End a box that stays on the background.
         self.tracks = []
         self.active = {}
         self.history = deque(maxlen=96)
@@ -261,6 +287,39 @@ class Tracker:
             box,
             now,
             appearance(self.history[-1][2] if self.history else None, box),
+            face=appearance(self.history[-1][2] if self.history else None, box, 24),
+        )
+
+    def _left(self, state, old, followed, motion, now, gray):
+        """Tell if the face is gone and its box only follows the background."""
+        look = appearance(gray, state.box, 24)
+        if state.face is None or look is None:
+            return False
+        if likeness(state.face, look) >= ALIKE:
+            state.strange = state.still = None
+            return False
+        if state.strange is None:
+            state.strange = now
+            state.place = 0.0, 0.0
+            state.still = now, state.place
+        if motion is None:
+            state.still = now, state.place
+        # A held box follows nothing, so its place in the picture tells nothing.
+        elif followed:
+            height, width = gray.shape
+            x, y, w, h = old
+            X, Y, W, H = state.box
+            cx, cy = motion @ [(x + w / 2) * width, (y + h / 2) * height, 1]
+            state.place = (
+                state.place[0] + (X + W / 2 - cx / width) / W,
+                state.place[1] + (Y + H / 2 - cy / height) / H,
+            )
+            (x, y), (X, Y) = state.place, state.still[1]
+            if hypot(x - X, y - Y) > 0.25:
+                state.still = now, state.place
+        # A head that turned away still moves against the background. Keep its box.
+        return now - state.still[0] >= LEFT_SECONDS or (
+            now - state.strange >= GAP_SECONDS and hypot(*state.place) < 1
         )
 
     def add(self, i, boxes, gray=None, seconds=None):
@@ -360,6 +419,7 @@ class Tracker:
                     self.warn(other, i, i, "Faces crossing", "motion")
         assigned = {}
         disputed = set()
+        contested = set()
         for a, j in (assign(costs) if boxes else {}).items():
             k = keys[a]
             if clear[j]:
@@ -372,9 +432,11 @@ class Tracker:
                 # This detection is already contested by active tracks. Starting
                 # a new enabled track for it on every frame duplicates masks.
                 disputed.add(j)
+                contested.add(k)
                 self.warn(k, i, i, "Ambiguous match", "motion")
                 continue
             assigned[k] = j
+        before = {k: state.box for k, state in self.active.items()}
         for k, state in self.active.items():
             track = self.tracks[k]
             if k in assigned or k in predictions:
@@ -424,10 +486,24 @@ class Tracker:
                     if now > state.time
                     else (0.0, 0.0),
                 )
+                if k in assigned:
+                    self.active[k].face = appearance(gray, box, 24)
+                else:
+                    for name in ("face", "place", "strange", "still"):
+                        setattr(self.active[k], name, getattr(state, name))
                 track[i] = pad(box)
             else:
                 track[i] = pad(state.box)
                 self.warn(k, i, i, "No reliable motion", "held box")
+        unseen = [k for k in self.active if k not in assigned and k not in contested]
+        if self.leave and unseen and previous is not None and gray is not None:
+            motion = background(previous, gray)
+            for k in unseen:
+                if self._left(
+                    self.active[k], before[k], k in predictions, motion, now, gray
+                ):
+                    self.warn(k, i, i, "Track lost", "background")
+                    del self.active[k]
         for j, box in enumerate(boxes):
             if j not in assigned.values() and j not in disputed:
                 self._start(i, box, now, clear[j])
