@@ -142,7 +142,8 @@
     }
     .card {
       padding: 0;
-      overflow: hidden;
+      /* Not "hidden": that would stop the player from staying in view. */
+      overflow: clip;
       display: flex;
       flex-direction: column;
     }
@@ -163,12 +164,22 @@
       width: 7em;
       padding: 4px 8px;
     }
+    /* The video and its controls are one block. It stays in view while the lanes and
+       the face list scroll, and leaves room for some lanes below it. */
+    .player {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      flex: 1;
+      max-height: max(410px, calc(100vh - 160px));
+      display: flex;
+      flex-direction: column;
+      background: var(--ui-surface);
+    }
     .stage {
       position: relative;
       background: var(--ui-surface-inset);
       min-height: 290px;
-      /* Keep the seek bar in view when many lanes make the page taller. */
-      max-height: max(290px, calc(100vh - 280px));
       flex: 1;
       display: grid;
       place-items: center;
@@ -203,7 +214,12 @@
       cursor: default;
     }
     .transport {
-      padding: 6px 12px 4px;
+      /* Lanes and slider share one travel area: thumb centre to thumb centre. */
+      --gutter: 44px;
+      padding: 4px 12px 0;
+    }
+    #timeline {
+      padding: 0 12px 4px;
     }
     .transport button {
       min-width: var(--control-height);
@@ -221,8 +237,7 @@
       height: 20px;
       background: none;
     }
-    #timeline {
-      /* Lanes and slider share one travel area: thumb centre to thumb centre. */
+    #lanesArea {
       --gutter: 44px;
       position: relative;
       margin-bottom: 2px;
@@ -270,7 +285,7 @@
       width: 100%;
       height: 13px;
     }
-    .transport .lane {
+    #timeline .lane {
       min-height: 0;
       padding: 0;
       border: 0;
@@ -280,15 +295,15 @@
       line-height: 13px;
       text-align: left;
     }
-    .transport .lane:hover {
+    #timeline .lane:hover {
       background: var(--ui-surface-raised);
     }
-    .transport .lane.selected {
+    #timeline .lane.selected {
       background: var(--ui-selected-bg);
       outline: 1px solid var(--ui-selected-text);
       outline-offset: -1px;
     }
-    .transport .lane:focus-visible {
+    #timeline .lane:focus-visible {
       z-index: 2;
       outline: 2px solid var(--ui-focus);
       outline-offset: 0;
@@ -334,7 +349,6 @@
     }
     #playhead {
       z-index: 1;
-      top: 18px;
     }
     #playhead i {
       top: 0;
@@ -347,7 +361,7 @@
       flex-wrap: wrap;
       gap: 4px;
     }
-    .transport #manual button {
+    #manual button {
       border-color: var(--ui-control-border);
       padding: 3px 8px;
       font-size: 0.75rem;
@@ -396,6 +410,37 @@
     #columns span {
       width: var(--time);
       text-align: center;
+    }
+    #tracks ul[hidden] {
+      display: none;
+    }
+    #choose {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    #choose button {
+      flex: 1 0 auto;
+      padding: 6px 8px;
+    }
+    #possible {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 4px;
+      padding-left: 11px;
+    }
+    #possible label {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    #possible input {
+      width: 18px;
+      height: 18px;
+      flex: none;
     }
     .face {
       display: flex;
@@ -570,6 +615,10 @@
         grid-template-columns: minmax(0, 1fr);
         align-content: start;
       }
+      .player {
+        position: static;
+        max-height: none;
+      }
       .stage {
         height: 46vh;
         min-height: 320px;
@@ -589,6 +638,12 @@
           auto-fill,
           minmax(min(100%, var(--row)), 1fr)
         );
+      }
+    }
+    /* A low window has no room for the player and the lanes at the same time. */
+    @media (max-height: 569.98px) {
+      .player {
+        position: static;
       }
     }
   </style>
@@ -668,50 +723,62 @@
     </div>
     <div class="workspace">
       <div class="card panel">
-        <div class="tools">
-          <h2 id="title">Preview</h2>
-          <div class="row">
-            <label id="limit" hidden>Track through frame
-              <input id="endFrame" type="number" step="1">
-            </label>
-            <button id="follow" class="primary" hidden>Track forward</button>
-            <button id="undo" disabled>
-              <svg><use href="#undoIcon" /></svg>Undo box
-            </button>
-            <button id="draw" disabled>
-              <svg viewBox="0 0 24 24">
-                <rect
-                  x="3"
-                  y="3"
-                  width="18"
-                  height="18"
-                  rx="2"
-                  stroke-dasharray="3 4"
-                />
-                <path d="M8 12h8m-4-4v8" /></svg
-              >Add box
-            </button>
+        <div class="player">
+          <div class="tools">
+            <h2 id="title">Preview</h2>
+            <div class="row">
+              <label id="limit" hidden>Track through frame
+                <input id="endFrame" type="number" step="1">
+              </label>
+              <button id="follow" class="primary" hidden>Track forward</button>
+              <button id="undo" disabled>
+                <svg><use href="#undoIcon" /></svg>Undo box
+              </button>
+              <button id="draw" disabled>
+                <svg viewBox="0 0 24 24">
+                  <rect
+                    x="3"
+                    y="3"
+                    width="18"
+                    height="18"
+                    rx="2"
+                    stroke-dasharray="3 4"
+                  />
+                  <path d="M8 12h8m-4-4v8" /></svg
+                >Add box
+              </button>
+            </div>
           </div>
-        </div>
-        <div class="stage">
-          <canvas
-            id="screen"
-            role="img"
-            aria-label="Video frame. Choose Add box, then drag around a face."
-            hidden
-          ></canvas>
-          <div id="empty">
-            <h2 id="heading">Open a video to get started</h2>
-            <p id="hint">
-              Choose one or more MP4 or MOV files. Everything stays on this device.
-            </p>
-            <button class="primary" id="start">
-              <svg><use href="#folderIcon" /></svg>Choose videos
-            </button>
+          <div class="stage">
+            <canvas
+              id="screen"
+              role="img"
+              aria-label="Video frame. Choose Add box, then drag around a face."
+              hidden
+            ></canvas>
+            <div id="empty">
+              <h2 id="heading">Open a video to get started</h2>
+              <p id="hint">
+                Choose one or more MP4 or MOV files. Everything stays on this device.
+              </p>
+              <button class="primary" id="start">
+                <svg><use href="#folderIcon" /></svg>Choose videos
+              </button>
+            </div>
           </div>
-        </div>
-        <div class="transport">
-          <div id="timeline">
+          <div class="transport">
+            <div class="row between">
+              <div class="row">
+                <button id="prev" aria-label="Previous frame" disabled>
+                  <svg><use href="#prevIcon" /></svg></button
+                ><button id="play" aria-label="Play or pause" disabled>
+                  <svg><use href="#playIcon" /></svg></button
+                ><button id="next" aria-label="Next frame" disabled>
+                  <svg><use href="#nextIcon" /></svg></button>
+                <time id="clock">00:00.000 / 00:00.000</time>
+              </div>
+              <small id="position">Frame 0 / 0</small>
+            </div>
             <div id="rail">
               <input
                 id="seek"
@@ -723,23 +790,15 @@
                 disabled
               />
             </div>
+          </div>
+        </div>
+        <div id="timeline">
+          <div id="lanesArea">
             <div id="strip" hidden></div>
             <div id="lanes" role="group" aria-label="Tracked coverage by face"></div>
             <div id="playhead" aria-hidden="true" hidden><i></i></div>
           </div>
           <div id="manual"></div>
-          <div class="row between">
-            <div class="row">
-              <button id="prev" aria-label="Previous frame" disabled>
-                <svg><use href="#prevIcon" /></svg></button
-              ><button id="play" aria-label="Play or pause" disabled>
-                <svg><use href="#playIcon" /></svg></button
-              ><button id="next" aria-label="Next frame" disabled>
-                <svg><use href="#nextIcon" /></svg></button>
-              <time id="clock">00:00.000 / 00:00.000</time>
-            </div>
-            <small id="position">Frame 0 / 0</small>
-          </div>
         </div>
       </div>
       <aside class="panel">
@@ -749,7 +808,9 @@
         </div>
         <div id="review" hidden>
           <p id="problem" role="status"></p>
-          <div class="row">
+          <div id="choose">
+            <button id="allFaces">Select all</button>
+            <button id="noFaces">Select none</button>
             <button id="jump">Next problem</button>
             <button id="undoTrack" hidden>Undo tracked box</button>
           </div>
@@ -921,6 +982,8 @@
       $("undoTrack").hidden = !editable || !info.canUndoTrack;
       $("review").hidden = busy || !(view?.tracks.length || view?.issues.length);
       $("jump").disabled = !view?.issues.length;
+      $("allFaces").disabled = !editable || !view?.disabled.length;
+      $("noFaces").disabled = !editable || view?.disabled.length === view?.tracks.length;
       for (const id of ["tracks", "lanes", "manual"]) $(id).inert = busy;
       if (!$("limit").hidden && $("endFrame").dataset.key !== info.revision + frame) {
         const input = $("endFrame");
@@ -1047,22 +1110,25 @@
     }
     function loadPortraits() {
       if (imagesHidden || busy || !info) return;
-      const rows = [...$("tracks").querySelectorAll(".face")];
+      // A closed list of possible faces needs no pictures yet.
+      const rows = [...$("tracks").querySelectorAll("ul:not([hidden]) > .face")];
+      const track = (row) => +row.dataset.track;
       const visible = (row) => {
         const r = row.getBoundingClientRect();
         return r.bottom > 0 && r.top < innerHeight;
       };
       while (portraitRequests < 2) {
-        let k = rows.findIndex((row, n) => !portraits.has(n) && visible(row));
-        if (k < 0 && portraits.size < portraitLimit)
-          k = rows.findIndex((_, n) => !portraits.has(n));
-        if (k < 0) return;
+        const missing = rows.filter((row) => !portraits.has(track(row)));
+        let next = missing.find(visible);
+        if (!next && portraits.size < portraitLimit) next = missing[0];
+        if (!next) return;
         if (portraits.size >= portraitLimit) {
-          const old = [...portraits.keys()].find((n) => !visible(rows[n]));
+          const seen = new Set(rows.filter(visible).map(track));
+          const old = [...portraits.keys()].find((n) => !seen.has(n));
           if (old === undefined) return;
           dropPortrait(old);
         }
-        loadPortrait(k);
+        loadPortrait(track(next));
       }
     }
     async function loadPortrait(k) {
@@ -1203,6 +1269,38 @@
       row.append(identity, times);
       return row;
     }
+    let possibleOpen = false;
+    const isPossible = (k) => view.possible.includes(k);
+    const faceList = (name, tracks, locked) => {
+      const rows = document.createElement("ul");
+      rows.setAttribute("aria-label", name);
+      rows.append(...tracks.map((k) => faceRow(k, locked)));
+      return rows;
+    };
+    function possibleHead(locked) {
+      const row = item("div", ""), label = item("label", ""), check = document.createElement("input"),
+        show = item("button", possibleOpen ? "Hide" : "Show"),
+        on = view.possible.filter((k) => !view.disabled.includes(k)).length;
+      row.id = "possible";
+      check.type = "checkbox";
+      check.id = "coverPossible";
+      check.checked = on === view.possible.length;
+      check.indeterminate = on > 0 && !check.checked;
+      check.disabled = locked;
+      check.onchange = () => cover(view.possible, check.checked);
+      label.title = "These can be objects, or faces that were never clearly visible.";
+      label.append(check, "Possible faces (" + view.possible.length + ")");
+      show.id = "showPossible";
+      show.setAttribute("aria-expanded", possibleOpen);
+      show.setAttribute("aria-label", show.textContent + " the possible faces");
+      show.onclick = () => {
+        possibleOpen = !possibleOpen;
+        if (!possibleOpen && selected !== null && isPossible(selected)) selected = null;
+        render();
+      };
+      row.append(label, show);
+      return row;
+    }
     function faceLane(k) {
       const on = !view.disabled.includes(k),
         issues = view.issues.filter((r) => r.track === k),
@@ -1267,7 +1365,7 @@
         removed = selected !== null && selected >= count;
       if (removed) selected = null;
       view = info;
-      $("faces").textContent = count;
+      $("faces").textContent = count - info.possible.length;
       // Every time has the same number of digits. Reserve one width for all.
       const text = stamp(info.times.length - 1);
       const ruler = item("button", text);
@@ -1276,19 +1374,25 @@
       $("tracks").append(ruler);
       document.querySelector(".workspace").style.setProperty(
         "--time", Math.ceil(ruler.getBoundingClientRect().width) + "px");
-      const rows = document.createElement("ul");
-      rows.setAttribute("aria-label", "Face tracks");
-      rows.append(...info.tracks.map((_, k) => faceRow(k, locked)));
-      $("tracks").replaceChildren(count ? rows : item("p",
-        "No faces found. Choose Add box, draw around a face and use Track forward to cover later frames."));
+      const all = info.tracks.map((_, k) => k),
+        clear = all.filter((k) => !isPossible(k)),
+        shown = possibleOpen ? all : clear;
+      $("tracks").replaceChildren(clear.length ? faceList("Face tracks", clear, locked) : item("p",
+        (count ? "No clear faces found. Check the possible faces. " : "No faces found. ") +
+        "Choose Add box, draw around a face and use Track forward to cover later frames."));
+      if (clear.length < count) {
+        const maybe = faceList("Possible faces", info.possible, locked);
+        maybe.hidden = !possibleOpen;
+        $("tracks").append(possibleHead(locked), maybe);
+      }
       // CSS shows one heading per grid column and clips the rest.
-      $("columns").hidden = !count;
-      $("columns").replaceChildren(...info.tracks.slice(0, 12).map(() => {
+      $("columns").hidden = !clear.length;
+      $("columns").replaceChildren(...clear.slice(0, 12).map(() => {
         const heading = item("div", "");
         heading.append(item("span", "Start"), item("span", "End"));
         return heading;
       }));
-      $("lanes").replaceChildren(...info.tracks.map((_, k) => faceLane(k)));
+      $("lanes").replaceChildren(...shown.map(faceLane));
       const general = info.issues.filter((r) => !hasFace(r));
       $("strip").hidden = !general.length;
       const span = item("span", ""), note = item("span", "Warnings without a face. " + explain(general));
@@ -1297,7 +1401,7 @@
       span.append(...doubts(general));
       $("strip").replaceChildren(note, span);
       $("strip").title = explain(general);
-      $("playhead").hidden = !count && !general.length;
+      $("playhead").hidden = !shown.length && !general.length;
       $("manual").replaceChildren(...Object.entries(info.manual).map(([n, boxes]) =>
         jumpButton(+n, "Frame " + (+n + 1) + " · " + boxes + (boxes === 1 ? " drawn box" : " drawn boxes"))));
       movePlayhead(frame);
@@ -1311,7 +1415,8 @@
       if (same) same.focus({ preventScroll: true });
       else if (removed || part || focused?.hidden) {
         const near = Math.min(removed || !part ? count : +track, count - 1);
-        (document.querySelector('.who[data-track="' + near + '"]') || $("tracks")).focus();
+        const row = shown.filter((k) => k <= near).at(-1);
+        (document.querySelector('.who[data-track="' + row + '"]') || $("tracks")).focus();
       }
       loadPortraits();
     }
@@ -1360,6 +1465,7 @@
       if (data.video !== video) {
         video = data.video;
         selected = lastIssue = null;
+        possibleOpen = false;
         dropPortraits();
       }
       info = data;
@@ -1386,14 +1492,18 @@
         await select(index, true);
       }
     }
-    function toggle(k) {
+    function change(action, data, last) {
       // Checkboxes stay usable while the last change is saved. Apply them in order.
       const target = view.video;
       const next = edits.then(() => {
-        if (info?.video === target && k < info.tracks.length) return edit("toggle", { track: k });
+        if (info?.video === target && last < info.tracks.length) return edit(action, data);
       });
       edits = next.catch(showProblem);
     }
+    const toggle = (k) => change("toggle", { track: k }, k);
+    const cover = (tracks, on) => change("cover", { tracks, on }, Math.max(...tracks));
+    $("allFaces").onclick = () => cover(view.tracks.map((_, k) => k), true);
+    $("noFaces").onclick = () => cover(view.tracks.map((_, k) => k), false);
     async function poll(keepFrame = false) {
       let s = await api("status");
       busy = s.busy;

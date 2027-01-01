@@ -16,6 +16,9 @@ GAP_SECONDS = 2.0
 MODELS = Path(__file__).resolve().parent / "models"
 SCAN_SIDE = 1920  # Longest side for detection. Finds faces from about 40 px in 4K.
 small_face_lock = Lock()  # The scan queue and an open video share one detector.
+# A clear face reaches these scores in at least one frame, also when it is small, blurred
+# or in red light. Bricks, balls, clothes and the back of a head stay below them.
+CLEAR_SMALL, CLEAR_LARGE = 0.8, 0.85
 BLOCKS = 12  # Most blocks along a padded box. About 8 then cross the face itself.
 
 
@@ -210,6 +213,8 @@ class Tracker:
         self.times = {}
         self.issues = []
         self.latest = {}
+        self.clear = set()  # Tracks with at least one clear look at a face.
+        self.possible = set()
 
     def warn(self, k, start, end, reason, evidence):
         last = self.latest.get((k, reason))
@@ -226,8 +231,10 @@ class Tracker:
         self.latest[k, reason] = issue
         self.issues.append(issue)
 
-    def _start(self, i, box, now):
+    def _start(self, i, box, now, clear=True):
         k = len(self.tracks)
+        if clear:
+            self.clear.add(k)
         track = {i: pad(box)}
         # Walk back from a late first detection without retaining the whole video.
         last = box
@@ -257,6 +264,9 @@ class Tracker:
         )
 
     def add(self, i, boxes, gray=None, seconds=None):
+        # A fifth value tells if the detector is sure. A box without it is sure.
+        clear = [all(b[4:]) for b in boxes]
+        boxes = [tuple(b[:4]) for b in boxes]
         now = seconds if seconds is not None else i / 30
         previous = self.history[-1][2] if self.history else None
         if previous is not None and (
@@ -352,6 +362,8 @@ class Tracker:
         disputed = set()
         for a, j in (assign(costs) if boxes else {}).items():
             k = keys[a]
+            if clear[j]:
+                self.clear.add(k)
             if k in uncertain or any(
                 abs(row[j] - costs[a][j]) < 0.12
                 for n, row in enumerate(costs)
@@ -418,7 +430,7 @@ class Tracker:
                 self.warn(k, i, i, "No reliable motion", "held box")
         for j, box in enumerate(boxes):
             if j not in assigned.values() and j not in disputed:
-                self._start(i, box, now)
+                self._start(i, box, now, clear[j])
 
     def finish(self, count):
         for k in self.active:
@@ -426,6 +438,13 @@ class Tracker:
             end = max(track)
             for n in range(end + 1, min(count, end + HOLD + 1)):
                 track[n] = track[end]
+        # Clear faces come first, so that their numbers have no gaps.
+        order = sorted(range(len(self.tracks)), key=lambda k: k not in self.clear)
+        place = {k: n for n, k in enumerate(order)}
+        for issue in self.issues:
+            issue["track"] = place[issue["track"]]
+        self.tracks = [self.tracks[k] for k in order]
+        self.possible = set(range(len(self.clear), len(self.tracks)))
         return self.tracks
 
 
@@ -454,32 +473,40 @@ def small_faces(rgb):
         detector.setInputSize((width, height))
         _, faces = detector.detect(bgr)
     return [
-        (x / width, y / height, w / width, h / height)
-        for x, y, w, h in ([] if faces is None else faces[:, :4].tolist())
+        (x / width, y / height, w / width, h / height, score >= CLEAR_SMALL)
+        for x, y, w, h, score in (
+            [] if faces is None else faces[:, [0, 1, 2, 3, 14]].tolist()
+        )
         if w > 0 and h > 0 and x < width and y < height and x + w > 0 and y + h > 0
     ]
 
 
 def same_face(a, b):
     """The models frame a face differently, so accept one box inside the other."""
-    x, y, w, h = a
-    u, v, s, t = b
+    x, y, w, h = a[:4]
+    u, v, s, t = b[:4]
     area = max(0, min(x + w, u + s) - max(x, u)) * max(0, min(y + h, v + t) - max(y, v))
     return area > 0.5 * min(w * h, s * t)
 
 
 def detect(detector, rgb):
-    """Faces from both models. YuNet finds small ones, BlazeFace very large ones."""
+    """Faces from both models. YuNet finds small ones, BlazeFace very large ones.
+
+    The fifth value of each box tells if a model is sure that it is a face.
+    """
     boxes = small_faces(rgb)
     for face in detector.process(shrink(rgb, 1280)).detections or []:
         b = face.location_data.relative_bounding_box
-        box = (b.xmin, b.ymin, b.width, b.height)
-        if (
-            b.width > 0
-            and b.height > 0
-            and not any(same_face(box, other) for other in boxes)
-        ):
+        clear = face.score[0] >= CLEAR_LARGE
+        box = (b.xmin, b.ymin, b.width, b.height, clear)
+        if b.width <= 0 or b.height <= 0:
+            continue
+        same = [n for n, other in enumerate(boxes) if same_face(box, other)]
+        if not same:
             boxes.append(box)
+        elif clear:
+            for n in same:
+                boxes[n] = (*boxes[n][:4], True)
     return boxes
 
 

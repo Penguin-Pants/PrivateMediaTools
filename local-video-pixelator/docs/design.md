@@ -27,6 +27,11 @@ This file holds only the rules that are special to this tool.
 | Page title is a visible `h1` | The `h1` "Video workspace" is for screen readers only | The same space limit |
 | Body text is 16 px | 14 px, and 12 px for captions, times and problem text | The same space limit |
 
+## Layout
+
+- The video, its controls and the seek bar are one block (`.player`). The controls are directly under the video. The block stays in view while the lanes and the face list scroll. Below 960 px width or 570 px height it scrolls with the page.
+- Faces without one clear look are in a closed list, **Possible faces**. Their lanes show only while the list is open.
+
 ## Components
 
 - Icons are inline SVG outline icons that use `currentColor`. Do not use emoji or text glyphs as icons. Every icon-only button has an `aria-label`.

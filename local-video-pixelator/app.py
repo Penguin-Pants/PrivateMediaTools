@@ -76,6 +76,8 @@ class Edit(BaseModel):
     revision: str | None = None
     item: str | None = None
     box: tuple[float, float, float, float] | None = None
+    tracks: set[int] | None = None
+    on: bool = True
 
 
 SESSION = "This session is unavailable. Reopen Pixelator to start a new one."
@@ -718,6 +720,7 @@ def command(action: str, e: Edit):
                 "tracks": [(min(t), max(t)) for t in c.tracks],
                 "trackRanges": c.coverage(),
                 "disabled": list(c.disabled),
+                "possible": sorted(c.possible),
                 "manual": {i: len(b) for i, b in c.manual.items() if b},
                 "changes": len(c.report),
             }
@@ -752,6 +755,8 @@ def command(action: str, e: Edit):
             )
         if action == "toggle" and e.track < len(c.tracks):
             c.disabled.symmetric_difference_update({e.track})
+        elif action == "cover" and e.tracks and e.tracks <= set(range(len(c.tracks))):
+            c.disabled = c.disabled - e.tracks if e.on else c.disabled | e.tracks
         elif action == "add" and e.box:
             x, y, w, h = e.box
             if not (0 <= x < x + w <= 1.000001 and 0 <= y < y + h <= 1.000001):

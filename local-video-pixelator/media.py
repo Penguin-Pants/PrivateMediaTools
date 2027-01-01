@@ -166,6 +166,7 @@ class Clip:
     tracks: list = field(default_factory=list)
     manual: dict = field(default_factory=dict)
     disabled: set = field(default_factory=set)
+    possible: set = field(default_factory=set)  # Tracks without a clear look at a face.
     status: str = "Queued"
     report: "Report" = field(default_factory=lambda: Report())
     stamp: tuple = ()
@@ -202,8 +203,10 @@ class Clip:
         self.revision = uuid.uuid4().hex
 
     def review(self):
+        """Sections to check. A possible face is a question by itself, so it adds none."""
+        skip = self.disabled | self.possible
         return sorted(
-            (r for r in self.issues if r["track"] not in self.disabled),
+            (r for r in self.issues if r["track"] not in skip),
             key=lambda r: (r["start"], r["track"]),
         )
 
@@ -297,7 +300,7 @@ class Clip:
             )
         self.timeline = quicktime.timeline(self.path, stop)
         self.tracks = tracker.finish(len(self.pts))
-        self.issues = tracker.issues
+        self.issues, self.possible = tracker.issues, tracker.possible
         self.changed()
         self.status = "Ready"
 

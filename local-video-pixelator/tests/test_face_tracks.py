@@ -16,6 +16,8 @@ import numpy as np
 
 import app
 import media
+import recovery
+import tracking
 from media import Clip
 
 FACE = (0.25, 0.25, 0.25, 0.5)
@@ -101,6 +103,101 @@ class Coverage(unittest.TestCase):
         clip.undo_follow()
         clip.tracks.append({7: FACE})
         self.assertEqual(clip.coverage(), [[[1, 1]], [[7, 7]]])
+
+
+class Possible(unittest.TestCase):
+    """A find without one clear look at a face goes to a separate list."""
+
+    def test_clear_faces_come_first_and_keep_their_warnings(self):
+        tracker = tracking.Tracker()
+        ball, face = (0.1, 0.1, 0.1, 0.1), (0.6, 0.6, 0.1, 0.1)
+        tracker.add(0, [(*ball, False)], seconds=0)
+        tracker.add(1, [(*ball, False), (*face, False)], seconds=0.1)
+        tracker.add(2, [(*face, True)], seconds=0.2)  # One clear look is enough.
+        tracker.add(3, [(*ball, False)], seconds=0.3)
+        tracks = tracker.finish(4)
+        self.assertEqual(tracker.possible, {1})
+        self.assertEqual([round(t[3][0], 2) for t in tracks], [0.58, 0.08])
+        # The ball was away in frame 2 and the face in frame 3.
+        held = {
+            r["track"]: r["start"]
+            for r in tracker.issues
+            if r["reason"] == "No reliable motion"
+        }
+        self.assertEqual(held, {1: 2, 0: 3})
+
+    def test_a_drawn_box_is_always_a_face(self):
+        tracker = tracking.Tracker()
+        tracker.add(0, [FACE], seconds=0)
+        tracker.finish(1)
+        self.assertEqual(tracker.possible, set())
+
+    def test_one_sure_model_is_enough(self):
+        def large(score):
+            box = SimpleNamespace(xmin=0.25, ymin=0.25, width=0.25, height=0.5)
+            place = SimpleNamespace(relative_bounding_box=box)
+            found = SimpleNamespace(score=[score], location_data=place)
+            return SimpleNamespace(
+                process=lambda rgb: SimpleNamespace(detections=[found])
+            )
+
+        picture = np.zeros((40, 40, 3), np.uint8)
+        for small, score, expected in (
+            ([], 0.7, False),
+            ([], 0.9, True),
+            ([(*FACE, False)], 0.7, False),
+            ([(*FACE, False)], 0.9, True),
+            ([(*FACE, True)], 0.7, True),
+        ):
+            with (
+                self.subTest(small=small, score=score),
+                patch.object(tracking, "small_faces", return_value=list(small)),
+            ):
+                boxes = tracking.detect(large(score), picture)
+                self.assertEqual(boxes, [(*FACE, expected)])
+
+    def test_possible_faces_start_covered_and_change_together(self):
+        clip = Clip(Path("unused"), pts=list(range(5)), status="Ready")
+        clip.info = {"streams": [{"codec_type": "video", "time_base": "1/30"}]}
+        clip.tracks = [dict.fromkeys(range(5), FACE) for _ in range(4)]
+        clip.possible = {2, 3}
+        clip.issues = [
+            {"track": k, "start": 0, "end": 1, "reason": "Track lost"} for k in range(4)
+        ]
+        with patch.object(app, "clips", [clip]):
+            info = app.command("info", app.Edit())
+            self.assertEqual((info["possible"], info["disabled"]), ([2, 3], []))
+            self.assertEqual([r["track"] for r in info["issues"]], [0, 1])
+            self.assertEqual(len(clip.boxes(0)), 4)
+            app.command("cover", app.Edit(tracks={2, 3}, on=False))
+            self.assertEqual(clip.disabled, {2, 3})
+            app.command("cover", app.Edit(tracks={0, 1, 2, 3}, on=False))
+            self.assertEqual(clip.boxes(0), [])
+            app.command("cover", app.Edit(tracks={0, 3}))
+            self.assertEqual(clip.disabled, {1, 2})
+            for wrong in (None, set(), {4}, {-1, 0}):
+                with self.subTest(wrong), self.assertRaises(app.PublicHTTP):
+                    app.command("cover", app.Edit(tracks=wrong))
+            self.assertEqual(clip.disabled, {1, 2})
+
+    def test_saved_edits_keep_the_list_and_older_edits_still_open(self):
+        with tempfile.TemporaryDirectory() as d:
+            clip = Clip(Path("unused"), pts=[0, 1], project=Path(d) / "x.json")
+            clip.tracks, clip.possible = [{0: FACE}, {1: FACE}], {1}
+            recovery.save(clip, 0, 32)
+            self.assertEqual(clip.save_error, "")
+            other = Clip(Path("unused"), pts=[0, 1], project=clip.project)
+            recovery.load(other)
+            self.assertEqual((other.possible, other.tracks), ({1}, clip.tracks))
+            data = json.loads(clip.project.read_bytes())
+            del data["possible"]
+            clip.project.write_text(json.dumps(data))
+            recovery.load(other)
+            self.assertEqual((other.possible, other.save_error), (set(), ""))
+            data["possible"] = [2]
+            clip.project.write_text(json.dumps(data))
+            recovery.load(other)
+            self.assertIn("Could not read", other.save_error)
 
 
 class Crop(unittest.TestCase):
@@ -257,8 +354,6 @@ class Crop(unittest.TestCase):
 class Masks(unittest.TestCase):
     def test_new_reads_do_not_change_masks_or_saved_edits(self):
         """Coverage and portraits only read. The recovery format stays the same."""
-        import recovery
-
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, LOCALAPPDATA=d):
             clip = Crop.clip(self, Crop.plain)
             clip.tracks = [dict.fromkeys(range(10), FACE), {3: FACE}]
@@ -278,6 +373,7 @@ class Masks(unittest.TestCase):
                     "disabled",
                     "corrections",
                     "issues",
+                    "possible",
                     "frame",
                     "block",
                     "count",

@@ -252,3 +252,7 @@ app.py · work,Several videos chosen,,Low,Added {count} videos. Choose one in th
 app.py · work,Kept scan opened,,Low,Loaded the saved scan. Check which faces are selected.,VERIFIED,Chrome · tests/browser_queue.py
 app.py · scan_clip,Scan could not be kept,,Medium,Could not keep this scan. Check the available space. Pixelator scans the video again next time.,VERIFIED,tests/test_scan_queue.py
 app.py · command,Open a video that scans now,,Low,This video is scanning now. Open it when the scan is ready.,VERIFIED,tests/test_scan_queue.py
+local-video-pixelator-index.html · allFaces,After scan,Select all,Low,Select all,VERIFIED,Chromium · tests/browser_tracks.py
+local-video-pixelator-index.html · noFaces,After scan,Select none,Low,Select none,VERIFIED,Chromium · tests/browser_tracks.py
+local-video-pixelator-index.html · possible,Scan with doubtful finds,Possible faces ({number}),High,Possible faces ({number}),VERIFIED,Chromium · tests/browser_tracks.py
+local-video-pixelator-index.html · tracks,Only doubtful finds,"No clear faces found. Check the possible faces. Choose Add box, draw around a face and use Track forward to cover later frames.",High,"No clear faces found. Check the possible faces. Choose Add box, draw around a face and use Track forward to cover later frames.",VERIFIED,Chromium · tests/browser_tracks.py

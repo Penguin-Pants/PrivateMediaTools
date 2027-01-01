@@ -117,10 +117,13 @@ class QueueTests(unittest.TestCase):
 
     def test_a_saved_scan_is_equal_to_a_new_scan(self):
         def view(clip):
-            return clip.pts, clip.tracks, clip.timeline, clip.review(), clip.info
+            found = clip.tracks, clip.possible, clip.review()
+            return clip.pts, found, clip.timeline, clip.info
 
+        self.detect.return_value = [(*FACE, True), (0.7, 0.7, 0.1, 0.1, False)]
         first = self.open(self.items[0]["id"])
         expected = view(first)
+        self.assertEqual(first.possible, {1})
         for issue in first.issues:
             issue.pop("evidence")  # internal note, never shown
         again = self.open(self.items[0]["id"])

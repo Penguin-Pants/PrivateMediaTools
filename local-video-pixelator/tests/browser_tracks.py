@@ -41,7 +41,7 @@ def fill(clip, faces=14, problems=33):
     for k in range(faces):
         start = k * count // (2 * faces)
         end = count if k == faces - 1 else start + count // 2
-        box = (0.02 + 0.06 * (k % 14), 0.1 + 0.2 * (k // 14), 0.055, 0.16)
+        box = (0.02 + 0.06 * (k % 14), 0.1 + 0.2 * (k // 14 % 4), 0.055, 0.16)
         clip.tracks.append(dict.fromkeys(range(start, end), box))
     if faces > 3:
         clip.tracks[1] = dict.fromkeys((4, 5, 6, 9, 11), (0.08, 0.1, 0.055, 0.16))
@@ -56,6 +56,7 @@ def fill(clip, faces=14, problems=33):
             {"track": n % faces, "start": at, "end": at, "reason": reason}
         )
     clip.disabled, clip.manual, clip.corrections = set(), {}, []
+    clip.possible = set()
     clip.changed()
 
 
@@ -634,6 +635,109 @@ def portraits(e):
     assert all(now[p] == t for p, t in files.items() if p.suffix == ".mov")
 
 
+PLAYER = """()=>{
+  const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.top,r.bottom]};
+  const hit=document.elementFromPoint(...(r=>[r.left+r.width/2,r.top+r.height/2])(play.getBoundingClientRect()));
+  return {stage:box('.stage'), play:box('#play'), seek:box('#seek'), lanes:box('#lanes'),
+    reachable:play.contains(hit), high:innerHeight, scroll:scrollY};
+}"""
+
+
+def check_player(page, scrolled=False):
+    """The controls touch the video and both are in the window."""
+    m = page.evaluate(PLAYER)
+    assert 0 <= m["stage"][0] and m["seek"][1] <= m["high"], m
+    assert 0 <= m["play"][0] - m["stage"][1] <= 12, m
+    assert m["play"][1] <= m["seek"][0] + 1 and m["seek"][1] <= m["high"], m
+    assert m["reachable"], m
+    assert not scrolled or m["scroll"] > 300, m
+    return m
+
+
+def many(e):
+    """73 finds with two clear faces. The video and its controls never leave the window."""
+    page = e.open(faces=73, problems=90)
+    clip = app.clips[0]
+    assert page.locator(".lane").count() == 73
+    for width, height in ((1366, 869), (1920, 1080), (1024, 600)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate("scrollTo(0,0)")
+        m = check_player(page)
+        assert m["lanes"][0] >= m["seek"][1] - 1, m
+        for part in (0.3, 1):
+            page.evaluate("p=>scrollTo(0,p*document.body.scrollHeight)", part)
+            page.wait_for_timeout(50)
+            check_player(page, scrolled=part == 1)
+    page.set_viewport_size(REFERENCE)
+    page.evaluate("scrollTo(0,document.body.scrollHeight)")
+    e.shot("many-scrolled")
+    page.click("#play")
+    page.wait_for_function("()=>loaded>=3")
+    page.click("#play")
+    assert page.evaluate("scrollY") > 300
+
+    # Only the clear faces are in the list at first.
+    clip.possible = set(range(2, 73))
+    clip.changed()
+    page.evaluate("scrollTo(0,0)")
+    e.refresh()
+    shown = ".face:visible"
+    assert page.locator(shown).count() == 2
+    assert page.locator(".lane").count() == 2
+    assert page.inner_text("#faces") == "2"
+    assert "Possible faces (71)" in page.inner_text("#possible")
+    assert {r["track"] for r in page.evaluate("info.issues")} == {0, 1}
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    page.wait_for_function("()=>portraits.has(0) && portraits.has(1) && portraitRequests===0")
+    e.shot("many-closed")
+
+    def disabled(n):
+        page.wait_for_function(
+            "n=>info?.disabled.length===n && loaded>=0 && !busy", arg=n
+        )
+        assert len(clip.disabled) == n
+
+    # One checkbox for all possible faces, then all faces.
+    assert page.is_checked("#coverPossible") and page.is_disabled("#allFaces")
+    page.click("#coverPossible")
+    disabled(71)
+    assert clip.disabled == clip.possible
+    page.click("#noFaces")
+    disabled(73)
+    assert page.is_disabled("#noFaces") and not clip.has_edits()
+    page.click("#allFaces")
+    disabled(0)
+    page.click("#showPossible")
+    assert page.locator(shown).count() == 73
+    assert page.locator(".lane").count() == 73
+    page.wait_for_function("()=>portraits.size>2")
+    page.click('.identity input[data-track="5"]')
+    disabled(1)
+    assert page.evaluate("coverPossible.indeterminate")
+    page.evaluate("scrollTo(0,document.body.scrollHeight)")
+    check_player(page, scrolled=True)
+    e.shot("many-open")
+    page.click('.who[data-track="72"]')
+    page.click("#showPossible")
+    assert page.evaluate("selected") is None
+    assert page.locator(shown).count() == 2
+    # Fast clicks arrive in order.
+    page.evaluate("noFaces.click();allFaces.disabled=false;allFaces.click()")
+    disabled(0)
+    # Without a clear face, the page says where to look.
+    clip.possible = set(range(73))
+    clip.changed()
+    e.refresh()
+    assert "No clear faces found" in page.inner_text("#tracks")
+    # An exported copy locks these controls too.
+    clip.possible = set(range(2, 73))
+    clip.status = "Exported"
+    page.evaluate("poll()")
+    page.wait_for_function("()=>document.querySelector('#coverPossible')?.disabled")
+    assert page.is_disabled("#noFaces") and page.is_disabled("#allFaces")
+    assert page.is_enabled("#showPossible")
+
+
 CHECKS = {
     "layout": layout,
     "hours": hours,
@@ -642,6 +746,7 @@ CHECKS = {
     "drawn_box": drawn_box,
     "behaviour": behaviour,
     "portraits": portraits,
+    "many": many,
 }
 
 if __name__ == "__main__":
