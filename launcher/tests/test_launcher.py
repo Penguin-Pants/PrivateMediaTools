@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -226,6 +227,22 @@ class ServerTests(unittest.TestCase):
         self.srv.launcher.start_tool = fail
         self.call("start", 409, tool="photo")
         self.assertEqual(self.call("ping")["starts"], {}, "the old result is gone")
+
+    def test_a_refusal_waits_for_the_whole_request(self):
+        # An early answer with an unread body resets the connection. Windows can then drop the answer.
+        port = self.srv.server_address[1]
+        wrong, other = (f"127.0.0.1:{port}", "wrong"), ("example.com", self.srv.token)
+        for method, path, (host, token), status in (
+                ("POST", "/api/frame?job=Party", wrong, b"401"), ("POST", "/api/frame?job=Party", other, b"403"),
+                ("GET", "/api/movie?job=Party", wrong, b"401"), ("GET", "/api/movie?job=Party", other, b"403"),
+                ("POST", "/api/ping", wrong, b"401"), ("POST", "/api/ping", other, b"403")):
+            with self.subTest(method=method, path=path, status=status), \
+                    socket.create_connection(("127.0.0.1", port), timeout=10) as client:
+                client.sendall(f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nX-Launcher-Token: {token}\r\n"
+                               "Content-Length: 20\r\n\r\nfirst half".encode())
+                self.assertEqual(select.select([client], [], [], 0.2)[0], [], "answered too early")
+                client.sendall(b"other half")
+                self.assertEqual(client.recv(100).split()[1], status)
 
     def test_frame_extractor_reads_a_movie_and_saves_frames(self):
         folder, item = self.make_job()
