@@ -160,9 +160,13 @@ def likeness(a, b):
     return float((a * b).sum()) / size if size else 0.0
 
 
-def background(previous, current):
-    """Estimate how the whole picture moves, for example with the camera."""
-    corners = cv2.goodFeaturesToTrack(previous, 200, 0.01, 12)
+def background(previous, current, boxes):
+    """Estimate how the picture outside the boxes moves, for example with the camera."""
+    mask = np.full(previous.shape, 255, np.uint8)
+    for box in boxes:
+        lft, top, right, bottom = region(previous, pad(box))
+        mask[top:bottom, lft:right] = 0
+    corners = cv2.goodFeaturesToTrack(previous, 200, 0.01, 12, mask=mask)
     if corners is None:
         return None
     moved, ok, _ = cv2.calcOpticalFlowPyrLK(previous, current, corners, None)
@@ -310,17 +314,16 @@ class Tracker:
         look = appearance(gray, state.box, 24)
         if state.face is None or look is None:
             return False
-        if likeness(state.face, look) >= ALIKE:
+        # Without the movement of the background there is no proof. Keep the box.
+        if motion is None or likeness(state.face, look) >= ALIKE:
             state.strange = state.still = None
             return False
         if state.strange is None:
             state.strange = now
             state.place, state.far = (0.0, 0.0), 0.0
             state.still = now, state.place
-        if motion is None or not (
-            followed or unchanged(previous, gray, motion, state.box)
-        ):
-            # No proof that the box lies on the background. The hold time applies.
+        if not followed and not unchanged(previous, gray, motion, state.box):
+            # Something moves under the held box. The hold time applies.
             state.still = now, state.place
         elif followed:
             height, width = gray.shape
@@ -515,7 +518,7 @@ class Tracker:
                 self.warn(k, i, i, "No reliable motion", "held box")
         unseen = [k for k in self.active if k not in assigned and k not in contested]
         if self.leave and unseen and previous is not None and gray is not None:
-            motion = background(previous, gray)
+            motion = background(previous, gray, before.values())
             for k in unseen:
                 if self._left(
                     self.active[k],

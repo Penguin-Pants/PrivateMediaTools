@@ -548,12 +548,13 @@ class LeavingFaces(unittest.TestCase):
     )
 
     def track(
-        self, picture, place=lambda i: (200, 160), count=60, seen=range(10), **options
+        self, picture, place=lambda i: (200, 160), count=60, seen=range(10), wall=None, **options
     ):
+        wall = self.WALL if wall is None else wall
         tracker = Tracker(**options)
         for i in range(count):
             x, y = place(i)
-            image = self.WALL[40:400, 40:600].copy()
+            image = wall[40:400, 40:600].copy()
             face = picture(i)
             if face is not None:
                 image[y : y + 80, x : x + 64] = face
@@ -583,14 +584,23 @@ class LeavingFaces(unittest.TestCase):
             part = min(1, max(0, (i - 10) / 12))
             return cv2.addWeighted(self.FIRST, 1 - part, self.SECOND, part, 0)
 
-        for name, move in (
-            ("one way", lambda i: (60 + 6 * i, 160)),
-            ("back and forth", lambda i: (200 + round(40 * np.sin(i / 4)), 160)),
+        def one_way(i):
+            return 60 + 6 * i, 160
+
+        def back_and_forth(i):
+            return 200 + round(40 * np.sin(i / 4)), 160
+
+        plain = np.full_like(self.WALL, 128)
+        for name, move, wall in (
+            ("one way", one_way, self.WALL),
+            ("back and forth", back_and_forth, self.WALL),
+            ("before a plain wall", one_way, plain),
         ):
             with self.subTest(name):
-                _, tracks = self.track(turning, move, 50)
+                _, tracks = self.track(turning, move, 50, wall=wall)
                 self.assertEqual(max(tracks[0]), 49)
-                self.assertEqual(tracks, self.track(turning, move, 50, leave=False)[1])
+                kept = self.track(turning, move, 50, wall=wall, leave=False)[1]
+                self.assertEqual(tracks, kept)
 
     def test_a_face_behind_an_object_is_covered_when_it_returns(self):
         plain = np.full_like(self.FIRST, 90)
