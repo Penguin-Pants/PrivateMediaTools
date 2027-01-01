@@ -319,7 +319,7 @@ class Clip:
                 "Choose an end frame after the current frame and within this video.",
             )
         seed = self.manual[start][-1]
-        tracker = Tracker()
+        tracker = Tracker(leave=False)  # The user chose the last frame.
         tracker.scene_start = start
         with open_video(self.path) as src:
             src.seek(self.pts[start], stream=src.streams.video[0], backward=True)

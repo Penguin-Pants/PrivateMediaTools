@@ -531,3 +531,91 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(clip.status, "Exported")
         with av.open(str(self.root / "pixelated" / path.name)) as result:
             self.assertEqual([f.pts for f in result.decode(video=0)], clip.pts)
+
+
+class LeavingFaces(unittest.TestCase):
+    """10 frames a second. The detector sees the face only in the first second."""
+
+    WALL, FIRST, SECOND = (
+        cv2.resize(
+            np.random.default_rng(n).integers(30, 220, size, np.uint8),
+            None,
+            fx=8,
+            fy=8,
+            interpolation=cv2.INTER_CUBIC,
+        )
+        for n, size in ((1, (60, 90)), (2, (10, 8)), (3, (10, 8)))
+    )
+
+    def track(
+        self, picture, place=lambda i: (200, 160), count=60, seen=range(10), wall=None, **options
+    ):
+        wall = self.WALL if wall is None else wall
+        tracker = Tracker(**options)
+        for i in range(count):
+            x, y = place(i)
+            image = wall[40:400, 40:600].copy()
+            face = picture(i)
+            if face is not None:
+                image[y : y + 80, x : x + 64] = face
+            h, w = image.shape
+            found = [(x / w, y / h, 64 / w, 80 / h)] if i in seen else []
+            tracker.add(i, found, image, i / 10)
+        return tracker, tracker.finish(count)
+
+    def test_a_box_ends_soon_after_the_face_left(self):
+        gone = lambda i: self.FIRST if i < 12 else None
+        tracker, tracks = self.track(gone)
+        self.assertEqual(len(tracks), 1)
+        # Cover stays for one second, in case the face only turned away.
+        self.assertGreaterEqual(max(tracks[0]), 20)
+        self.assertLessEqual(max(tracks[0]), 26)
+        self.assertEqual(tracker.issues[-1]["reason"], "Track lost")
+        # The user chose the last frame of a drawn box. It does not end early.
+        kept = self.track(gone, leave=False)[1]
+        self.assertGreater(max(kept[0]), max(tracks[0]))
+
+    def test_a_face_that_looks_the_same_stays_covered(self):
+        _, tracks = self.track(lambda i: self.FIRST)
+        self.assertEqual(max(tracks[0]), 59)
+
+    def test_a_turned_head_that_moves_stays_covered(self):
+        def turning(i):
+            part = min(1, max(0, (i - 10) / 12))
+            return cv2.addWeighted(self.FIRST, 1 - part, self.SECOND, part, 0)
+
+        def one_way(i):
+            return 60 + 6 * i, 160
+
+        def back_and_forth(i):
+            return 200 + round(40 * np.sin(i / 4)), 160
+
+        plain = np.full_like(self.WALL, 128)
+        for name, move, wall in (
+            ("one way", one_way, self.WALL),
+            ("back and forth", back_and_forth, self.WALL),
+            ("before a plain wall", one_way, plain),
+        ):
+            with self.subTest(name):
+                _, tracks = self.track(turning, move, 50, wall=wall)
+                self.assertEqual(max(tracks[0]), 49)
+                kept = self.track(turning, move, 50, wall=wall, leave=False)[1]
+                self.assertEqual(tracks, kept)
+
+    def test_a_face_behind_an_object_is_covered_when_it_returns(self):
+        plain = np.full_like(self.FIRST, 90)
+        # Hidden for 1.5 seconds. The detector finds it again 0.3 seconds late.
+        hidden = range(12, 27)
+        _, tracks = self.track(
+            lambda i: plain if i in hidden else self.FIRST,
+            count=40,
+            seen=[*range(10), *range(30, 40)],
+        )
+        for i in set(range(40)) - set(hidden):
+            self.assertTrue(
+                any(
+                    x * 560 <= 210 and (x + w) * 560 >= 254
+                    for x, _, w, _ in (t[i] for t in tracks if i in t)
+                ),
+                f"uncovered at {i}",
+            )
