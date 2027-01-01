@@ -747,7 +747,17 @@ def command(action: str, e: Edit):
             return {"error": c.save_error}
         if action == "preview":
             try:
-                return Response(c.preview(e.frame, e.block), media_type="image/jpeg")
+                # The page draws frames around the faces of exactly this picture.
+                places = [
+                    [k, *(round(v, 5) for v in t[e.frame])]
+                    for k, t in enumerate(c.tracks)
+                    if e.frame in t
+                ]
+                return Response(
+                    c.preview(e.frame, e.block),
+                    media_type="image/jpeg",
+                    headers={"X-Faces": json.dumps(places, separators=(",", ":"))},
+                )
             except Exception as exc:
                 raise PublicHTTP(422, public_error(exc, "preview")) from exc
         if c.status == "Exported":

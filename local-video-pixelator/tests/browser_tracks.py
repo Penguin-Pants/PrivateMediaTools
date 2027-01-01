@@ -752,6 +752,87 @@ def many(e):
     assert page.is_enabled("#showPossible")
 
 
+FRAMES = """()=>{
+  const c=document.querySelector('#screen').getBoundingClientRect();
+  return [...document.querySelectorAll('#frames div')].filter(e=>e.offsetWidth).map(e=>{
+    const r=e.getBoundingClientRect(), s=getComputedStyle(e);
+    return {k:+e.dataset.track, text:e.innerText, line:s.borderTopStyle, wide:s.borderTopWidth,
+      color:s.borderTopColor, lane:getComputedStyle(document.querySelector(`.lane[data-track="${e.dataset.track}"] .bar`)).borderTopColor,
+      place:[(r.left-c.left)/c.width,(r.top-c.top)/c.height,r.width/c.width,r.height/c.height]};
+  }).sort((a,b)=>a.k-b.k);
+}"""
+
+
+def frames(e):
+    """Each listed face has a frame at its box, in its color and with its number."""
+    page = e.open(faces=14, problems=0)
+    clip = app.clips[0]
+    clip.possible, clip.disabled = {12, 13}, {7, 12, 13}
+    clip.changed()
+    e.refresh()
+    at = len(clip.pts) // 2 - 1
+
+    def check(possible=False):
+        found = page.evaluate(FRAMES)
+        expected = [
+            k
+            for k, t in enumerate(clip.tracks)
+            if page.evaluate("loaded") in t and (possible or k not in clip.possible)
+        ]
+        assert [f["k"] for f in found] == expected and expected, (found, expected)
+        for f in found:
+            box = clip.tracks[f["k"]][page.evaluate("loaded")]
+            assert np.allclose(f["place"], box, atol=0.004), (f, box)
+            assert f["text"] == str(f["k"] + 1) and f["color"] == f["lane"], f
+            assert (f["line"] == "dashed") == (f["k"] in clip.disabled), f
+        return found
+
+    page.evaluate("n=>show(n)", at)
+    page.wait_for_function("n=>loaded===n", arg=at)
+    check()
+    page.click("#showPossible")
+    page.evaluate("n=>show(n)", at + 20)
+    page.wait_for_function("n=>loaded===n", arg=at + 20)
+    assert {7, 12} <= {f["k"] for f in check(possible=True)}
+    e.shot("frames")
+    page.click('.who[data-track="9"]')
+    assert [f["k"] for f in check(True) if f["wide"] == "4px"] == [9]
+    for width, height in ((1920, 1080), (960, 869), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(100)
+        check(True)
+    page.set_viewport_size(REFERENCE)
+    page.click('.identity input[data-track="9"]')
+    page.wait_for_function("()=>info?.disabled.length===4 && loaded>=0 && !busy")
+    page.wait_for_timeout(200)
+    check(True)
+    # A frame never stops the drawing of a box.
+    page.click("#draw")
+    r = page.locator("#screen").bounding_box()
+    page.mouse.move(r["x"] + r["width"] * 0.3, r["y"] + r["height"] * 0.15)
+    page.mouse.down()
+    page.mouse.move(r["x"] + r["width"] * 0.6, r["y"] + r["height"] * 0.5)
+    page.mouse.up()
+    page.wait_for_selector("#manual button")
+    # The choice to hide them stays after a refresh.
+    page.click("#hideFrames")
+    assert not page.evaluate(FRAMES)
+    page.reload()
+    page.wait_for_function("()=>typeof info!=='undefined' && info && loaded>=0")
+    assert not page.evaluate(FRAMES)
+    assert page.inner_text("#hideFrames") == "Show frames"
+    page.click("#hideFrames")
+    page.wait_for_timeout(100)
+    check()
+    page.set_viewport_size({"width": 960, "height": 869})
+    page.evaluate("show(frame)")
+    page.wait_for_selector("#follow")
+    tools = page.evaluate(
+        "[...document.querySelectorAll('.tools button')].filter(b=>b.offsetWidth).map(b=>{const r=b.getBoundingClientRect(),p=b.closest('.card').getBoundingClientRect();return r.left>=p.left&&r.right<=p.right})"
+    )
+    assert all(tools), tools
+
+
 CHECKS = {
     "layout": layout,
     "hours": hours,
@@ -761,6 +842,7 @@ CHECKS = {
     "behaviour": behaviour,
     "portraits": portraits,
     "many": many,
+    "frames": frames,
 }
 
 if __name__ == "__main__":

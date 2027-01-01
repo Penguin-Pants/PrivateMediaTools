@@ -312,6 +312,17 @@ class Crop(unittest.TestCase):
             self.assertEqual(post().status_code, 422)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), before)
 
+    def test_preview_names_the_faces_of_its_picture(self):
+        clip = self.clip(tracks=[{2: FACE}, {3: FACE}, {2: (0.5, 0.5, 0.1, 0.1)}])
+        clip.disabled = {2}
+        with patch.object(app, "clips", [clip]), patch.dict(app.job, busy=False):
+            reply = app.command("preview", app.Edit(frame=2))
+        self.assertEqual(
+            json.loads(reply.headers["x-faces"]), [[0, *FACE], [2, 0.5, 0.5, 0.1, 0.1]]
+        )
+        # The picture itself has no frame. Only the box on the page shows it.
+        self.assertEqual(reply.body, clip.preview(2, 32))
+
     def test_slow_crop_does_not_block_the_editor_and_goes_stale(self):
         clip = self.clip()
         started, release = threading.Event(), threading.Event()

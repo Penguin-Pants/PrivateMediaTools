@@ -113,8 +113,10 @@
       align-items: center;
       gap: 6px 10px;
     }
-    .toolbar .row {
+    .toolbar .row,
+    .tools .row {
       flex-wrap: wrap;
+      justify-content: flex-end;
     }
     .toolbar #error {
       flex: 1 1 100%;
@@ -212,6 +214,50 @@
     }
     #screen.lock {
       cursor: default;
+    }
+    #frames {
+      position: absolute;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    #frames[hidden],
+    #screen[hidden] ~ #frames {
+      display: none;
+    }
+    /* The dark lines on both sides keep each color visible on every video. */
+    #frames div {
+      position: absolute;
+      border: 2.5px solid var(--face);
+      border-radius: 4px;
+      box-shadow:
+        0 0 0 1.5px var(--ui-surface-inset),
+        inset 0 0 0 1.5px var(--ui-surface-inset);
+    }
+    #frames .off {
+      border-style: dashed;
+      box-shadow: 0 0 0 1.5px var(--ui-surface-inset);
+    }
+    #frames .selected {
+      z-index: 1;
+      border-width: 4px;
+    }
+    #frames span {
+      position: absolute;
+      left: 0;
+      top: 0;
+      min-width: 22px;
+      padding: 0 5px;
+      border-radius: 0 0 4px 0;
+      background: var(--face);
+      color: var(--ui-surface-inset);
+      font-size: 0.875rem;
+      font-weight: 700;
+      line-height: 20px;
+      text-align: center;
+    }
+    #frames .off span {
+      background: var(--ui-surface-inset);
+      color: var(--face);
     }
     .transport {
       /* Lanes and slider share one travel area: thumb centre to thumb centre. */
@@ -734,6 +780,7 @@
               <button id="undo" disabled>
                 <svg><use href="#undoIcon" /></svg>Undo box
               </button>
+              <button id="hideFrames">Hide frames</button>
               <button id="draw" disabled>
                 <svg viewBox="0 0 24 24">
                   <rect
@@ -756,6 +803,7 @@
               aria-label="Video frame. Choose Add box, then drag around a face."
               hidden
             ></canvas>
+            <div id="frames" aria-hidden="true"></div>
             <div id="empty">
               <h2 id="heading">Open a video to get started</h2>
               <p id="hint">
@@ -921,7 +969,9 @@
       }
       try {
         if (action === "crop") return await r.blob();
-        return action === "preview" ? await createImageBitmap(await r.blob()) : await r.json();
+        if (action !== "preview") return await r.json();
+        const places = JSON.parse(r.headers.get("X-Faces") || "[]");
+        return { picture: await createImageBitmap(await r.blob()), places };
       } catch {
         throw new EditorProblem(action === "preview"
           ? "This frame could not be displayed. Try a nearby frame."
@@ -1015,9 +1065,9 @@
       $("position").textContent =
         "Frame " + (frame + 1) + " / " + info.times.length;
       controls();
-      let pic;
+      let pic, found;
       try {
-        pic = await api("preview");
+        ({ picture: pic, places: found } = await api("preview"));
       } catch (error) {
         if (request !== serial) return;
         loaded = -1;
@@ -1034,6 +1084,7 @@
       }
       img?.close();
       img = pic;
+      places = found;
       loaded = frame;
       clearTimeout(positionTimer);
       if (info.saved) positionTimer = setTimeout(async () => {
@@ -1046,8 +1097,55 @@
       ctx.drawImage(img, 0, 0);
       screenCanvas.hidden = busy;
       $("empty").hidden = true;
+      drawFrames();
       controls();
     }
+    // Frames around the faces of the picture on screen. They are never part of the saved video.
+    let places = [], framesHidden = false;
+    try {
+      framesHidden = sessionStorage.framesHidden === "1";
+    } catch {
+      // The control still works for this page when storage is disabled.
+    }
+    function drawFrames() {
+      const layer = $("frames");
+      layer.hidden = framesHidden || !view;
+      $("hideFrames").textContent = framesHidden ? "Show frames" : "Hide frames";
+      if (layer.hidden) return;
+      layer.style.left = screenCanvas.offsetLeft + "px";
+      layer.style.top = screenCanvas.offsetTop + "px";
+      layer.style.width = screenCanvas.offsetWidth + "px";
+      layer.style.height = screenCanvas.offsetHeight + "px";
+      const listed = places.filter(([k]) =>
+        k < view.tracks.length && (possibleOpen || !isPossible(k)));
+      // Small frames come last, so that a large one never hides their number.
+      listed.sort((a, b) => b[3] * b[4] - a[3] * a[4]);
+      layer.replaceChildren(...listed.map(([k, x, y, w, h]) => {
+        const box = mark(item("div", ""), "frame", k),
+          left = Math.max(0, x), top = Math.max(0, y);
+        box.classList.toggle("off", view.disabled.includes(k));
+        box.classList.toggle("selected", k === selected);
+        box.style.setProperty("--face", faceColor(k));
+        box.style.left = 100 * left + "%";
+        box.style.top = 100 * top + "%";
+        box.style.width = 100 * (Math.min(1, x + w) - left) + "%";
+        box.style.height = 100 * (Math.min(1, y + h) - top) + "%";
+        box.append(item("span", k + 1));
+        return box;
+      }));
+    }
+    $("hideFrames").onclick = () => {
+      framesHidden = !framesHidden;
+      try {
+        sessionStorage.framesHidden = framesHidden ? "1" : "";
+      } catch {
+        // See above.
+      }
+      drawFrames();
+    };
+    const resized = new ResizeObserver(() => drawFrames());
+    resized.observe(screenCanvas);
+    resized.observe(screenCanvas.parentElement);
     function item(tag, text) {
       let el = document.createElement(tag);
       el.textContent = text;
@@ -1212,6 +1310,7 @@
         el.classList.toggle("selected", on);
         (el.querySelector(".who") || el).setAttribute("aria-pressed", on);
       }
+      drawFrames();
     }
     function jumpButton(n, text, name) {
       const b = item("button", text);

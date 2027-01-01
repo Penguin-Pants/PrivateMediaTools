@@ -19,6 +19,8 @@ This file holds only the rules that are special to this tool.
 3. The box that you draw is a light line (`--ui-text`) on a wider dark line (`--ui-surface-inset`). One of the two lines shows on every video. The line width follows the size on the screen, not the size of the video.
 4. The face colors and `theme-color` are the only color values in the page.
 
+5. A frame around a face in the preview has the color and number of its row and lane. Solid is pixelated, dashed is visible. The selected face has a thicker frame on top. Possible faces have a frame only while their list is open. Frames are page elements. They are never in the preview picture or in the export.
+
 ## Differences from the shared design
 
 | Rule | Here | Reason |
