@@ -32,6 +32,7 @@ def check_box(i, box, count):
 class Tracks(BaseModel):
     tracks: list[dict[int, Box]]
     issues: list[Issue]
+    possible: set[int] = set()  # Absent in edits from older versions.
 
     def validate_tracks(self, count):
         for t in self.tracks:
@@ -42,6 +43,8 @@ class Tracks(BaseModel):
         for r in self.issues:
             if not (0 <= r.track < len(self.tracks) and 0 <= r.start <= r.end < count):
                 raise ValueError("Invalid saved issue")
+        if not self.possible.issubset(range(len(self.tracks))):
+            raise ValueError("Invalid saved possible face")
 
 
 class Scan(Tracks):
@@ -107,6 +110,7 @@ def load_scan(c, stop):
     c.timeline = quicktime.timeline(c.path, stop)
     c.pts, c.tracks = saved.pts, saved.tracks
     c.issues = [r.model_dump() for r in saved.issues]
+    c.possible, c.disabled = saved.possible, set(saved.possible)
     c.changed()
     c.scanned = True
     c.status = "Ready"
@@ -114,7 +118,13 @@ def load_scan(c, stop):
 
 
 def save_scan(c):
-    data = Scan(detector=fingerprint(), pts=c.pts, tracks=c.tracks, issues=c.issues)
+    data = Scan(
+        detector=fingerprint(),
+        pts=c.pts,
+        tracks=c.tracks,
+        issues=c.issues,
+        possible=c.possible,
+    )
     data.validate_tracks(len(c.pts))
     atomic(
         c.project.with_suffix(".scan"),
