@@ -23,9 +23,9 @@ class Recovery(unittest.TestCase):
             c = reopen()
             box = (0.1, 0.2, 0.3, 0.4)
             c.manual = {0: [box]}
-            c.tracks = [{1: box}]
+            c.tracks = [{1: box}, {0: box}]
             c.disabled = {0}
-            c.corrections = [(0, box)]
+            c.corrections = [(0, box), (0, None)]
             recovery.save(c, 1, 44)
             other = reopen()
             self.assertEqual(other.manual, c.manual)

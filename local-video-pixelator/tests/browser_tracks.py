@@ -833,7 +833,70 @@ def frames(e):
     assert all(tools), tools
 
 
+def split(e):
+    """Stop a face at the shown frame, cover the rest again and undo."""
+    page = e.open(faces=3, problems=0)
+    clip = app.clips[0]
+    clip.tracks = [
+        dict.fromkeys(range(240), (0.1, 0.2, 0.1, 0.3)),
+        dict.fromkeys(range(150, 240), (0.6, 0.2, 0.1, 0.3)),
+    ]
+    clip.changed()
+    e.refresh()
+
+    def go(n):
+        page.evaluate("n=>show(n)", n)
+        page.wait_for_function("n=>loaded===n", arg=n)
+
+    def button(text, disabled=False):
+        page.wait_for_function(
+            "([t,d])=>{const b=document.querySelector('#split');"
+            "return b.textContent===t&&b.disabled===d}",
+            arg=[text, disabled],
+        )
+
+    go(0)
+    button("Stop face here", disabled=True)
+    # One pixelated face in the picture needs no selection, two faces do.
+    go(100)
+    button("Stop Face 1 here")
+    go(200)
+    button("Stop face here", disabled=True)
+    size = page.locator("#screen").bounding_box()
+    for x, name in ((0.65, "Face 2"), (0.15, "Face 1")):
+        place = {"x": x * size["width"], "y": 0.3 * size["height"]}
+        page.click("#screen", position=place)
+        button(f"Stop {name} here")
+    e.shot("split-before")
+    page.click("#split")
+    page.wait_for_function("()=>info?.tracks.length===3 && loaded===200")
+    assert clip.disabled == {2} and len(clip.boxes(199)) == 2
+    assert clip.boxes(200) == [clip.tracks[1][200]]
+    assert "The rest is Face 3" in page.inner_text("#status")
+    assert page.evaluate("document.activeElement.dataset.track") == "0"
+    # A second click must not stop a different face.
+    button("Stop face here", disabled=True)
+    e.shot("split-after")
+    page.click('.who[data-track="2"]')
+    go(220)
+    button("Start Face 3 here")
+    page.click("#split")
+    page.wait_for_function("()=>info?.tracks.length===4 && loaded===220")
+    assert clip.disabled == {2} and len(clip.boxes(220)) == 2
+    for count in (3, 2):
+        assert page.inner_text("#undoTrack") == "Undo stop or start"
+        page.click("#undoTrack")
+        page.wait_for_function("n=>info?.tracks.length===n && loaded>=0", arg=count)
+    assert not clip.disabled and len(clip.tracks[0]) == 240
+    for width, height in ((1366, 869), (960, 869), (390, 844), (320, 640)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.click('.who[data-track="0"]')
+        m = page.evaluate(MEASURE)
+        assert m["doc"][0] <= width, (width, m["doc"])
+
+
 CHECKS = {
+    "split": split,
     "layout": layout,
     "hours": hours,
     "uneven": uneven,

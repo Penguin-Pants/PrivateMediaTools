@@ -29,6 +29,10 @@ local-video-pixelator-index.html · faces,Track section,Face tracks,Low,Face tra
 local-video-pixelator-index.html · tracks,Before scan,Detected faces will appear here. Turn off a track to leave that face visible.,High,Clear faces start selected. Possible faces start visible. Select each face that you want to cover.,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · limit,Set tracking limit,Track through frame,Low,Track through frame,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · undoTrack,Correction complete,Undo tracked box,Low,Undo tracked box,VERIFIED,Chrome and Edge · tests/browser_messages.py
+local-video-pixelator-index.html · undoTrack,Last correction is a split,None,Low,Undo stop or start,VERIFIED,Chrome · tests/browser_tracks.py
+local-video-pixelator-index.html · split,Face selected in the picture,None,Low,Stop Face {face} here or Start Face {face} here,VERIFIED,Chrome · tests/browser_tracks.py
+local-video-pixelator-index.html · split.onclick,Face stopped,None,Low,"Face {face} stops here. The rest is Face {rest}, switched off. If the face is still visible, choose Add box.",VERIFIED,Chrome · tests/browser_tracks.py
+local-video-pixelator-index.html · split.onclick,Face started,None,Low,Face {rest} starts here. It is the rest of Face {face}.,VERIFIED,Chrome · tests/browser_tracks.py
 local-video-pixelator-index.html · jump,Review navigation,Jump to next problem,Low,Jump to next problem,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · cancel,Task active,Cancel,Low,Cancel,VERIFIED,Chrome and Edge · tests/browser_messages.py
 local-video-pixelator-index.html · footer,Output location,Originals stay untouched · Outputs go to pixelated/,Low,Originals stay unchanged · Copies go to pixelated/,VERIFIED,Chrome and Edge · tests/browser_messages.py

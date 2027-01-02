@@ -173,6 +173,7 @@ class Clip:
     error: str = ""
     revision: str = field(default_factory=lambda: uuid.uuid4().hex)
     issues: list = field(default_factory=list)
+    # A tracked box is (frame, box). A split is (number of the face, None).
     corrections: list = field(default_factory=list)
     timeline: tuple = ()
     audio_digest: bytes = b""
@@ -210,15 +211,43 @@ class Clip:
             key=lambda r: (r["start"], r["track"]),
         )
 
-    def undo_follow(self):
+    def split(self, k, i):
+        """Switch a face on or off from one frame on. The rest becomes the last face."""
+        new, track, issues = len(self.tracks), self.tracks[k], []
+        for r in self.issues:
+            if r["track"] != k or r["end"] < i:
+                issues.append(r)
+                continue
+            if r["start"] < i:
+                issues.append(dict(r, end=i - 1))
+            issues.append(dict(r, track=new, start=max(i, r["start"])))
+        self.issues = issues
+        self.tracks[k] = {n: b for n, b in track.items() if n < i}
+        self.tracks.append({n: b for n, b in track.items() if n >= i})
+        if k in self.possible:
+            self.possible = self.possible | {new}
+        if k not in self.disabled:
+            self.disabled = self.disabled | {new}
+        self.corrections.append((k, None))
+        self.changed()
+
+    def undo_correction(self):
+        """Undo the last tracked box or split. Each one added the last face."""
         if not self.corrections:
             raise Notice("No correction to undo", "There is no tracked box to undo.")
         start, seed = self.corrections.pop()
         k = len(self.tracks) - 1
-        self.tracks.pop()
-        self.disabled.discard(k)
-        self.issues = [r for r in self.issues if r["track"] != k]
-        self.manual.setdefault(start, []).append(seed)
+        rest = self.tracks.pop()
+        self.disabled = self.disabled - {k}
+        self.possible = self.possible - {k}
+        if seed is None:  # A split. Here start is the number of the face.
+            self.tracks[start] = self.tracks[start] | rest
+            self.issues = [
+                dict(r, track=start) if r["track"] == k else r for r in self.issues
+            ]
+        else:
+            self.issues = [r for r in self.issues if r["track"] != k]
+            self.manual.setdefault(start, []).append(seed)
         self.changed()
 
     def has_edits(self):

@@ -100,9 +100,71 @@ class Coverage(unittest.TestCase):
         clip.tracks.append(dict.fromkeys((3, 4), FACE))
         clip.corrections.append((3, FACE))
         self.assertEqual(clip.coverage(), [[[1, 1]], [[3, 4]]])
-        clip.undo_follow()
+        clip.undo_correction()
         clip.tracks.append({7: FACE})
         self.assertEqual(clip.coverage(), [[[1, 1]], [[7, 7]]])
+
+
+class Split(unittest.TestCase):
+    """A face that is right at first and wrong later stops at a chosen frame."""
+
+    def clip(self, **fields):
+        return Clip(
+            Path("demo.mov"),
+            pts=list(range(10)),
+            tracks=[dict.fromkeys((1, 2, 3, 6, 7), FACE), {2: FACE}],
+            status="Ready",
+            **fields,
+        )
+
+    def split(self, clip, k, i):
+        with patch.object(app, "clips", [clip]):
+            app.command("split", app.Edit(track=k, frame=i))
+
+    def test_a_face_stops_and_the_rest_can_be_covered_again(self):
+        clip = self.clip()
+        self.split(clip, 0, 3)
+        self.assertEqual([len(clip.boxes(i)) for i in range(10)], [0, 1, 2] + 7 * [0])
+        self.assertEqual(clip.coverage(), [[[1, 2]], [[2, 2]], [[3, 3], [6, 7]]])
+        # The wrong part ends here, and the face is right again.
+        self.split(clip, 2, 6)
+        self.assertEqual(clip.disabled, {2})
+        self.assertEqual([i for i in range(3, 10) if clip.boxes(i)], [6, 7])
+
+    def test_undo_goes_back_in_order(self):
+        issue = {"track": 0, "start": 2, "end": 6, "reason": "Track lost"}
+        clip = self.clip(issues=[issue])
+        before = [dict(t) for t in clip.tracks]
+        self.split(clip, 0, 3)
+        self.assertEqual(
+            [(r["track"], r["start"], r["end"]) for r in clip.issues],
+            [(0, 2, 2), (2, 3, 6)],
+        )
+        clip.tracks.append({8: FACE})
+        clip.corrections.append((8, FACE))
+        self.split(clip, 0, 2)
+        clip.undo_correction()
+        clip.undo_correction()
+        self.assertEqual(clip.manual, {8: [FACE]})
+        clip.undo_correction()
+        self.assertEqual(clip.tracks, before)
+        self.assertEqual(clip.disabled, set())
+        self.assertEqual({r["track"] for r in clip.issues}, {0})
+        self.assertFalse(clip.corrections)
+
+    def test_a_possible_face_stays_possible(self):
+        clip = self.clip(possible={0}, disabled={0})
+        self.split(clip, 0, 3)
+        self.assertEqual((clip.possible, clip.disabled), ({0, 2}, {0}))
+        clip.undo_correction()
+        self.assertEqual((clip.possible, clip.disabled), ({0}, {0}))
+
+    def test_both_parts_need_a_covered_frame(self):
+        for k, i in ((0, 1), (0, 8), (1, 2), (5, 3)):
+            clip = self.clip()
+            with self.subTest(k=k, i=i), self.assertRaises(app.PublicHTTP):
+                self.split(clip, k, i)
+            self.assertEqual(len(clip.tracks), 2)
 
 
 class Possible(unittest.TestCase):
