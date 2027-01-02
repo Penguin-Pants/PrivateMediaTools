@@ -104,7 +104,7 @@ class Reliability(unittest.TestCase):
         c = self.clip
         c.track_forward(1, noop, noop, end=6)
         self.assertEqual(list(c.tracks[-1]), list(range(1, 7)))
-        c.undo_follow()
+        c.undo_correction()
         self.assertEqual(len(c.tracks), 0)
         self.assertEqual(len(c.manual[1]), 1)
 

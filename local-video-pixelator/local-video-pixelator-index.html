@@ -272,6 +272,10 @@
       padding: 7px;
       border-color: transparent;
     }
+    .transport #split {
+      padding: 7px 12px;
+      border-color: var(--ui-control-border);
+    }
     input {
       cursor: pointer;
       margin: 0;
@@ -825,6 +829,7 @@
                   <svg><use href="#nextIcon" /></svg></button>
                 <time id="clock">00:00.000 / 00:00.000</time>
               </div>
+              <button id="split" disabled>Stop face here</button>
               <small id="position">Frame 0 / 0</small>
             </div>
             <div id="rail">
@@ -1030,6 +1035,13 @@
       $("follow").disabled = loaded !== frame;
       $("limit").hidden = $("follow").hidden;
       $("undoTrack").hidden = !editable || !info.canUndoTrack;
+      $("undoTrack").textContent = info?.undoSplit ? "Undo stop or start" : "Undo tracked box";
+      const k = editable && loaded === frame ? splitTarget() : null, off = view?.disabled.includes(k);
+      $("split").disabled = k === null;
+      $("split").textContent = k === null ? "Stop face here" : (off ? "Start" : "Stop") + " Face " + (k + 1) + " here";
+      $("split").title = k === null
+        ? "Click a face in the picture. Then you can stop it at this frame."
+        : "Pixelate Face " + (k + 1) + " only " + (off ? "from this frame on." : "before this frame.");
       $("review").hidden = busy || !(view?.tracks.length || view?.issues.length);
       $("jump").disabled = !view?.issues.length;
       $("allFaces").disabled = !editable || !view?.disabled.length;
@@ -1107,6 +1119,10 @@
     } catch {
       // The control still works for this page when storage is disabled.
     }
+    // Small frames come last, so that a large one never hides their number.
+    const listedPlaces = () => places
+      .filter(([k]) => k < view.tracks.length && (possibleOpen || !isPossible(k)))
+      .sort((a, b) => b[3] * b[4] - a[3] * a[4]);
     function drawFrames() {
       const layer = $("frames");
       layer.hidden = framesHidden || !view;
@@ -1116,11 +1132,7 @@
       layer.style.top = screenCanvas.offsetTop + "px";
       layer.style.width = screenCanvas.offsetWidth + "px";
       layer.style.height = screenCanvas.offsetHeight + "px";
-      const listed = places.filter(([k]) =>
-        k < view.tracks.length && (possibleOpen || !isPossible(k)));
-      // Small frames come last, so that a large one never hides their number.
-      listed.sort((a, b) => b[3] * b[4] - a[3] * a[4]);
-      layer.replaceChildren(...listed.map(([k, x, y, w, h]) => {
+      layer.replaceChildren(...listedPlaces().map(([k, x, y, w, h]) => {
         const box = mark(item("div", ""), "frame", k),
           left = Math.max(0, x), top = Math.max(0, y);
         box.classList.toggle("off", view.disabled.includes(k));
@@ -1311,6 +1323,7 @@
         (el.querySelector(".who") || el).setAttribute("aria-pressed", on);
       }
       drawFrames();
+      controls();
     }
     function jumpButton(n, text, name) {
       const b = item("button", text);
@@ -1783,6 +1796,25 @@
       }
       start("follow", {end: +field.value - 1});
     };
+    // The selected face, or the only pixelated face in the picture.
+    function splitTarget() {
+      const here = listedPlaces().map(([k]) => k).filter((k) => view.tracks[k][0] < frame);
+      if (selected !== null) return here.includes(selected) ? selected : null;
+      const on = here.filter((k) => !view.disabled.includes(k));
+      return on.length === 1 ? on[0] : null;
+    }
+    $("split").onclick = async () => {
+      const k = splitTarget(), off = view.disabled.includes(k), count = view.tracks.length;
+      selected = k;
+      await edit("split", { track: k });
+      if (info?.tracks.length !== count + 1) return;
+      selectFace(off ? count : k);
+      message(off
+        ? "Face " + (count + 1) + " starts here. It is the rest of Face " + (k + 1) + "."
+        : "Face " + (k + 1) + " stops here. The rest is Face " + (count + 1) + ", switched off. " +
+          "If the face is still visible, choose Add box.");
+      document.querySelector('.who[data-track="' + selected + '"]')?.focus({ preventScroll: true });
+    };
     $("undoTrack").onclick = () => edit("undoTrack", {});
     $("start").onclick = $("pick").onclick = () => start("open");
     $("export").onclick = () => start("export");
@@ -1912,6 +1944,11 @@
       return [Math.min(x, a), Math.min(y, b), Math.abs(x - a), Math.abs(y - b)];
     }
     screenCanvas.onpointerdown = (e) => {
+      if (!drawing && view && !framesHidden) {
+        const [x, y] = point(e),
+          hit = listedPlaces().findLast(([, l, t, w, h]) => x >= l && x <= l + w && y >= t && y <= t + h);
+        if (hit) selectFace(hit[0]);
+      }
       if (drawing && loaded === frame) {
         drag = point(e);
         screenCanvas.setPointerCapture(e.pointerId);

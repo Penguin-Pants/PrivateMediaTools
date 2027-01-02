@@ -717,6 +717,7 @@ def command(action: str, e: Edit):
                     for r in c.review()
                 ],
                 "canUndoTrack": bool(c.corrections),
+                "undoSplit": bool(c.corrections) and c.corrections[-1][1] is None,
                 "times": c.pts,
                 "base": video(c.info)["time_base"],
                 "tracks": [(min(t), max(t)) for t in c.tracks],
@@ -769,13 +770,19 @@ def command(action: str, e: Edit):
             c.disabled.symmetric_difference_update({e.track})
         elif action == "cover" and e.tracks and e.tracks <= set(range(len(c.tracks))):
             c.disabled = c.disabled - e.tracks if e.on else c.disabled | e.tracks
+        elif (
+            action == "split"
+            and e.track < len(c.tracks)
+            and min(c.tracks[e.track]) < e.frame <= max(c.tracks[e.track])
+        ):
+            c.split(e.track, e.frame)
         elif action == "add" and e.box:
             x, y, w, h = e.box
             if not (0 <= x < x + w <= 1.000001 and 0 <= y < y + h <= 1.000001):
                 raise PublicHTTP(400, "Draw the entire box inside the picture.")
             c.manual.setdefault(e.frame, []).append(e.box)
         elif action == "undoTrack" and c.corrections:
-            c.undo_follow()
+            c.undo_correction()
             recovery.save(c, e.frame, e.block)
             return {}
         elif action == "undo" and c.manual.get(e.frame):

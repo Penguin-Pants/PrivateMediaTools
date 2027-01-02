@@ -57,7 +57,7 @@ class Scan(Tracks):
 class Snapshot(Tracks):
     manual: dict[int, list[Box]]
     disabled: set[int]
-    corrections: list[tuple[int, Box]]
+    corrections: list[tuple[int, Box | None]]
     frame: int = Field(ge=0)
     block: int = Field(ge=4, le=128)
     count: int
@@ -75,7 +75,10 @@ class Snapshot(Tracks):
             for b in boxes:
                 check_box(i, b, count)
         for i, b in self.corrections:
-            check_box(i, b, count)
+            if b:
+                check_box(i, b, count)
+            elif not 0 <= i < len(self.tracks):
+                raise ValueError("Invalid saved split")
 
 
 def identify(c, stop):
